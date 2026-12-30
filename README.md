@@ -6,7 +6,7 @@ Plain JavaScript with no build step: open `index.html` from any web server. The 
 
 - `game.js`: rules, controls, scoring
 - `gun.js`: the 3D rifle ([three.js](https://threejs.org))
-- `people.js`: finding people in the picture ([MediaPipe](https://ai.google.dev/edge/mediapipe), EfficientDet-Lite0 model)
+- `people.js`: finding people in the picture ([MediaPipe](https://ai.google.dev/edge/mediapipe), EfficientDet-Lite0 model) and their outlines (selfie segmenter model)
 - `sound.js`: sound effects
 
 Files in `vendor/` are third-party and keep their own licences.
