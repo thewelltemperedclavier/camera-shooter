@@ -31,9 +31,9 @@ const jobs = [loadRooms(), document.fonts.load('700 40px "Barlow Condensed"').ca
 for (const j of jobs) j.then(() => { $('play').style.setProperty('--v', ++done / jobs.length); }, () => {});
 Promise.all(jobs).then(() => { resize(); setRoom('studio'); rehearse(); ready = true; document.body.classList.add('art'); $('playtext').textContent = 'Start'; $('play').disabled = false; })
   .catch(e => { console.error('graphics failed', e); $('playtext').textContent = 'Could not load'; $('msg').textContent = 'The graphics could not load. Check your connection, then open the game again.'; });
-eyes.load(p => { loadText = `Loading people detection ${p}%`; })
+let noPeople = false; eyes.load(p => { if (!noPeople) loadText = `Loading people detection ${p}%`; })
   .then(() => { loadText = ''; document.body.dataset.detection = 'ready'; })
-  .catch(e => { console.error('people detection failed', e); loadText = 'People detection could not load. Drones still work.'; });
+  .catch(e => { console.error('people detection failed', e); noPeople = true; loadText = 'People detection could not load. Drones still work.'; });
 
 // ---- best score, kept on this phone
 const best = { get() { try { return +localStorage.getItem('camera-shooter-best') || 0; } catch { return 0; } }, set(v) { try { localStorage.setItem('camera-shooter-best', v); } catch { /* private mode */ } } };
