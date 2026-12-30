@@ -1,230 +1,115 @@
-// The rifle and the hands holding it.
+// The rifle, the hands that hold it, and everything they do: sway, aim, recoil, reload.
 import * as THREE from './vendor/three.module.js';
-import { canvas, renderer, reflections, room, tex, Puffs, calm } from './scene.js';
+import { near, gunLens, lens, stage, painted, bendingShadow, picture, model, room, calm, gunView, NEAR_GLSL, ROOM_GLSL, light } from './scene.js';
+import { UNIT, gunSmoke, gunFlare, rand } from './effects.js';
+import { lamp } from './film.js';
 
-const scene = new THREE.Scene(); scene.environment = reflections;
-const cam = new THREE.PerspectiveCamera(50, 1, .08, 60);
-const sun = new THREE.DirectionalLight(0xfff1dc, 2.6); sun.position.set(-5, 9, 4); sun.castShadow = true;
-sun.shadow.mapSize.set(1024, 1024); sun.shadow.bias = -.0006; sun.shadow.normalBias = .02; sun.shadow.radius = 3;
-Object.assign(sun.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5, near: 1, far: 26 });
-scene.add(sun, sun.target);
-const rim = new THREE.DirectionalLight(0xa9c4ff, .7); rim.position.set(6, 3, -6); scene.add(rim);
+const V3 = THREE.Vector3, Q4 = THREE.Quaternion;
+near.scale.setScalar(UNIT); gunLens.near = .008; gunLens.far = 6;
+const hold = new THREE.Group(), rifle = new THREE.Group(); near.add(hold); hold.add(rifle);
 
-// ---- materials, with surface grain painted in code
-const rnd = (seed => () => (seed = seed * 16807 % 2147483647) / 2147483647)(77);
-function grain(size, draw, repeat) {
-  const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d'); g.fillStyle = '#808080'; g.fillRect(0, 0, size, size); draw(g, size);
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat, repeat); t.anisotropy = 4; return t;
+// ---- light on the gun: a steady key from over the left shoulder with shadows, and the flash at the muzzle
+const key = new THREE.DirectionalLight(0xfff3e2, 2); key.position.set(-4.2, 6.5, 2.6); key.target.position.set(.2, -1, -4.6); near.add(key, key.target); key.castShadow = true; key.shadow.mapSize.set(1536, 1536);
+Object.assign(key.shadow.camera, { left: -.42, right: .42, top: .46, bottom: -.36, near: .05, far: 1.5 }); key.shadow.bias = -.0009; key.shadow.normalBias = .0025; key.shadow.radius = 2.2;
+const flashLight = new THREE.PointLight(0xffa04a, 0, 2.2, 1.6), rim = new THREE.DirectionalLight(0xff7a2a, 0); near.add(rim, rim.target); rim.position.set(5, 1.5, -9); rim.target.position.set(0, 0, -7);
+
+const shadeGun = { value: new THREE.Vector2(1, 1) }, shadeLeft = { value: new THREE.Vector2(1, 0) }, shadeRight = { value: new THREE.Vector2(0, 1) }, bend = { value: 0 };
+const parts = {}, left = new THREE.Group(), magHold = new THREE.Group(); rifle.add(left, magHold);
+let info = null, ready = false; const hip = { pos: new V3(.52, -1.36, -4.75), rot: new Q4() }, grip = { hold: { pos: new V3(), rot: new Q4() }, mag: { pos: new V3(), rot: new Q4() } }, one = new V3();
+const unpack = (list, to) => new THREE.Matrix4().set(...list).decompose(to.pos, to.rot, one);
+
+// ---- the ammo screen on the side of the gun
+const lcd = document.createElement('canvas'); lcd.width = 256; lcd.height = 156; const ink = lcd.getContext('2d'), lcdTex = new THREE.CanvasTexture(lcd); lcdTex.colorSpace = THREE.SRGBColorSpace; lcdTex.anisotropy = 4;
+let shownAmmo = null;
+export function showAmmo(n, max, busy = 0) {
+  const k = `${n}|${busy ? Math.round(busy * 16) : -1}`; if (k === shownAmmo) return; shownAmmo = k; const low = n <= max * .27, c = low ? '#ff4b2b' : '#ffc27a';
+  ink.fillStyle = '#080503'; ink.fillRect(0, 0, 256, 156); ink.fillStyle = low ? '#2a0a05' : '#1d1207'; for (let y = 0; y < 156; y += 4) ink.fillRect(0, y, 256, 1);
+  ink.fillStyle = c; ink.textBaseline = 'alphabetic'; ink.font = '700 122px "Barlow Condensed", "Arial Narrow", sans-serif'; ink.textAlign = 'right';
+  if (busy) { ink.font = '600 34px "Barlow Condensed", "Arial Narrow", sans-serif'; ink.textAlign = 'left'; ink.fillText('RELOADING', 18, 62); for (let i = 0; i < 16; i++) { ink.globalAlpha = i / 16 < busy ? 1 : .18; ink.fillRect(18 + i * 14, 84, 10, 44); } ink.globalAlpha = 1; }
+  else { ink.fillText(String(n), 152, 112); ink.font = '600 40px "Barlow Condensed", "Arial Narrow", sans-serif'; ink.textAlign = 'left'; ink.globalAlpha = .7; ink.fillText('/' + max, 164, 112); ink.globalAlpha = 1; for (let i = 0; i < 30; i++) { ink.globalAlpha = i / 30 < n / max ? 1 : .15; ink.fillRect(16 + i * 7.6, 128, 5, 14); } ink.globalAlpha = 1; ink.font = '600 22px "Barlow Condensed", "Arial Narrow", sans-serif'; ink.fillText(low ? 'LOW' : '5.56', 166, 70); }
+  lcdTex.needsUpdate = true;
 }
-const speckle = (g, s, n, r, a) => { for (let i = 0; i < n; i++) { const v = rnd() > .5 ? 255 : 0; g.fillStyle = `rgba(${v},${v},${v},${a * rnd()})`; g.beginPath(); g.arc(rnd() * s, rnd() * s, r * rnd() + .4, 0, 7); g.fill(); } };
-const scratch = (g, s, n) => { for (let i = 0; i < n; i++) { g.strokeStyle = `rgba(30,30,30,${.15 + rnd() * .4})`; g.lineWidth = .4 + rnd(); const x = rnd() * s, y = rnd() * s, a = rnd() * .7 - .35, l = 8 + rnd() * 50; g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * l, y + Math.sin(a) * l); g.stroke(); } };
-const metalGrain = grain(512, (g, s) => { speckle(g, s, 5000, 1.2, .25); scratch(g, s, 60); }, .55);
-const polyGrain = grain(256, (g, s) => speckle(g, s, 9000, 1.5, .6), 1.6);
-const weave = grain(128, (g, s) => { for (let y = 0; y < s; y += 8) for (let x = 0; x < s; x += 8) { const v = ((x + y) / 8) % 2 ? 175 : 85; g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(x + 1, y + 1, 6, 6); } }, 5);
-const M = (color, metalness, roughness, map, bumpScale, more) => new THREE.MeshStandardMaterial({ color, metalness, roughness, bumpMap: map, roughnessMap: metalness > .3 ? map : null, bumpScale, ...more });
-const receiver = M(0x34373b, .78, .78, metalGrain, .35);
-const black = M(0x1c1d1f, .55, .9, metalGrain, .35);
-const steel = M(0x8d9095, 1, .55, metalGrain, .2);
-const poly = M(0x202123, .02, .72, polyGrain, 1.1);
-const tan = M(0x9a8058, .04, .66, polyGrain, .7);
-const glove = M(0x33352f, 0, .92, weave, 1.6);
-const pad = M(0x17181a, 0, .6, polyGrain, 1.2);
-const sleeve = M(0x59583f, 0, 1, weave, 2);
-const brass = new THREE.MeshStandardMaterial({ color: 0xd6a24c, metalness: 1, roughness: .26 });
+const nearShader = (uniforms, vertex, fragment, more) => new THREE.ShaderMaterial({ uniforms: { ...gunView, ...uniforms }, vertexShader: NEAR_GLSL + vertex, fragmentShader: fragment, ...more });
+const screen = new THREE.Mesh(new THREE.PlaneGeometry(.5, .3), nearShader({ t: { value: lcdTex }, k: { value: 1.5 } }, 'varying vec2 vUv; void main() { vUv = uv; gl_Position = throughGunLens(modelViewMatrix * vec4(position, 1.)); }', 'varying vec2 vUv; uniform sampler2D t; uniform float k; void main() { vec3 c = texture2D(t, vUv).rgb; vec2 e = abs(vUv - .5) * 2.; gl_FragColor = vec4(c * k * (1. - .35 * pow(max(e.x, e.y), 4.)) + vec3(.004), 1.); }'));
+screen.position.set(-.44, .33, .98).add(new V3(0, 0, .0325).applyEuler(new THREE.Euler(-.3, 0, 0)).multiplyScalar(.74)); screen.rotation.x = -.3; screen.scale.setScalar(.74); rifle.add(screen);
 
-const rifle = new THREE.Group();        // points along -z, barrel axis at y = 0
-const add = (geo, mat, x = 0, y = 0, z = 0, parent = rifle) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = m.receiveShadow = true; parent.add(m); return m; };
-const shapeOf = pts => new THREE.Shape(pts.map(p => new THREE.Vector2(p[0], p[1])));
-// Side profile, [forward, up] points, cut to a width.
-function side(pts, width, mat, parent, bevel = .045, holes = []) {
-  const s = shapeOf(pts), b = Math.min(bevel, width / 4); for (const h of holes) s.holes.push(new THREE.Path(h.map(p => new THREE.Vector2(p[0], p[1]))));
-  const g = new THREE.ExtrudeGeometry(s, { depth: width - 2 * b, bevelEnabled: true, bevelSize: b * .8, bevelOffset: -b * .8, bevelThickness: b, bevelSegments: 3 });
-  g.rotateY(Math.PI / 2); g.translate(-width / 2 + b, 0, 0); return add(g, mat, 0, 0, 0, parent);
-}
-// Cross-section, [x, y] points, run from z = from (rear) to z = to (front).
-function run(pts, from, to, mat, parent, b = .025, holes = []) {
-  const s = shapeOf(pts); for (const h of holes) s.holes.push(new THREE.Path(h.map(p => new THREE.Vector2(p[0], p[1]))));
-  const g = new THREE.ExtrudeGeometry(s, { depth: from - to - 2 * b, bevelEnabled: true, bevelSize: b, bevelOffset: -b, bevelThickness: b, bevelSegments: 2 }); g.translate(0, 0, to + b); return add(g, mat, 0, 0, 0, parent);
-}
-const box = (w, h, d, mat, x, y, z, parent, r = .02) => {
-  const s = shapeOf([[-w / 2 + r, -h / 2], [w / 2 - r, -h / 2], [w / 2, -h / 2 + r], [w / 2, h / 2 - r], [w / 2 - r, h / 2], [-w / 2 + r, h / 2], [-w / 2, h / 2 - r], [-w / 2, -h / 2 + r]]);
-  const e = Math.min(r, d / 4), g = new THREE.ExtrudeGeometry(s, { depth: d - 2 * e, bevelEnabled: true, bevelSize: e * .7, bevelOffset: -e * .7, bevelThickness: e, bevelSegments: 2 }); g.translate(0, 0, -d / 2 + e); return add(g, mat, x, y, z, parent);
-};
-const tube = (r1, r2, len, mat, x, y, z, seg = 28, parent) => { const g = new THREE.CylinderGeometry(r1, r2, len, seg); g.rotateX(-Math.PI / 2); return add(g, mat, x, y, z, parent); };
-const pin = (r, w, y, z, mat = steel) => { const g = new THREE.CylinderGeometry(r, r, w, 16); g.rotateZ(Math.PI / 2); return add(g, mat, 0, y, z); };
+// ---- the sight: real glass, with an aiming ring that sits out at the target like a real holographic sight
+const glassU = { ...light, uRing: { value: 1 } };
+const glassMat = nearShader(glassU, 'varying vec2 vUv; varying vec3 vRay, vN, vP; void main() { vUv = uv; vec4 p = modelViewMatrix * vec4(position, 1.); vP = p.xyz; vN = normalize(normalMatrix * normal); vec3 eye = (inverse(modelViewMatrix) * vec4(0., 0., 0., 1.)).xyz; vRay = position - eye; gl_Position = throughGunLens(p); }', ROOM_GLSL + `varying vec2 vUv; varying vec3 vRay, vN, vP; uniform float uRing;
+void main() {
+  vec2 a = vRay.xy / -vRay.z; float r = length(a), px = fwidth(r) * .9 + .00025, w = .00062 + px * .5; vec3 v = normalize(-vP), n = normalize(vN); if (dot(n, v) < 0.) n = -n;
+  float ring = 1. - smoothstep(w, w + px, abs(r - .0235)), dot_ = 1. - smoothstep(.0011, .0011 + px, r); vec2 q = abs(a); float tick = (1. - smoothstep(w, w + px, min(q.x, q.y))) * step(.0235, max(q.x, q.y)) * (1. - step(.0285, max(q.x, q.y))) * (a.y > .0235 ? 0. : 1.);
+  float halo = exp(-abs(r - .0235) * 260.) * .07 + exp(-r * 420.) * .12, k = max(max(ring, dot_), tick); float f = .035 + .9 * pow(1. - abs(dot(n, v)), 5.); vec2 e = abs(vUv - .5) * 2.; float rim = smoothstep(.86, 1., max(e.x, e.y));
+  vec3 c = roomShine(v, n, .06) * f * vec3(.75, 1., 1.05) + vec3(9., 1.1, .25) * (k + halo) * uRing + vec3(.02, .05, .055) * rim; gl_FragColor = vec4(c, .05 + rim * .25); }`, { transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
 
-// Upper receiver, with an ejection port, forward assist and dust cover
-run([[-.23, -.36], [.23, -.36], [.29, -.22], [.29, .08], [.2, .25], [-.2, .25], [-.29, .08], [-.29, -.22]], 1.5, -1.5, receiver, rifle, .04);
-box(.05, .21, .82, black, .285, -.02, -.38); const bolt = box(.05, .15, .5, steel, .3, -.02, -.42);
-box(.04, .06, .84, receiver, .32, -.17, -.38);
-{ const g = new THREE.CylinderGeometry(.075, .075, .24, 16); g.rotateX(1.1); add(g, receiver, .34, -.02, .72); }
-side([[.0, .1], [.34, .1], [.2, -.12], [.0, -.12]].map(p => [p[0] - .25 - .0, p[1]]), .68, receiver, rifle, .03);
-const handle = box(.36, .08, .3, black, 0, .19, 1.55); box(.5, .07, .11, black, 0, .19, 1.63);
-// Lower receiver
-side([[-1.45, -.3], [1.08, -.3], [1.12, -.86], [.2, -.92], [.08, -.7], [-1.0, -.7], [-1.45, -.5]], .46, receiver, rifle, .05);
-side([[1.02, -.62], [1.16, -.62], [1.16, -.94], [.16, -.99], [.16, -.84], [1.02, -.8]], .54, receiver, rifle, .04);
-pin(.045, .5, -.42, 1.2); pin(.045, .5, -.42, -.95); pin(.03, .49, -.55, .32); pin(.03, .49, -.55, .55);
-{ const g = new THREE.CylinderGeometry(.07, .07, .05, 18); g.rotateZ(Math.PI / 2); add(g, black, -.25, -.48, .68); box(.05, .07, .25, black, -.28, -.46, .6); }
-{ const g = new THREE.CylinderGeometry(.07, .07, .05, 18); g.rotateZ(Math.PI / 2); add(g, black, .25, -.55, -.1); }
-side([[-.52, -.68], [.14, -.68], [.16, -1.06], [-.4, -1.1]], .13, black, rifle, .03, [[[-.42, -.74], [-.33, -1.02], [.08, -.99], [.07, -.74]]]);
-side([[-.12, -.68], [-.03, -.68], [.02, -.94], [-.04, -.95]], .08, steel, rifle, .02);
-// Grip
-{ const g = side([[-.98, -.6], [-.5, -.62], [-.62, -.95], [-.74, -1.25], [-.85, -1.72], [-1.38, -1.62], [-1.2, -1.0]], .4, poly, rifle, .1); for (let i = 0; i < 6; i++) box(.43, .03, .3, black, 0, -1.02 - i * .095, .98 + i * .035); }
-// Handguard: eight-sided, with real slots, over a dark core
-{
-  const oct = [[-.14, -.36], [.14, -.36], [.31, -.19], [.31, .1], [.2, .25], [-.2, .25], [-.31, .1], [-.31, -.19]];
-  run(oct, -1.52, -4.55, tan, rifle, .035, [[[-.12, -.27], [-.23, -.15], [-.23, .07], [-.14, .18], [.14, .18], [.23, .07], [.23, -.15], [.12, -.27]]]);
-  for (let i = 0; i < 6; i++) for (const s of [-1, 1]) {
-    box(.03, .115, .31, black, s * .309, -.04, -(1.86 + i * .47), rifle, .05); const d = box(.03, .1, .31, black, s * .232, -.283, -(1.86 + i * .47), rifle, .045); d.rotation.z = s * .785;
-  }
-  for (const z of [-1.62, -4.45]) for (const s of [-1, 1]) { const g = new THREE.CylinderGeometry(.035, .035, .03, 12); g.rotateZ(Math.PI / 2); add(g, steel, s * .315, .05, z); }
+export async function load() {
+  const pic = async n => { const [base, orm, normal] = await Promise.all([picture(n + '_base', { color: true }), picture(n + '_orm'), picture(n + '_normal')]); return { base, orm, normal }; };
+  const [m, a, b, h] = await Promise.all([model('gun.bin'), pic('rifle_a'), pic('rifle_b'), pic('hands')]); info = m.info; const g = m.parts;
+  const A = painted(a, { nearby: true, shade: shadeGun }), B = painted(b, { nearby: true, shade: shadeGun }), L = painted(h, { nearby: true, shade: shadeLeft, bend, cloth: .9 }), R = painted(h, { nearby: true, shade: shadeRight, cloth: .9 });
+  const add = (name, geo, mat, to = rifle) => { const q = parts[name] = new THREE.Mesh(geo, mat); q.frustumCulled = false; q.castShadow = q.receiveShadow = true; to.add(q); return q; };
+  add('near', g.near, A); add('far', g.far, B); add('bolt', g.bolt, A); add('handle', g.handle, A); add('trigger', g.trigger, A); add('mag', g.mag, B, magHold); add('right', g.right, R); add('left', g.left, L, left).customDepthMaterial = bendingShadow(bend);
+  const glass = add('glass', g.glass, glassMat); glass.castShadow = glass.receiveShadow = false; glass.renderOrder = 30;
+  unpack(info.hold, hip); unpack(info.left, grip.hold); unpack(info.leftMag, grip.mag); muzzle.position.set(...info.muzzle); ready = true; showAmmo(30, 30);
 }
-// Top rail: a true rail section, cut into teeth
-run([[-.1, .24], [.1, .24], [.1, .3], [-.1, .3]], 1.46, -4.5, black, rifle, .01);
-{
-  const t = shapeOf([[-.11, .29], [.11, .29], [.165, .345], [.13, .385], [-.13, .385], [-.165, .345]]);
-  const g = new THREE.ExtrudeGeometry(t, { depth: .1, bevelEnabled: true, bevelSize: .008, bevelThickness: .008, bevelSegments: 1 });
-  const teeth = new THREE.InstancedMesh(g, black, 32), m4 = new THREE.Matrix4(); teeth.castShadow = teeth.receiveShadow = true;
-  for (let i = 0; i < 32; i++) teeth.setMatrixAt(i, m4.makeTranslation(0, 0, 1.36 - i * .188)); rifle.add(teeth);
-}
-// Barrel, gas block, muzzle brake
-tube(.095, .11, 1.1, black, 0, 0, -5.05); box(.26, .3, .3, black, 0, .06, -4.72);
-tube(.145, .145, .16, black, 0, 0, -5.55); tube(.165, .15, .7, receiver, 0, 0, -5.95);
-for (let i = 0; i < 3; i++) for (const s of [-1, 1]) box(.05, .12, .1, black, s * .15, 0, -(5.78 + i * .17), rifle, .02);
-{ const g = new THREE.CircleGeometry(.09, 20); g.rotateY(Math.PI); add(g, new THREE.MeshBasicMaterial({ color: 0x050505 }), 0, 0, -6.305); }
-// Folded front sight, laser unit
-side([[4.0, .37], [4.45, .37], [4.4, .47], [4.05, .47]], .2, black, rifle, .03);
-box(.2, .24, .66, black, -.42, -.03, -3.85, rifle, .05); tube(.06, .06, .05, steel, -.42, 0, -4.2, 16);
-// Buffer tube and stock
-tube(.165, .165, 1.7, black, 0, -.1, 2.3); tube(.2, .2, .09, receiver, 0, -.1, 1.56, 12);
-side([[-2.15, .12], [-3.75, .16], [-3.85, -.1], [-3.8, -1.1], [-3.5, -1.12], [-3.05, -.58], [-2.15, -.4]], .4, tan, rifle, .09, [[[-2.9, -.38], [-3.45, -.4], [-3.45, -.82]]]);
-side([[-3.76, .15], [-3.9, .13], [-3.93, -1.08], [-3.8, -1.12]], .42, pad, rifle, .04);
+const muzzle = new THREE.Object3D(); rifle.add(muzzle); muzzle.add(flashLight); flashLight.position.set(-.5, .9, 1.4);
 
-// Magazine: curved, ribbed, with a round showing at the top
-const mag = new THREE.Group(); rifle.add(mag);
-side([[.27, -.72], [.95, -.72], [1.0, -1.2], [1.1, -1.65], [1.27, -2.12], [.62, -2.3], [.42, -1.72], [.32, -1.2]], .33, poly, mag, .06);
-for (let i = 0; i < 5; i++) { const r = box(.35, .045, .56, black, 0, -1.25 - i * .19, -(.7 + i * i * .015 + i * .03), mag); r.rotation.x = -.12 - i * .05; }
-{ const r = box(.4, .1, .76, black, 0, -2.22, -.95, mag, .04); r.rotation.x = -.28; }
-{ const g = new THREE.CylinderGeometry(.05, .05, .5, 14); g.rotateX(Math.PI / 2); add(g, brass, 0, -.7, -.6, mag); }
+// ---- brass
+const brass = painted({}, { nearby: true, color: new THREE.Color(.62, .36, .1), roughness: .26, metalness: 1 }), shellGeo = new THREE.LatheGeometry([[0, 0], [.05, 0], [.053, .008], [.053, .018], [.046, .024], [.046, .034], [.051, .044], [.049, .27], [.034, .315], [.033, .37], [.028, .37], [.028, .33], [0, .32]].map(([x, y]) => new THREE.Vector2(x, y - .18)), 16);
+const shells = Array.from({ length: 12 }, () => { const m = new THREE.Mesh(shellGeo, brass); m.visible = false; m.frustumCulled = false; m.v = new V3(); m.spin = new V3(); near.add(m); return m; }); let shellAt = 0;
 
-// ---- red dot sight. Its glass sits level with SIGHT_Y, which the aim view lines up with the crosshair.
-const SIGHT_Y = .84;
-const sight = new THREE.Group(); sight.position.set(0, .38, -.15); rifle.add(sight);
-side([[-.42, .0], [.42, .0], [.42, .13], [-.36, .16], [-.42, .1]], .36, black, sight, .03);
-{
-  const round = (w, h, r) => { const s = new THREE.Shape(); s.moveTo(-w + r, 0); s.lineTo(w - r, 0); s.quadraticCurveTo(w, 0, w, r); s.lineTo(w, h - r); s.quadraticCurveTo(w, h, w - r, h); s.lineTo(-w + r, h); s.quadraticCurveTo(-w, h, -w, h - r); s.lineTo(-w, r); s.quadraticCurveTo(-w, 0, -w + r, 0); return s; };
-  const s = round(.3, .66, .13), hole = new THREE.Path(); hole.setFromPoints(round(.235, .53, .1).getPoints(8).map(p => new THREE.Vector2(p.x, p.y + .065))); s.holes.push(hole);
-  add(new THREE.ExtrudeGeometry(s, { depth: .62, bevelEnabled: true, bevelSize: .022, bevelThickness: .025, bevelSegments: 3, curveSegments: 10 }), black, 0, .13, -.32, sight);
-  const lens = new THREE.MeshPhysicalMaterial({ color: 0x86b7c9, metalness: 0, roughness: .04, transparent: true, opacity: .13, depthWrite: false, envMapIntensity: 1.6 });
-  const l = add(new THREE.PlaneGeometry(.47, .53), lens, 0, .46, -.2, sight); l.castShadow = l.receiveShadow = false;
-  const dial = new THREE.CylinderGeometry(.085, .085, .07, 20); dial.rotateZ(Math.PI / 2); add(dial, receiver, .335, .4, 0, sight);
-}
+// ---- springs, so the gun settles like something with weight
+const spring = (k, c) => ({ x: 0, v: 0, step(dt, to = 0) { const n = Math.max(1, Math.ceil(dt / .008)), h = dt / n; for (let i = 0; i < n; i++) { this.v += ((to - this.x) * k - this.v * c) * h; this.x += this.v * h; } return this.x; } });
+const back = spring(420, 25), rise = spring(300, 21), rollS = spring(260, 17), sideS = spring(260, 19), lagX = spring(120, 15), lagY = spring(120, 15), jolt = spring(330, 17);
+let playing = false, W = 1, H = 1, aimK = 0, flashFor = 0, hot = 0, boltBack = 0, lastR = 0, shotSide = 1;
+export function resize(w, h) { W = w; H = h; }
+export function setPlaying(on) { playing = on; for (const s of shells) s.visible = false; for (const s of [back, rise, rollS, sideS, lagX, lagY, jolt]) s.x = s.v = 0; aimK = flashFor = hot = lastR = 0; }
+export const setLite = on => { key.castShadow = !on; };
 
-// ---- hands
-const capsule = (a, b, r, mat, parent, r2 = r) => {
-  const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b), len = A.distanceTo(B), g = new THREE.CapsuleGeometry(1, len / ((r + r2) / 2), 6, 14), p = g.attributes.position, mean = (r + r2) / 2;
-  for (let i = 0; i < p.count; i++) { const y = p.getY(i) * mean, k = THREE.MathUtils.lerp(r, r2, THREE.MathUtils.clamp(y / len + .5, 0, 1)); p.setXYZ(i, p.getX(i) * k, y, p.getZ(i) * k); }
-  g.computeVertexNormals();
-  const m = add(g, mat, 0, 0, 0, parent); m.position.copy(A).add(B).multiplyScalar(.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.sub(A).normalize()); return m;
-};
-const left = new THREE.Group(); rifle.add(left);
-{
-  // palm under the handguard, four fingers up the right side, thumb up the left
-  capsule([-.2, -.52, -2.45], [.08, -.55, -3.15], .24, glove, left, .22); capsule([-.3, -.44, -2.5], [-.24, -.42, -3.1], .17, glove, left);
-  for (let i = 0; i < 4; i++) {
-    const z = -2.5 - i * .215, r = .108 - (i === 3 ? .012 : 0);
-    capsule([.06, -.58, z], [.38, -.4, z - .03], r, glove, left); capsule([.38, -.4, z - .03], [.43, -.12, z - .05], r * .95, glove, left); capsule([.43, -.12, z - .05], [.34, .08, z - .05], r * .88, glove, left, r * .75);
-    capsule([.3, -.52, z - .02], [.4, -.44, z - .03], .085, pad, left);
-  }
-  capsule([-.36, -.4, -2.55], [-.43, -.12, -2.85], .125, glove, left, .11); capsule([-.43, -.12, -2.85], [-.37, .1, -3.12], .11, glove, left, .09);
-  capsule([-.3, -.58, -2.32], [-.75, -1.05, -1.55], .25, glove, left, .29); capsule([-.68, -.98, -1.68], [-.86, -1.16, -1.38], .335, pad, left);
-  capsule([-.85, -1.15, -1.4], [-2.5, -2.9, 1.6], .36, sleeve, left, .62);
-}
-{
-  const right = new THREE.Group(); rifle.add(right);
-  capsule([.0, -.78, 1.02], [.02, -1.25, 1.2], .3, glove, right); 
-  for (let i = 0; i < 3; i++) { const y = -.94 - i * .2, z = .68 + i * .07; capsule([.26, y, z + .32], [.24, y - .02, z], .11, glove, right); capsule([.24, y - .02, z], [-.12, y - .02, z - .08], .105, glove, right); }
-  capsule([.27, -.72, .95], [.24, -.66, .35], .1, glove, right, .085);
-  capsule([-.2, -.72, 1.12], [-.29, -.6, .72], .11, glove, right, .09);
-  capsule([.05, -1.0, 1.35], [.35, -1.45, 2.0], .28, glove, right, .32); capsule([.3, -1.4, 1.9], [.42, -1.58, 2.15], .37, pad, right);
-  capsule([.42, -1.55, 2.15], [1.4, -3.0, 5], .4, sleeve, right, .62);
-}
-
-// ---- muzzle flash, tracer, smoke, casings
-const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0, -6.45); rifle.add(muzzle);
-const flash = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex.flash, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, toneMapped: false })); flash.visible = false; muzzle.add(flash);
-const flashLight = new THREE.PointLight(0xffa84a, 0, 14, 1.6); flashLight.position.set(-.4, 1, -5.2); rifle.add(flashLight);
-const tracer = new THREE.Mesh(new THREE.CylinderGeometry(.012, .03, 1, 6, 1, true).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: .8, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })); tracer.visible = false; scene.add(tracer);
-const puffs = new Puffs(scene, 26);
-const shells = Array.from({ length: 10 }, () => { const g = new THREE.Group(); add(new THREE.CylinderGeometry(.045, .05, .26, 12), brass, 0, 0, 0, g); add(new THREE.CylinderGeometry(.032, .045, .06, 12), brass, 0, .16, 0, g); g.visible = false; g.v = new THREE.Vector3(); g.spin = new THREE.Vector3(); scene.add(g); return g; });
-let shellAt = 0;
-
-const hold = new THREE.Group(); hold.add(rifle); scene.add(hold);
-let kick = 0, twist = 0, flashFor = 0, playing = false, W = 0, H = 0, lagX = 0, lagY = 0, aimK = 0, hot = 0;
-
-// If the phone can't keep up for a couple of seconds, draw fewer pixels and drop shadows.
-let slow = 0, lite = false;
-export function pace(ms) {
-  if (lite || document.hidden || ms > 250) return; slow = ms > 30 ? slow + ms : Math.max(0, slow - ms * 2);
-  if (slow > 2500) { lite = true; sun.castShadow = false; W = 0; }
-}
-export function resize() {
-  const w = canvas.clientWidth, h = canvas.clientHeight; if (w === W && h === H) return false;
-  W = w; H = h; renderer.setPixelRatio(Math.min(devicePixelRatio, lite ? 1.25 : 2)); renderer.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); return true;
-}
-export function setPlaying(on) { playing = on; for (const s of shells) s.visible = false; puffs.clear(); tracer.visible = false; aimK = kick = 0; }
-
-const tmp = new THREE.Vector3(), far = new THREE.Vector3();
+const tmp = new V3(), tmp2 = new V3(), q1 = new Q4(), q2 = new Q4(), eul = new THREE.Euler();
+// Where the muzzle is out in the room, about a metre from the player, so tracers leave the barrel.
+export function muzzleAt(out) { muzzle.getWorldPosition(out).applyMatrix4(lens.matrixWorldInverse).applyMatrix4(gunLens.projectionMatrix); out.z = .5; out.unproject(lens); return out.sub(lens.position).normalize().multiplyScalar(1.1); }
 export function shoot() {
-  kick = Math.min(1.5, kick + 1); twist = (Math.random() - .5) * 2; flashFor = .05; hot = Math.min(1, hot + .12);
-  flash.material.rotation = Math.random() * 6.28; flash.scale.setScalar(1.7 + Math.random() * 1.1);
-  scene.updateMatrixWorld(true);
-  muzzle.getWorldPosition(tmp); far.set(0, 0, -46);
-  tracer.position.copy(tmp).lerp(far, .5); tracer.lookAt(far); tracer.scale.z = tmp.distanceTo(far);
-  for (let i = 0; i < 2; i++) puffs.add({ map: tex.smoke, pos: tmp, vel: new THREE.Vector3((Math.random() - .5) * .8, .5 + Math.random() * .5, -1.5 * i), size: .5, grow: 2.2, life: .5 + Math.random() * .35, color: 0xb9b6b0, alpha: .3, drag: 2 });
-  const s = shells[shellAt++ % shells.length]; s.position.copy(rifle.localToWorld(new THREE.Vector3(.38, .02, -.35))); s.visible = true;
-  s.v.set(2.6 + Math.random() * 1.2, 2.4 + Math.random(), 1.2); s.spin.set(8 + Math.random() * 10, Math.random() * 6, 12); s.rotation.set(1.4, 0, Math.random());
+  const k = 1 - aimK * .5; back.v += 7.2 * (1 - aimK * .35); rise.v += 1.05 * k; shotSide = Math.random() < .62 ? shotSide : -shotSide; rollS.v += shotSide * rand(.3, 1.0) * k; sideS.v += shotSide * rand(.1, .45) * k; flashFor = .045; boltBack = 1; hot = Math.min(1, hot + .1); if (!ready) return;
+  rifle.updateWorldMatrix(true, true); near.worldToLocal(muzzle.getWorldPosition(tmp)); const s = UNIT * (1 - aimK * .5);
+  gunFlare({ pos: tmp, size: rand(1.5, 2.3) * s, turn: rand(0, 6.28), kind: 3 + (Math.random() * 4 | 0), life: .05, hold: true, color: [3.6, 3.3, 3] }); gunFlare({ pos: tmp, size: rand(2.6, 3.4) * s, life: .06, color: [1.1, .42, .1] });
+  if (!calm || Math.random() < .3) gunSmoke(tmp, rand(1.1, 1.8) * s, { v: new V3(rand(-.6, .6), rand(.3, .9), rand(-4, -1.5)), life: rand(.45, .8), alpha: .34, bright: 1.1, tint: [.5, .49, .47] });
+  const c = shells[shellAt++ % shells.length]; near.worldToLocal(rifle.localToWorld(c.position.set(...info.port))); c.quaternion.copy(hold.quaternion).multiply(rifle.quaternion); c.rotateX(-1.57); c.visible = true; c.v.set(rand(5.5, 8.5), rand(3.5, 5.5), rand(.6, 2.4)).applyQuaternion(hold.quaternion); c.spin.set(rand(-18, 18), rand(-6, 6), rand(14, 30));
 }
 
-const smooth = x => x * x * (3 - 2 * x);
-const from = new THREE.Vector3(), to = new THREE.Vector3(), target = new THREE.Vector3();
-// reload: 0, or progress from 0 to 1. turn: how fast the view is turning {x, y}. aiming: 0 to 1.
-export function draw(t, dt, { reload = 0, turn = { x: 0, y: 0 }, aiming = 0 } = {}) {
-  const tall = H > W;
-  scene.environmentIntensity = playing ? room.level * .9 : 1.7; sun.intensity = (playing ? room.level : 1.6) * 2.6;
-  if (playing) sun.color.set(0xfff1dc).multiply(room.tint); else sun.color.set(0xfff1dc);
-  if (!playing) {
-    const a = calm ? 0 : Math.sin(t * .6) * .25, dist = Math.max(8.5, 6 / (Math.tan(.436) * cam.aspect));
-    if (cam.fov !== 50) { cam.fov = 50; cam.updateProjectionMatrix(); }
-    hold.position.set(tall ? 0 : dist * Math.tan(.436) * cam.aspect * .36, tall ? .5 : 1.1, -dist * (tall ? 1 : 1.15)); hold.rotation.set(.14, -Math.PI / 2 + a, 0, 'XYZ');
-    rifle.position.set(0, .3, 1.15); rifle.rotation.set(0, 0, 0); mag.position.set(0, 0, 0); mag.visible = true; flash.visible = tracer.visible = false; flashLight.intensity = 0; rifle.children.forEach(c => { if (c.isGroup && c !== mag && c !== sight) c.visible = false; });
-    renderer.render(scene, cam); return;
-  }
-  rifle.children.forEach(c => { if (c.isGroup) c.visible = true; });
-  kick *= Math.exp(-dt * 12); flashFor -= dt; hot = Math.max(0, hot - dt * .5);
-  flash.visible = flashFor > 0; flashLight.intensity = flashFor > 0 ? 26 : 0; tracer.visible = flashFor > .02; bolt.position.z = -.42 + Math.min(1, kick) * .3;
-  if (!calm && hot > .5 && Math.random() < dt * 14) { muzzle.getWorldPosition(tmp); puffs.add({ map: tex.smoke, pos: tmp, vel: new THREE.Vector3(.05, .8, 0), size: .15, grow: .7, life: .9, color: 0xc8c5bf, alpha: .16 }); }
+const smooth = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); }, ramp = (x, a, b) => smooth((x - a) / (b - a)), easeIn = x => { x = Math.min(1, Math.max(0, x)); return x * x; };
+const from = new V3(), to = new V3();
+// reload: 0, or progress from 0 to 1. turn: how fast the view is turning {x, y}. aiming: 0 to 1. dry: the magazine is empty.
+export function draw(t, dt, { reload = 0, turn = { x: 0, y: 0 }, aiming = 0, dry = false } = {}) {
+  hold.visible = ready; if (!ready) return; const aspect = W / H, tall = aspect < .8; near.quaternion.copy(lens.quaternion);
+  for (const n of ['left', 'right']) parts[n].visible = playing; left.visible = playing; glassU.uRing.value = 1;
+  if (!playing) { menuPose(t, aspect); return; }
+  gunLens.aspect = aspect; aimK += (aiming - aimK) * (1 - Math.exp(-dt * 13)); if (aiming && aimK > .995) aimK = 1; const k = smooth(aimK), live = calm ? 0 : 1; gunLens.fov = 50 - 9 * k; gunLens.updateProjectionMatrix();
+  key.color.setRGB(1, .955, .89).multiply(room.tint); key.intensity = room.level * 2.1; rim.intensity = 0; light.uGain.value = 1;
 
-  // from the hip: lower right, pointing at the crosshair. Aiming: the sight glass sits on the crosshair.
-  aimK += (aiming - aimK) * (1 - Math.exp(-dt * 14)); const k = smooth(Math.min(1, Math.max(0, aimK)));
-  const far0 = tall ? 5.2 : 3.6, half = far0 * Math.tan(.436);
-  from.set(Math.min(half * cam.aspect * (tall ? .66 : .36), 1.05), -half * (tall ? .6 : .72), -far0);
-  to.set(0, -SIGHT_Y, tall ? -2.9 : -2.1);
-  hold.position.lerpVectors(from, to, k);
-  target.set(-from.x * .6, 3.2, -40).lerp(tmp.set(0, -SIGHT_Y, -40), k);
-  hold.rotation.set(Math.atan2(target.y - hold.position.y, 40), Math.atan2(hold.position.x - target.x, hold.position.z - target.z), 0, 'YXZ');
+  // from the hip: lower right. Aiming: the sight sits on the middle of the screen.
+  const wide = Math.max(0, Math.min(1.5, aspect / .46 - 1)); from.copy(hip.pos); from.x += wide * .62; from.y -= wide * .1; from.z += tall ? 0 : .75; to.set(0, -.848, tall ? -3.05 : -2.5); hold.position.lerpVectors(from, to, k); q1.identity(); hold.quaternion.copy(hip.rot).slerp(q1, k); hold.position.y -= Math.sin(k * Math.PI) * .12;
+  const lim = v => Math.max(-.16, Math.min(.16, v)), lx = lagX.step(dt, lim(turn.x * .05)), ly = lagY.step(dt, lim(turn.y * .05)), b = back.step(dt), up = rise.step(dt), rl = rollS.step(dt), sd = sideS.step(dt), still = 1 - k * .86;
+  flashFor -= dt; hot = Math.max(0, hot - dt * .35); boltBack = Math.max(0, boltBack - dt * 17); const lit = flashFor > 0; flashLight.intensity = lit ? rand(.5, .85) : 0;
+  if (lit && !calm) lamp(.5 + (hold.position.x * .12) * (1 - k), .45, .3, rand(.28, .42), 1, .6, .28);      // kept small: big flashes this fast can harm people sensitive to them
 
-  const ease = 1 - Math.exp(-dt * 9), lim = v => Math.max(-.12, Math.min(.12, v)); lagX += (lim(turn.x * .05) - lagX) * ease; lagY += (lim(turn.y * .05) - lagY) * ease;
-  const r = reload, dip = r ? smooth(Math.min(1, r / .18, (1 - r) / .16)) : 0, live = calm ? 0 : 1 - k * .8, kk = kick * (1 - k * .45);
-  rifle.position.set(Math.sin(t * 1.3) * .014 * live + lagX * (1 - k * .7), Math.sin(t * 2.1) * .014 * live - dip * .25 + lagY * (1 - k * .7) - kk * .012, kk * .24);
-  rifle.rotation.set(kk * .032 + dip * .2, lagX * .6 * (1 - k) + twist * kk * .006, dip * -.55 + twist * kk * .012);
-  // reload: the left hand takes the old magazine down, brings a new one up, then slaps the bolt
-  const pull = r > .16 && r < .74 ? smooth(Math.min(1, (r - .16) / .2, (.74 - r) / .2)) : 0, toMag = r ? smooth(Math.min(1, Math.max(0, r / .14), Math.max(0, (1 - r) / .18))) : 0;
-  mag.position.set(pull * -.7, -pull * 3.4, pull * .9); mag.rotation.z = pull * .3; mag.visible = pull < .97;
-  left.position.set(toMag * -.05 - pull * .7, toMag * -1.15 - pull * 3.4, toMag * 2.0 + pull * .9);
-  handle.position.z = 1.55 + (r > .8 && r < .92 ? Math.sin((r - .8) / .12 * Math.PI) * .3 : 0);
+  // ---- reload
+  const r = reload, turnUp = r ? ramp(r, 0, .17) * (1 - ramp(r, .84, 1)) : 0; if (r && !lastR) jolt.v += .6; for (const [at, f] of [[.215, -1.5], [.60, 3.4], [.725, 1.6]]) if (lastR < at && r >= at) { jolt.v += f; } lastR = r; const j = jolt.step(dt);
+  rifle.position.set(Math.sin(t * 1.1) * .013 * still * live + lx * (1 - k * .6), Math.sin(t * 1.9 + .6) * .012 * still * live + ly * (1 - k * .6) - up * .05 + j * .08, b * .62);
+  rifle.rotation.set(up * (1 - k * .55) + j * .035 + Math.sin(t * 1.5) * .0022 * live * still, -lx * .5 * (1 - k * .8) + sd * .22, rl * .12 + Math.sin(t * .9) * .003 * live * still);
+  if (turnUp) { rifle.position.x += turnUp * -.02; rifle.position.y += turnUp * .92; rifle.position.z += turnUp * -.75; eul.set(turnUp * .32, turnUp * .30, turnUp * -.50, 'YXZ'); rifle.quaternion.premultiply(q2.setFromEuler(eul)); }
+  const toMag = r ? ramp(r, .035, .17) * (1 - ramp(r, .72, .87)) : 0, out = r > .2 && r < .61 ? (r < .4 ? easeIn((r - .2) / .15) : 1 - smooth((r - .43) / .17)) : 0;      // out: 0 in the gun, 1 out of sight below
+  magHold.position.set(out * -.9, out * -4.6, out * .62); magHold.rotation.set(out * -.35, 0, out * -.3); parts.mag.visible = !(r > .37 && r < .43);
+  bend.value = toMag; shadeLeft.value.set(1 - toMag, toMag); shadeGun.value.x = 1 - ramp(toMag, 0, .5);
+  left.position.lerpVectors(grip.hold.pos, grip.mag.pos, toMag); left.quaternion.copy(grip.hold.rot).slerp(grip.mag.rot, toMag); left.position.y -= Math.sin(toMag * Math.PI) * .5; left.position.x -= Math.sin(toMag * Math.PI) * .32;
+  if (out) { tmp.copy(left.position).applyEuler(magHold.rotation).add(magHold.position); left.position.copy(tmp); left.quaternion.premultiply(magHold.quaternion); }
+  parts.bolt.position.z = Math.max(boltBack * .5, (dry && (!r || r < .725)) || (r > .16 && r < .725) ? .5 : 0); parts.trigger.rotation.x = 0; parts.handle.position.z = 0; showAmmo.busy = r;
 
-  for (const s of shells) if (s.visible) { s.v.y -= 13 * dt; s.position.addScaledVector(s.v, dt); s.rotation.x += s.spin.x * dt; s.rotation.y += s.spin.y * dt; s.rotation.z += s.spin.z * dt; if (s.position.y < -6) s.visible = false; }
-  puffs.step(dt);
-  renderer.clearDepth(); renderer.render(scene, cam);
+  for (const s of shells) if (s.visible) { s.v.y -= 26 * dt; s.position.addScaledVector(s.v, dt); s.rotateX(s.spin.x * dt); s.rotateY(s.spin.y * dt); s.rotateZ(s.spin.z * dt); if (s.position.y < -8 || s.position.x > 12) s.visible = false; }
+  if (!calm && hot > .45 && Math.random() < dt * 16) { near.worldToLocal(muzzle.getWorldPosition(tmp)); gunSmoke(tmp, .7 * UNIT, { v: new V3(rand(-.1, .1), .9, 0), life: rand(.8, 1.3), alpha: .2 * hot, drag: .4, tint: [.55, .54, .52] }); }
+}
+
+// On the start screen the rifle hangs in studio light, turning slowly.
+function menuPose(t, aspect) {
+  const tall = aspect < .8, s = calm ? 0 : 1; gunLens.fov = 34; gunLens.aspect = aspect; gunLens.updateProjectionMatrix(); key.color.setRGB(.86, .94, 1); key.intensity = 2.1; rim.intensity = 5.5; light.uGain.value = .85;
+  hold.position.set(tall ? .12 : 1.9, tall ? .35 : -.1, tall ? -17.5 : -14); hold.rotation.set(0, 0, tall ? .98 : .2, 'XYZ'); rifle.position.set(1.15, .1, 0); rifle.rotation.set(.16 + Math.sin(t * .45) * .05 * s, -1.22 + Math.sin(t * .33) * .16 * s, 0, 'YXZ'); magHold.position.set(0, 0, 0); magHold.rotation.set(0, 0, 0); parts.mag.visible = true; shadeGun.value.set(0, 0); flashLight.intensity = 0; parts.bolt.position.z = 0; near.quaternion.identity();
 }

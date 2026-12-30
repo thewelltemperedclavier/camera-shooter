@@ -1,89 +1,137 @@
-// The one WebGL canvas over the camera picture: shared renderer, reflections, room light and particles.
+// The one WebGL canvas: renderer, the light of the room, model and picture loading, and the painted materials.
 import * as THREE from './vendor/three.module.js';
 
 export const canvas = document.getElementById('gun');
-export const renderer = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: true, powerPreference: 'high-performance' });
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
+export const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+export const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' });
+renderer.outputColorSpace = THREE.LinearSRGBColorSpace;          // the last pass in film.js turns light into screen colours itself
+renderer.toneMapping = THREE.NoToneMapping;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.autoClear = false;
-export const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-// A small lit room, blurred into reflections, so metal reads as metal.
-export const reflections = (() => {
-  const env = new THREE.Scene();
-  env.background = new THREE.Color(.09, .095, .11);
-  const panel = (x, y, z, w, h, r, g, b) => {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b), side: THREE.DoubleSide }));
-    m.position.set(x, y, z); m.lookAt(0, 0, 0); env.add(m);
-  };
-  panel(-2, 9, -1, 5, 12, 7, 6.8, 6.4);        // ceiling light
-  panel(-9, 2, 2, 3, 9, 4.5, 4.8, 5.4);        // window, left
-  panel(9, 3, -4, 1.2, 8, 5, 4.2, 3.2);        // warm strip, right
-  panel(0, -8, 0, 16, 16, .22, .18, .14);      // floor bounce
-  panel(0, 2, -10, 10, 3, .8, .8, .85);
-  return new THREE.PMREMGenerator(renderer).fromScene(env, .02).texture;
-})();
+// Everything is drawn in one go, in one scene. `lens` is the phone's camera. Things in `near` (gun and hands) are drawn
+// through their own steadier lens and always in front.
+export const stage = new THREE.Scene(), lens = new THREE.PerspectiveCamera(60, 1, .1, 90), near = new THREE.Group(), gunLens = new THREE.PerspectiveCamera(50, 1, .1, 60);
+stage.add(near); stage.matrixWorldAutoUpdate = true;
 
-// ---- room light, read from the camera picture, so the gun is dark in a dark room
+// ---- a pass: one shader over the whole target
+const wide = new THREE.BufferGeometry(); wide.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+const flat = new THREE.Camera(), passMesh = new THREE.Mesh(wide); passMesh.frustumCulled = false;
+export const wideTriangle = wide;
+export const pass = (fragment, uniforms, more = {}) => new THREE.ShaderMaterial({ uniforms, depthTest: false, depthWrite: false, vertexShader: 'varying vec2 vUv; void main() { vUv = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }', fragmentShader: 'varying vec2 vUv;\n' + fragment, ...more });
+export function run(material, target) { passMesh.material = material; renderer.setRenderTarget(target); renderer.render(passMesh, flat); }
+export const target = (w, h, more = {}) => new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, depthBuffer: false, ...more });
+
+// ---- the light of the room. A picture of everything round the player, filled in from the camera as the phone turns,
+// so metal reflects the real room. `soft` holds blurred copies of it: overall light, dull shine, duller shine.
+const around = target(512, 256, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, wrapS: THREE.RepeatWrapping });
+const soft = target(64, 96, { wrapS: THREE.RepeatWrapping });
+const SKY = 'vec2 sky(vec3 d) { return vec2(atan(d.x, -d.z) * .15915494 + .5, asin(clamp(d.y, -1., 1.)) * .31830989 + .5); }\n';
+const DIR = 'vec3 dirAt(vec2 u) { float a = (u.x - .5) * 6.2831853, e = (u.y - .5) * 3.14159265; return vec3(sin(a) * cos(e), sin(e), -cos(a) * cos(e)); }\n';
+export const light = { uRoom: { value: around.texture }, uSoft: { value: soft.texture }, uLook: { value: new THREE.Matrix3() }, uGain: { value: 1 } };
+const fill = pass('uniform sampler2D t; uniform vec3 g; uniform float turn; void main() { gl_FragColor = vec4(texture2D(t, vUv + vec2(turn, 0.)).rgb * g, 1.); }', { t: { value: null }, g: { value: new THREE.Color(1, 1, 1) }, turn: { value: 0 } });
+const paste = pass(DIR + `uniform sampler2D t; uniform mat3 look; uniform vec2 f; uniform float k;
+void main() {
+  vec3 d = transpose(look) * dirAt(vUv); if (d.z > -.1) discard; vec2 p = .5 + d.xy / -d.z * f, e = smoothstep(vec2(0.), vec2(.14), p) * smoothstep(vec2(0.), vec2(.14), 1. - p); if (e.x * e.y <= 0.) discard;
+  vec3 c = vec3(0.); for (int i = -1; i < 2; i++) for (int j = -1; j < 2; j++) { vec3 s = texture2D(t, p + vec2(i, j) * vec2(.0045)).rgb; s = pow(s, vec3(2.2)); float l = dot(s, vec3(.2126, .7152, .0722)); c += s * (1. + 7. * smoothstep(.62, 1., l) * smoothstep(.62, 1., l)); }
+  gl_FragColor = vec4(c / 9., e.x * e.y * k); }`, { t: { value: null }, look: { value: new THREE.Matrix3() }, f: { value: new THREE.Vector2() }, k: { value: .4 } }, { transparent: true });
+const soften = pass(DIR + SKY + `uniform sampler2D t;
+void main() {
+  float tile = floor(vUv.y * 3.); vec3 n = dirAt(vec2(vUv.x, fract(vUv.y * 3.))), a = normalize(cross(n, abs(n.y) < .9 ? vec3(0., 1., 0.) : vec3(1., 0., 0.))), b = cross(n, a), c = vec3(0.); float w = 0., al = tile < .5 ? 0. : tile < 1.5 ? .16 : .49;
+  for (int i = 0; i < 40; i++) {
+    float u = (float(i) + .5) / 40., p = float(i) * 2.3999632, z = tile < .5 ? sqrt(1. - u) : sqrt((1. - u) / (1. + (al * al - 1.) * u)), s = sqrt(1. - z * z); vec3 h = a * cos(p) * s + b * sin(p) * s + n * z;
+    if (tile > .5) h = reflect(-n, h); float q = tile < .5 ? 1. : max(0., dot(h, n)); c += textureLod(t, sky(h), tile < .5 ? 4.6 : tile < 1.5 ? 3.2 : 4.4).rgb * q; w += q; }
+  gl_FragColor = vec4(c / w, 1.); }`, { t: { value: around.texture } });
+const ROOM_GLSL = SKY + `uniform sampler2D uRoom, uSoft; uniform mat3 uLook; uniform float uGain;
+vec3 softAt(vec2 u, float tile) { return texture2D(uSoft, vec2(u.x, (clamp(u.y, .02, .98) + tile) / 3.)).rgb; }
+vec3 roomDiffuse(vec3 n) { return softAt(sky(uLook * n), 0.) * uGain; }
+vec3 roomShine(vec3 v, vec3 n, float r) {
+  vec2 u = sky(uLook * normalize(mix(reflect(-v, n), n, r * r * .6)));
+  if (r > .4) return mix(softAt(u, 1.), softAt(u, 2.), smoothstep(.4, .72, r)) * uGain;
+  return mix(textureLod(uRoom, u, max(0., 7.2 + 1.7 * log2(max(r, .04)))).rgb, softAt(u, 1.), smoothstep(.24, .4, r)) * uGain; }
+`;
+const rooms = {};
+export function setRoom(name, gain = 1, tint, turn = 0) {
+  if (!rooms[name]) return; fill.uniforms.t.value = rooms[name]; fill.uniforms.g.value.setRGB(1, 1, 1).multiplyScalar(gain); if (tint) fill.uniforms.g.value.multiply(tint); fill.uniforms.turn.value = turn; run(fill, around); run(soften, soft);
+}
+// Paints what the camera sees now into the picture of the room.
+let pasteAt = 0;
+export function seeRoom(videoTexture, vw, vh, look, now) {
+  if (now - pasteAt < 110) return; pasteAt = now; const f = Math.max(vw, vh) / 2 / Math.tan(33 * Math.PI / 180), u = paste.uniforms;
+  u.t.value = videoTexture; u.look.value.copy(look); u.f.value.set(f / vw, f / vh); run(paste, around); run(soften, soft);
+}
+
+// How bright the camera picture is, and its colour cast. `level` is 1 for a normally lit room.
 const probe = document.createElement('canvas'); probe.width = probe.height = 8;
 const probeCtx = probe.getContext('2d', { willReadFrequently: true });
-export const room = { level: 1, tint: new THREE.Color(1, 1, 1) };
-let probeAt = 0;
-const goal = { level: 1, tint: new THREE.Color(1, 1, 1) };
+export const room = { level: 1, tint: new THREE.Color(1, 1, 1), known: false, mean: .2 };
+let probeAt = 0; const goal = { level: 1, tint: new THREE.Color(1, 1, 1) };
 export function readRoom(video, now, dt) {
-  if (now - probeAt > 400 && video.readyState >= 2) {
-    probeAt = now; probeCtx.drawImage(video, 0, 0, 8, 8);
-    const d = probeCtx.getImageData(0, 0, 8, 8).data; let r = 0, g = 0, b = 0;
-    for (let i = 0; i < 256; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
-    const l = (r + g + b) / 3 / 64 / 255, m = Math.max(1, (r + g + b) / 3);
-    goal.level = Math.min(1.25, .42 + l * 1.5);
-    goal.tint.setRGB(.5 + r / m * .5, .5 + g / m * .5, .5 + b / m * .5);
+  if (now - probeAt > 300 && video.readyState >= 2) {
+    probeAt = now; probeCtx.drawImage(video, 0, 0, 8, 8); const d = probeCtx.getImageData(0, 0, 8, 8).data; let r = 0, g = 0, b = 0;
+    for (let i = 0; i < 256; i += 4) { r += (d[i] / 255) ** 2.2; g += (d[i + 1] / 255) ** 2.2; b += (d[i + 2] / 255) ** 2.2; }
+    r /= 64; g /= 64; b /= 64; const l = r * .2126 + g * .7152 + b * .0722 + 1e-4; room.mean = l; goal.level = Math.min(1.35, .3 + Math.sqrt(l) * 1.75); goal.tint.setRGB(.45 + r / l * .55, .45 + g / l * .55, .45 + b / l * .55);
+    if (!room.known) { room.known = true; room.level = goal.level; room.tint.copy(goal.tint); return true; }
   }
-  const k = 1 - Math.exp(-dt * 3); room.level += (goal.level - room.level) * k; room.tint.lerp(goal.tint, k);
+  const k = 1 - Math.exp(-dt * 3); room.level += (goal.level - room.level) * k; room.tint.lerp(goal.tint, k); return false;
 }
 
-// ---- soft sprites for flashes, smoke, sparks and fire
-const paint = (size, draw) => { const c = document.createElement('canvas'); c.width = c.height = size; draw(c.getContext('2d'), size); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
-const radial = (stops) => paint(128, (g, s) => { const r = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2); for (const [o, c] of stops) r.addColorStop(o, c); g.fillStyle = r; g.fillRect(0, 0, s, s); });
-export const tex = {
-  glow: radial([[0, '#fff'], [.18, '#ffffffd0'], [.45, '#ffffff38'], [1, '#ffffff00']]),
-  smoke: paint(128, (g, s) => {
-    for (let i = 0; i < 46; i++) {
-      const a = i * 2.4, d = Math.sqrt(i / 46) * s * .3, x = s / 2 + Math.cos(a) * d, y = s / 2 + Math.sin(a) * d, r = s * (.1 + (i * 37 % 11) / 90);
-      const q = g.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, '#ffffff2e'); q.addColorStop(1, '#ffffff00'); g.fillStyle = q; g.fillRect(0, 0, s, s);
-    }
-  }),
-  flash: paint(256, (g, s) => {
-    g.translate(s / 2, s / 2); g.globalCompositeOperation = 'lighter'; g.filter = 'none';
-    for (let i = 0; i < 11; i++) {
-      const a = i / 11 * 6.283 + (i % 3) * .13, len = s * (i % 2 ? .28 : .47), w = s * (i % 2 ? .05 : .035);
-      g.save(); g.rotate(a); const q = g.createLinearGradient(0, 0, len, 0); q.addColorStop(0, '#fff3cf'); q.addColorStop(.4, '#ffb94acc'); q.addColorStop(1, '#ff6a0000');
-      g.fillStyle = q; g.beginPath(); g.moveTo(0, -w); g.quadraticCurveTo(len * .5, -w * .8, len, 0); g.quadraticCurveTo(len * .5, w * .8, 0, w); g.fill(); g.restore();
-    }
-    const r = g.createRadialGradient(0, 0, 0, 0, 0, s * .26); r.addColorStop(0, '#fff'); r.addColorStop(.4, '#ffe6a3'); r.addColorStop(1, '#ff8a1e00'); g.fillStyle = r; g.fillRect(-s / 2, -s / 2, s, s);
-  }),
-};
-
-export class Puffs {
-  constructor(scene, count) {
-    this.all = Array.from({ length: count }, () => {
-      const s = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false })); s.visible = false; s.v = new THREE.Vector3(); scene.add(s); return s;
-    });
-    this.at = 0;
-  }
-  add({ map, pos, vel, size, grow = 0, life, color, alpha = 1, fall = 0, add = false, drag = 0 }) {
-    const s = this.all[this.at++ % this.all.length], m = s.material;
-    if (m.map !== map) { m.map = map; m.needsUpdate = true; }
-    m.blending = add ? THREE.AdditiveBlending : THREE.NormalBlending; m.toneMapped = !add; m.color.set(color); m.rotation = Math.random() * 6.28; m.opacity = alpha;
-    s.position.copy(pos); s.v.copy(vel); s.scale.setScalar(size); Object.assign(s, { size, grow, life, left: life, alpha, fall, drag }); s.visible = true;
-  }
-  step(dt) {
-    for (const s of this.all) if (s.visible) {
-      s.left -= dt; if (s.left <= 0) { s.visible = false; continue; }
-      s.v.y -= s.fall * dt; if (s.drag) s.v.multiplyScalar(Math.exp(-s.drag * dt));
-      s.position.addScaledVector(s.v, dt); s.size += s.grow * dt; s.scale.setScalar(s.size); s.material.opacity = s.alpha * (s.left / s.life);
-    }
-  }
-  clear() { for (const s of this.all) s.visible = false; }
+// ---- pictures and models
+const file = name => new URL('art/' + name, document.baseURI).href;
+const unzip = async name => { const r = await fetch(file(name)); if (!r.ok) throw new Error(name + ' ' + r.status); return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); };
+export async function picture(name, { color = false, flip = true, repeat = false } = {}) {
+  const img = new Image(); img.src = file(name + '.webp'); await img.decode(); const t = new THREE.Texture(img); t.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.flipY = flip; t.anisotropy = 4;
+  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true; renderer.initTexture(t); return t;
 }
+export async function loadRooms() {
+  const b = await unzip('rooms.bin'), n = 256 * 128 * 4; ['studio', 'plain'].forEach((k, i) => { const t = new THREE.DataTexture(new Uint16Array(b, i * n * 2, n), 256, 128, THREE.RGBAFormat, THREE.HalfFloatType); t.wrapS = THREE.RepeatWrapping; t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; rooms[k] = t; });
+}
+// A packed model: see art-source/export.py. Returns { info, parts: { name: geometry } }.
+export async function model(name) {
+  const b = await unzip(name), hl = new DataView(b).getUint32(0, true), info = JSON.parse(new TextDecoder().decode(new Uint8Array(b, 4, hl))), base = 4 + hl, parts = {};
+  for (const m of info.meshes) {
+    const g = new THREE.BufferGeometry(), n = m.nv, arr = (T, k) => new T(b, base + m.at[k][0], m.at[k][1]);
+    const place = (k, lo, hi) => { const q = arr(Uint16Array, k), p = new Float32Array(n * 3); for (let i = 0; i < p.length; i++) p[i] = lo[i % 3] + q[i] / 65535 * (hi[i % 3] - lo[i % 3]); return new THREE.BufferAttribute(p, 3); };
+    const four = (T, k, w) => { const q = arr(T, k), p = new T(n * 4); for (let i = 0; i < n; i++) for (let j = 0; j < w; j++) p[i * 4 + j] = q[i * w + j]; return new THREE.BufferAttribute(p, 4, true); };
+    g.setAttribute('position', place('p', m.lo, m.hi)); g.setAttribute('normal', four(Int8Array, 'n', 3)); g.setAttribute('uv', new THREE.BufferAttribute(arr(Uint16Array, 'uv').slice(), 2, true));
+    if (m.at.ao) g.setAttribute('shade', four(Uint8Array, 'ao', 2));
+    if (m.at.mp) { g.setAttribute('position2', place('mp', m.mlo, m.mhi)); g.setAttribute('normal2', four(Int8Array, 'mn', 3)); }
+    g.setIndex(new THREE.BufferAttribute(arr(n < 65536 ? Uint16Array : Uint32Array, 'i').slice(), 1)); parts[m.name] = g;
+  }
+  return { info, parts };
+}
+
+// ---- drawing through the gun's own lens, squeezed into the front of the depth range so the room never cuts into the gun
+export const gunView = { uGunLens: { value: gunLens.projectionMatrix } };
+export const NEAR_GLSL = 'uniform mat4 uGunLens; vec4 throughGunLens(vec4 p) { vec4 q = uGunLens * p; q.z = q.z * .04 - q.w * .96; return q; }\n';
+
+const NOISE = `float h3(vec3 p) { p = fract(p * .3183099 + .1) * 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float n3(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f); return mix(mix(mix(h3(i), h3(i + vec3(1., 0., 0.)), f.x), mix(h3(i + vec3(0., 1., 0.)), h3(i + vec3(1., 1., 0.)), f.x), f.y), mix(mix(h3(i + vec3(0., 0., 1.)), h3(i + vec3(1., 0., 1.)), f.x), mix(h3(i + vec3(0., 1., 1.)), h3(i + 1.), f.x), f.y), f.z); }\n`;
+
+// Painted material: colour, a picture with shade/roughness/metal in its three channels, and bumps, lit by the room.
+// `nearby`: part of the gun. `shade`: has contact shadows from the hands. `bend`: moves between two hand poses. `cloth`: soft edge light.
+export function painted({ base = null, orm = null, normal = null }, { nearby = false, shade = null, bend = null, cloth = 0, heat = null, bumps = 1, ...more } = {}) {
+  const m = new THREE.MeshStandardMaterial({ map: base, roughnessMap: orm, metalnessMap: orm, aoMap: orm, normalMap: normal, roughness: 1, metalness: 1, ...more }); m.normalScale.setScalar(bumps);
+  m.onBeforeCompile = s => {
+    Object.assign(s.uniforms, light, nearby ? gunView : {}, shade ? { uShade: shade } : {}, bend ? { uBend: bend } : {}, heat ? { uHeat: heat } : {});
+    s.vertexShader = (nearby ? NEAR_GLSL : '') + (shade ? 'attribute vec4 shade; varying vec2 vShade;\n' : '') + (bend ? 'attribute vec3 position2, normal2; uniform float uBend;\n' : '') + (heat ? 'varying vec3 vSpot;\n' : '') + s.vertexShader
+      .replace('#include <beginnormal_vertex>', bend ? 'vec3 objectNormal = normalize(mix(normal, normal2, uBend));' : '#include <beginnormal_vertex>')
+      .replace('#include <begin_vertex>', (bend ? 'vec3 transformed = mix(position, position2, uBend);' : '#include <begin_vertex>') + (shade ? '\nvShade = shade.xy;' : '') + (heat ? '\nvSpot = position;' : ''))
+      .replace('#include <project_vertex>', nearby ? 'vec4 mvPosition = modelViewMatrix * vec4(transformed, 1.); gl_Position = throughGunLens(mvPosition);' : '#include <project_vertex>');
+    s.fragmentShader = (shade ? 'varying vec2 vShade; uniform vec2 uShade;\n' : '') + (heat ? 'varying vec3 vSpot; uniform float uHeat;\n' + NOISE : '') + s.fragmentShader
+      .replace('#include <envmap_physical_pars_fragment>', ROOM_GLSL)
+      .replace('#include <lights_fragment_maps>', 'iblIrradiance += PI * roomDiffuse(geometryNormal); radiance += roomShine(geometryViewDir, geometryNormal, material.roughness);')
+      .replace('#include <aomap_fragment>', `float occ = ${orm ? 'texture2D(aoMap, vAoMapUv).r' : '1.'}; ${shade ? 'float touch = mix(1., vShade.x, uShade.x) * mix(1., vShade.y, uShade.y); occ *= touch;' : ''}
+        float nv = saturate(dot(geometryNormal, geometryViewDir)); reflectedLight.indirectDiffuse *= occ; reflectedLight.indirectSpecular *= saturate(pow(nv + occ, exp2(-16. * material.roughness - 1.)) - 1. + occ) * mix(.55, 1., occ);
+        reflectedLight.directDiffuse *= mix(1., occ, .55); reflectedLight.directSpecular *= mix(.25, 1., occ);
+        ${cloth ? `reflectedLight.indirectDiffuse += roomDiffuse(normalize(geometryNormal + geometryViewDir * .2)) * material.diffuseColor * pow(1. - nv, 2.5) * ${cloth.toFixed(2)} * occ;` : ''}
+        ${heat ? `float cr = n3(vSpot * 16.) * .6 + n3(vSpot * 41.) * .4, tear = exp(-pow((length(vSpot.xz) - .27) / .17, 2.)), ember = smoothstep(.62, .2, cr + (1. - uHeat) * .75 - tear * .34) * min(1., uHeat * 1.6); reflectedLight.indirectDiffuse *= mix(1., .16 + .5 * cr, min(1., .35 + uHeat)); reflectedLight.directDiffuse *= mix(1., .2 + .5 * cr, min(1., .35 + uHeat)); totalEmissiveRadiance += vec3(5.5, 1.0, .09) * ember * ember;` : ''}`);
+  };
+  m.customProgramCacheKey = () => [!!orm, nearby, !!shade, !!bend, cloth, !!heat].join(); return m;
+}
+// Shadow shape for the hand that changes pose.
+export function bendingShadow(bend) {
+  const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.BasicDepthPacking }); m.onBeforeCompile = s => { s.uniforms.uBend = bend; s.vertexShader = 'attribute vec3 position2; uniform float uBend;\n' + s.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed = mix(position, position2, uBend);'); }; return m;
+}
+export { ROOM_GLSL };

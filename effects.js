@@ -1,0 +1,112 @@
+// Fire, smoke, sparks, flashes and bullet holes. Each kind is one instanced mesh, so hundreds cost a handful of draw calls.
+import * as THREE from './vendor/three.module.js';
+import { stage, near, pass, run, target, picture, gunView, NEAR_GLSL, room, renderer } from './scene.js';
+
+const V3 = THREE.Vector3; const rand = (a, b) => a + Math.random() * (b - a);
+export const UNIT = .08;                                    // the gun is modelled in units of 8 cm
+const air = { value: new THREE.Color(1, 1, 1) };            // light on smoke
+const books = { blast: { value: null }, puff: { value: null } }, flashTex = { value: null };
+
+// Three grey pictures become the channels of one flipbook: heat, cover, shade.
+async function book(name, size, heat) {
+  const [h, c, s] = await Promise.all([heat ? picture(name + '_heat') : null, picture(name + '_cover'), picture(name + '_shade')]);
+  const t = target(size, size, { type: THREE.UnsignedByteType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter }), m = pass(`uniform sampler2D h, c, s; void main() { gl_FragColor = vec4(${heat ? 'texture2D(h, vUv).g' : '0.'}, texture2D(c, vUv).g, texture2D(s, vUv).g, 1.); }`, { h: { value: h }, c: { value: c }, s: { value: s } });
+  run(m, t); renderer.setRenderTarget(null); m.dispose(); for (const q of [h, c, s]) q?.dispose(); books[name].value = t.texture;
+}
+export async function loadEffects() { await Promise.all([book('blast', 2048, true), book('puff', 1024, false), picture('flash_heat').then(t => { flashTex.value = t; })]); }
+
+const RAMP = 'vec3 burn(float h) { return vec3(h, pow(max(0., h - .02), 1.35) * .42, pow(max(0., h - .25), 1.8) * .11); }\n';
+const ADD = { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor }, OVER = { blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor };
+const through = nearby => nearby ? NEAR_GLSL + 'vec4 show(vec4 p) { return throughGunLens(p); }\n' : 'vec4 show(vec4 p) { return projectionMatrix * p; }\n';
+
+// A pool of moving things drawn as instances of a square. `slots` lists the numbers each one needs per frame.
+class Pool {
+  constructor(max, slots, vertex, fragment, uniforms, more, nearby, order) {
+    this.max = max; this.live = []; const g = this.g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]); this.slots = slots;
+    for (const [n, k] of slots) { const a = new THREE.InstancedBufferAttribute(new Float32Array(max * k), k); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(n, a); }
+    const m = this.mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: { ...uniforms, ...(nearby ? gunView : {}) }, transparent: true, depthWrite: false, vertexShader: through(nearby) + slots.map(([n, k]) => `attribute ${['', 'float', 'vec2', 'vec3', 'vec4'][k]} ${n};`).join(' ') + vertex, fragmentShader: fragment, ...more }));
+    m.frustumCulled = false; m.renderOrder = order; (nearby ? near : stage).add(m); g.instanceCount = 0; m.visible = false;
+  }
+  add(o) { if (this.live.length >= this.max) this.live.shift(); this.live.push(o); return o; }
+  clear() { this.live.length = 0; this.g.instanceCount = 0; this.mesh.visible = false; }
+  // step(o) moves one thing and returns false when it is over; write(o, put) gives its numbers
+  update(step, write) {
+    let n = 0; const keep = [], at = this.slots.map(([k]) => this.g.attributes[k]);
+    for (const o of this.live) { if (!step(o)) continue; keep.push(o); write(o, (s, ...v) => { at[s].array.set(v, n * at[s].itemSize); }); n++; }
+    this.live = keep; this.g.instanceCount = n; this.mesh.visible = n > 0; if (n) for (const a of at) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; }
+  }
+}
+
+// ---- smoke and fire that play a flipbook. World sizes in metres; near the gun, in gun units.
+const flip = (name, max, nearby, order) => new Pool(max, [['iPos', 3], ['iForm', 4], ['iLook', 4], ['iTint', 3]], `
+varying vec2 vUv; varying vec4 vLook; varying vec3 vTint; varying float vFrame;
+void main() { vec4 p = modelViewMatrix * vec4(iPos, 1.); float c = cos(iForm.y), s = sin(iForm.y); vec2 q = position.xy; p.xy += mat2(c, s, -s, c) * q * iForm.x; vUv = q * vec2(iForm.z, 1.) * .5 + .5; vFrame = iForm.w; vLook = iLook; vTint = iTint; gl_Position = show(p); }`, RAMP + `
+varying vec2 vUv; varying vec4 vLook; varying vec3 vTint; varying float vFrame; uniform sampler2D uBook; uniform vec3 uAir;
+vec3 cell(float f) { f = clamp(f, 0., 63.); vec2 c = vec2(mod(f, 8.), 7. - floor(f / 8.)); return texture2D(uBook, (c + clamp(vUv, .004, .996)) / 8.).rgb; }
+void main() {
+  float f = floor(vFrame); vec3 t = mix(cell(f), cell(f + 1.), vFrame - f); float a = t.g * vLook.x, h = t.r * t.r * 5.4 * vLook.y; if (a + h < .004) discard;
+  vec3 smoke = vTint * uAir * (t.b * t.b * 1.5 * vLook.z + .04) + vec3(1.6, .42, .06) * vLook.w * t.b; gl_FragColor = vec4(smoke * a + burn(h) * 2.4, a); }`, { uBook: books[name], uAir: air }, OVER, nearby, order);
+const blasts = flip('blast', 44, false, 12), puffs = flip('puff', 90, false, 11), gunPuffs = flip('puff', 26, true, 40);
+const flipStep = (dt, o) => { o.t += dt; if (o.t >= o.life) return false; o.v.multiplyScalar(Math.exp(-o.drag * dt)); o.v.y += o.lift * dt; o.pos.addScaledVector(o.v, dt); o.turn += o.spin * dt; return true; };
+const flipWrite = curve => (o, put) => { const k = o.t / o.life; put(0, o.pos.x, o.pos.y, o.pos.z); put(1, o.size * (o.from + (1 - o.from) * Math.sqrt(k)) , o.turn, o.flip, 63 * (o.skip + (1 - o.skip) * k) ** (1 / curve)); const f = o.fade > 0 ? Math.min(1, (1 - k) / o.fade) : 1; put(2, o.alpha * f, o.heat, o.bright, o.ember * Math.max(0, 1 - k * 2.5)); put(3, o.tint[0], o.tint[1], o.tint[2]); };
+const flipNew = o => ({ t: 0, v: new V3(), drag: 1, lift: 0, turn: 0, spin: 0, flip: Math.random() < .5 ? -1 : 1, alpha: 1, heat: 1, bright: 1, ember: 0, fade: 0, from: 1, skip: 0, tint: [.34, .32, .3], ...o, pos: o.pos.clone() });
+export const fireball = (pos, size, more) => blasts.add(flipNew({ pos, size, life: 2, turn: rand(-.35, .35), lift: .12, from: .86, fade: .45, tint: [.2, .185, .17], ...more }));
+export const puff = (pos, size, more) => puffs.add(flipNew({ pos, size, life: 1.2, turn: rand(0, 6.28), spin: rand(-.4, .4), fade: .5, from: .55, drag: 2, ...more }));
+export const gunSmoke = (pos, size, more) => gunPuffs.add(flipNew({ pos, size, life: .9, turn: rand(0, 6.28), spin: rand(-.8, .8), fade: .6, from: .4, drag: 2.6, ...more }));
+
+// ---- glows and flares: kind 0 soft glow, 1 star flare, 2 thin ring, 3 muzzle flash (four pictures), 4 shield ripple
+const glow = (max, nearby, order) => new Pool(max, [['iPos', 3], ['iForm', 4], ['iColor', 3]], `
+varying vec2 vUv; varying vec3 vColor; varying float vKind;
+void main() { vec4 p = modelViewMatrix * vec4(iPos, 1.); float c = cos(iForm.y), s = sin(iForm.y); p.xy += mat2(c, s, -s, c) * position.xy * iForm.x; p.z += iForm.w; vUv = position.xy; vColor = iColor; vKind = iForm.z; gl_Position = show(p); }`, RAMP + `
+varying vec2 vUv; varying vec3 vColor; varying float vKind; uniform sampler2D uFlash;
+void main() { float r = length(vUv), k; if (r > 1. && vKind < 3.) discard; float e = 1. - r; vec3 c = vColor;
+  if (vKind < .5) k = e * e * (exp(-r * r * 14.) * 2.2 + .28 * e);
+  else if (vKind < 1.5) k = e * (exp(-r * r * 90.) * 3. + exp(-abs(vUv.y) * 46.) * exp(-abs(vUv.x) * 3.) * 1.2 + exp(-abs(vUv.x) * 60.) * exp(-abs(vUv.y) * 6.) * .7 + .05 * e);
+  else if (vKind < 2.5) k = exp(-pow((r - .86) / .045, 2.)) + .1 * smoothstep(.2, .86, r) * step(r, .86);
+  else { float n = vKind - 3.; vec2 o = vec2(mod(n, 2.), floor(n / 2.)); float h = texture2D(uFlash, (vUv * .5 + .5 + o) / 2.).g; h = h * h * 4.6; c = vColor * burn(h); k = 1.; }
+  gl_FragColor = vec4(c * k, 0.); }`, { uFlash: flashTex }, ADD, nearby, order);
+const glows = glow(90, false, 20), gunGlows = glow(10, true, 50);
+const glowStep = (dt, o) => { if (o.once) return !o.seen && (o.seen = true); o.t += dt; if (o.t >= o.life) return false; if (o.v) { o.v.y -= o.fall * dt; o.pos.addScaledVector(o.v, dt); } return true; };
+const glowWrite = (o, put) => { const k = o.t / o.life, f = o.hold ? 1 : (1 - k) ** o.ease; put(0, o.pos.x, o.pos.y, o.pos.z); put(1, o.size * (1 + (o.grow - 1) * (1 - (1 - k) ** 2)), o.turn, o.kind, o.ahead); put(2, o.color[0] * f, o.color[1] * f, o.color[2] * f); };
+const glowNew = o => ({ t: 0, life: .2, size: 1, grow: 1, turn: 0, kind: 0, ahead: 0, ease: 1.5, fall: 0, color: [4, 1.4, .3], ...o, pos: o.pos.clone() });
+export const flare = o => glows.add(glowNew(o)); export const gunFlare = o => gunGlows.add(glowNew(o));
+
+// ---- streaks: sparks, tracers, trails. Each is drawn from its place back along its path.
+const streaks = new Pool(420, [['iA', 3], ['iB', 3], ['iColor', 4]], `
+varying vec2 vUv; varying vec4 vColor;
+void main() { vec4 a = modelViewMatrix * vec4(iA, 1.), b = modelViewMatrix * vec4(iB, 1.); if (a.z > -.12 && b.z < -.12) a = mix(b, a, (-.12 - b.z) / (a.z - b.z)); if (b.z > -.12 && a.z < -.12) b = mix(a, b, (-.12 - a.z) / (b.z - a.z)); vec4 p = position.x > 0. ? a : b;
+  vec2 d = a.xy / -a.z - b.xy / -b.z; float l = length(d); d = l > 1e-5 ? d / l : vec2(1., 0.); float w = max(iColor.w, -p.z * .0011); p.xy += vec2(-d.y, d.x) * position.y * w + d * position.x * w; vUv = position.xy; vColor = vec4(iColor.rgb * min(1., iColor.w / w), 1.); gl_Position = projectionMatrix * p; }`, `
+varying vec2 vUv; varying vec4 vColor; void main() { float k = exp(-vUv.y * vUv.y * 3.5) - .03, t = smoothstep(-1., .9, vUv.x) * (1. - smoothstep(.93, 1., vUv.x)); gl_FragColor = vec4(vColor.rgb * max(k, 0.) * t * t, 0.); }`, {}, ADD, false, 21);
+const tail = new V3();
+export const spark = o => streaks.add({ t: 0, life: .6, fall: 7, drag: 1.2, long: .03, wide: .008, color: [5, 2.2, .5], ...o, pos: o.pos.clone(), v: o.v.clone() });
+export function sparks(pos, n, speed, more = {}) { for (let i = 0; i < n; i++) { const v = new V3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize().multiplyScalar(speed * rand(.25, 1)); if (more.push) v.add(more.push); spark({ pos, life: rand(.25, .85), ...more, v }); } }
+// A round flying from a to b. `then` runs when it arrives.
+export const tracer = (a, b, speed, more = {}) => { const l = a.distanceTo(b); return streaks.add({ t: 0, life: l / speed, tracer: true, a: a.clone(), b: b.clone(), pos: new V3(), long: Math.min(l * .6, 2.6), wide: .011, color: [9, 4.6, 1.3], ...more }); };
+
+// ---- bullet holes that stay where they were shot, by direction
+const holes = new Pool(26, [['iPos', 3], ['iForm', 3]], `
+varying vec2 vUv; varying vec3 vForm; void main() { vec3 f = normalize(iPos), r = normalize(cross(vec3(0., 1., 0.), -f)), u = cross(-f, r); vec3 p = iPos + (r * position.x + u * position.y) * iForm.x; vUv = position.xy; vForm = iForm; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.); }`, `
+varying vec2 vUv; varying vec3 vForm; uniform vec3 uAir; float h(float x) { return fract(sin(x * 91.7 + vForm.y * 37.) * 4375.5); }
+void main() { float r = length(vUv), a = atan(vUv.y, vUv.x) / 6.2831853 + .5; float s = a * 11., i = floor(s), q = mix(h(i), h(mod(i + 1., 11.)), smoothstep(0., 1., fract(s))), R = .2 + .07 * q; float hole = 1. - smoothstep(R - .04, R + .02, r), chip = 1. - smoothstep(R + .1, R + .2 + .2 * q, r);
+  float s2 = a * 7., i2 = floor(s2), c = abs(fract(s2) - .5 - (h(i2 + 20.) - .5) * .7 * r) * r * .9, crack = (1. - smoothstep(.0, .02, c)) * (1. - smoothstep(.35 + .6 * h(i2 + 40.), .45 + .6 * h(i2 + 40.), r)) * step(R, r), dust = exp(-r * r * 5.) * .3;
+  float up = clamp(.55 - vUv.y / max(r, .01) * .5, 0., 1.); vec3 col = mix(vec3(.05), vec3(.62, .58, .52) * uAir * (.2 + .7 * up), chip * (1. - hole)); float al = max(hole * .97, max(chip * .72, max(crack * .7, dust))); if (chip < .02) col = vec3(.02); col = mix(col, vec3(.004), hole);
+  al *= vForm.z; if (al < .01) discard; gl_FragColor = vec4(col * al, al); }`, { uAir: air }, OVER, false, 3);
+export const hole = pos => holes.add({ t: 0, pos: pos.clone(), seed: Math.random(), size: rand(.07, .1) });
+
+export function clearEffects() { for (const q of [blasts, puffs, gunPuffs, glows, gunGlows, streaks, holes]) q.clear(); }
+export function stepEffects(dt) {
+  air.value.setRGB(1.5, 1.44, 1.36).multiply(room.tint).multiplyScalar(room.level * .95);
+  blasts.live.sort((a, b) => b.pos.lengthSq() - a.pos.lengthSq()); puffs.live.sort((a, b) => b.pos.lengthSq() - a.pos.lengthSq());
+  const s = o => flipStep(dt, o); blasts.update(s, flipWrite(1.55)); const w = flipWrite(1.5); puffs.update(s, w); gunPuffs.update(s, w);
+  glows.update(o => glowStep(dt, o), glowWrite); gunGlows.update(o => glowStep(dt, o), glowWrite);
+  holes.update(o => (o.t += dt) < 9, (o, put) => { put(0, o.pos.x, o.pos.y, o.pos.z); put(1, o.size, o.seed, Math.min(1, (9 - o.t) / 2)); });
+  streaks.update(o => {
+    o.t += dt; if (o.t >= o.life) { o.then?.(o); return false; }
+    if (o.tracer) { const l = o.a.distanceTo(o.b), d = Math.min(l, l * o.t / o.life + .2); o.pos.copy(o.a).lerp(o.b, d / l); return true; }
+    o.v.multiplyScalar(Math.exp(-o.drag * dt)); o.v.y -= o.fall * dt; o.pos.addScaledVector(o.v, dt); return true;
+  }, (o, put) => {
+    if (o.tracer) { tail.copy(o.a).sub(o.b).normalize().multiplyScalar(Math.min(o.long, o.pos.distanceTo(o.a))).add(o.pos); put(0, o.pos.x, o.pos.y, o.pos.z); put(1, tail.x, tail.y, tail.z); put(2, o.color[0], o.color[1], o.color[2], o.wide); return; }
+    const f = Math.min(1, (1 - o.t / o.life) * 1.6); tail.copy(o.pos).addScaledVector(o.v, -o.long); put(0, o.pos.x, o.pos.y, o.pos.z); put(1, tail.x, tail.y, tail.z); put(2, o.color[0] * f, o.color[1] * f * f, o.color[2] * f * f, o.wide);
+  });
+}
+export { rand };

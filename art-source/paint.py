@@ -1,3 +1,4 @@
+import os
 # Painted materials built from noise, edge wear, dirt in the creases and projected markings, then baked to pictures.
 from kit import *
 from bpy_extras.mesh_utils import mesh_linked_uv_islands
@@ -108,6 +109,7 @@ def unwrap(objs, importance=None, margin=.0025, angle=60):
 def bake(objs, name, size=2048, spp=(12, 24, 12), margin=6):
     s = bpy.context.scene; s.render.engine = 'CYCLES'; s.cycles.use_denoising = False; s.render.bake.margin = margin; s.render.bake.margin_type = 'EXTEND'; s.view_settings.view_transform = 'Standard'
     for kind, n in zip(('base', 'orm', 'normal'), spp):
+        if kind not in os.environ.get('ONLY', 'base orm normal').split(): continue
         im = bpy.data.images.new(f'{name}_{kind}', size, size, alpha=False, float_buffer=False); im.colorspace_settings.name = 'sRGB' if kind == 'base' else 'Non-Color'
         im.generated_color = {'base': (.05, .05, .05, 1), 'orm': (1, .5, 0, 1), 'normal': (.5, .5, 1, 1)}[kind]; mode(kind, im); s.cycles.samples = n; t = time.time(); select(*objs)
         s.render.bake.use_clear = False

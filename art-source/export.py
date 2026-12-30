@@ -29,12 +29,14 @@ def mesh(name, o, tex): P, N, UV, I = corners(o); add(name, tex, P, N, UV, I); r
 def write(fn, extra=None):
     head = json.dumps(dict(meshes=META, **(extra or {})), separators=(',', ':')).encode(); head += b' ' * (-len(head) % 4); raw = struct.pack('<I', len(head)) + head + b''.join(CHUNKS); open(f'{DST}/{fn}', 'wb').write(gzip.compress(raw, 9)); print(fn, 'raw', len(raw), 'zipped', os.path.getsize(f'{DST}/{fn}')); CHUNKS.clear(); META.clear()
 # fill the empty space between the pieces with the nearest painted pixel, so shrinking the picture never bleeds black into the edges
-def pictures(name, uvs, sizes=dict(base=2048, normal=2048, orm=1024), quality=dict(base=86, normal=88, orm=82)):
+def pictures(name, uvs, sizes=dict(base=2048, normal=2048, orm=1024), quality=dict(base=86, normal=86, orm=80)):
     big = Image.open(f'{OUT}/{name}_base.png'); S = big.size[0]; mask = np.zeros((S, S), np.uint8)
     for UV, I in uvs: t = (UV[I] * [S, -S] + [0, S]); cv2.fillPoly(mask, [q for q in np.round(t * 16).astype(np.int32)], 1, shift=4) if False else [cv2.fillConvexPoly(mask, q, 1, shift=4) for q in np.round(t * 16).astype(np.int32)]
     mask = cv2.dilate(mask, np.ones((5, 5), np.uint8)); ij = distance_transform_edt(mask == 0, return_distances=False, return_indices=True)
     for k, sz in sizes.items():
-        a = np.asarray(Image.open(f'{OUT}/{name}_{k}.png').convert('RGB')); a = a[ij[0], ij[1]]; im = Image.fromarray(a); im = im.resize((sz, sz), Image.LANCZOS) if sz != S else im; f = f'{DST}/{name}_{k}.webp'; im.save(f, 'WEBP', quality=quality[k], method=6, use_sharp_yuv=True); print(f, os.path.getsize(f) // 1024, 'KB')
+        a = np.asarray(Image.open(f'{OUT}/{name}_{k}.png').convert('RGB')); a = a[ij[0], ij[1]].copy()
+        if name == 'hands' and k == 'orm': a[..., 0] = ((a[..., 0] / 255.) ** .55 * 255).astype(np.uint8)
+        im = Image.fromarray(a); im = im.resize((sz, sz), Image.LANCZOS) if sz != S else im; f = f'{DST}/{name}_{k}.webp'; im.save(f, 'WEBP', quality=quality[k], method=6, use_sharp_yuv=True); print(f, os.path.getsize(f) // 1024, 'KB')
 # how much of the sky each corner sees when the other things are around it: soft contact shadows for hands on the gun
 from mathutils.bvhtree import BVHTree
 def tree(parts):
@@ -58,6 +60,9 @@ def smooth_normals(V, F):
     for t in range(1, max(map(len, F)) - 1):
         T = np.array([(f[0], f[t], f[t + 1]) for f in F if len(f) > t + 1]); n = np.cross(V[T[:, 1]] - V[T[:, 0]], V[T[:, 2]] - V[T[:, 0]]); [np.add.at(N, T[:, k], n) for k in range(3)]
     return N / (np.linalg.norm(N, axis=1, keepdims=True) + 1e-12)
+_C = np.array([[1, 0, 0, 0], [0, 0, 1, 0], [0, -1, 0, 0], [0, 0, 0, 1.]])
+def four(R, T): M = np.eye(4); M[:3, :3] = R; M[:3, 3] = T; return M
+def three(M): return (_C @ M @ _C.T).round(5).reshape(-1).tolist()          # rows first
 if __name__ == '__main__':
     from pose_all import *; what = sys.argv[1:] or ['rifle', 'hands', 'drone']; t0 = time.time()
     if 'rifle' in what or 'hands' in what:
@@ -79,10 +84,12 @@ if __name__ == '__main__':
             P, N, UV, I = C[k]; a = np.stack([shade(P, N, lh), shade(P, N, th)], 1); add(k, 'rifle_b' if k in ('far', 'mag') else 'rifle_a', P, N, UV, I, ao=a)
         add('glass', '', *C['glass']); print('gun shaded', round(time.time() - t0), flush=True)
         # the hands: the left one carries both of its poses
-        a = np.stack([shade(H['hold'][0], H['hold'][1], tree(gun[:2] + H['hold'][4][:1]), .8, .02), shade(H['magh'][0], H['magh'][1], tree(gun[2:3] + H['magh'][4][:1]), .8, .02)], 1); add('left', 'hands', *H['hold'][:4], morph=H['magh'][:2], ao=a)
+        a = np.stack([shade(H['hold'][0], H['hold'][1], tree(gun[:2] + H['hold'][4][:1]), .8, .02), shade(H['magh'][0], H['magh'][1], tree(gun[2:3] + H['magh'][4][:1]), .8, .02)], 1); 
+        # the left hand is stored around its own wrist, so the game can move it as a whole and only bend the fingers
+        loc = lambda k, po: ((H[k][0] - po[1]) @ po[0], H[k][1] @ po[0]); (hp, hn), (mp, mn) = loc('hold', PO[0]), loc('magh', PO[1]); add('left', 'hands', hp, hn, H['hold'][2], H['hold'][3], morph=(mp, mn), ao=a)
         a = np.stack([np.ones(len(H['trig'][0])), shade(H['trig'][0], H['trig'][1], tree(gun[:1] + gun[2:] + H['trig'][4][:1]), .8, .02)], 1); add('right', 'hands', *H['trig'][:4], ao=a); print('hands shaded', round(time.time() - t0), flush=True)
-        write('gun.bin', dict(sight=.848, muzzle=[0, 0, -6.42], port=[.29, -.03, -.38], hold=[list(r) for r in hold()]))
-        pictures('rifle_a', [(C[k][2], C[k][3]) for k in ('near', 'bolt', 'handle', 'trigger')]); pictures('rifle_b', [(C[k][2], C[k][3]) for k in ('far', 'mag')]); pictures('hands', [(H['hold'][2], H['hold'][3])])
+        write('gun.bin', dict(sight=.848, muzzle=[0, 0, -6.42], port=[.29, -.03, -.38], hold=three(np.array(hold())), left=three(four(*PO[0][:2])), leftMag=three(four(*PO[1][:2]))))
+        pictures('rifle_a', [(C[k][2], C[k][3]) for k in ('near', 'bolt', 'handle', 'trigger')]); pictures('rifle_b', [(C[k][2], C[k][3]) for k in ('far', 'mag')]); pictures('hands', [(H['hold'][2], H['hold'][3])], quality=dict(base=84, normal=70, orm=80))
     if 'drone' in what:
         bpy.ops.wm.open_mainfile(filepath=OUT + '/drone.blend'); D = {k: bpy.data.objects[{'arm1': 'arm0.001', 'arm3': 'arm2.001'}.get(k, k)] for k in ('body', 'arm0', 'arm1', 'arm2', 'arm3', 'rotor', 'eye', 'glow')}; D['rotor'].location = (0, 0, 0); C = {k: corners(o) for k, o in D.items()}
         for k, c in C.items(): add(k, '' if k in ('eye', 'glow') else 'drone', *c)
