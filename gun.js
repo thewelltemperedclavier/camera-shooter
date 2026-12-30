@@ -31,8 +31,8 @@ export function showAmmo(n, max, busy = 0) {
   lcdTex.needsUpdate = true;
 }
 const nearShader = (uniforms, vertex, fragment, more) => new THREE.ShaderMaterial({ uniforms: { ...gunView, ...uniforms }, vertexShader: NEAR_GLSL + vertex, fragmentShader: fragment, ...more });
-const screen = new THREE.Mesh(new THREE.PlaneGeometry(.5, .3), nearShader({ t: { value: lcdTex }, k: { value: 1.5 } }, 'varying vec2 vUv; void main() { vUv = uv; gl_Position = throughGunLens(modelViewMatrix * vec4(position, 1.)); }', 'varying vec2 vUv; uniform sampler2D t; uniform float k; void main() { vec3 c = texture2D(t, vUv).rgb; vec2 e = abs(vUv - .5) * 2.; gl_FragColor = vec4(c * k * (1. - .35 * pow(max(e.x, e.y), 4.)) + vec3(.004), 1.); }'));
-screen.position.set(-.44, .33, .98).add(new V3(0, 0, .0325).applyEuler(new THREE.Euler(-.3, 0, 0)).multiplyScalar(.74)); screen.rotation.x = -.3; screen.scale.setScalar(.74); rifle.add(screen);
+const screen = new THREE.Mesh(new THREE.PlaneGeometry(.5, .3), nearShader({ t: { value: lcdTex }, k: { value: 1.5 } }, 'varying vec2 vUv; void main() { vUv = uv; vec4 p = modelViewMatrix * vec4(position, 1.); p.xyz *= .985; gl_Position = throughGunLens(p); }', 'varying vec2 vUv; uniform sampler2D t; uniform float k; void main() { vec3 c = texture2D(t, vUv).rgb; vec2 e = abs(vUv - .5) * 2.; gl_FragColor = vec4(c * k * (1. - .35 * pow(max(e.x, e.y), 4.)) + vec3(.004), 1.); }'));
+screen.position.set(-.44, .33, .98).add(new V3(0, 0, .0325).applyEuler(new THREE.Euler(-.3, 0, 0)).multiplyScalar(.74)); screen.rotation.x = -.3; screen.scale.setScalar(.74); screen.frustumCulled = false; rifle.add(screen);
 
 // ---- the sight: real glass, with an aiming ring that sits out at the target like a real holographic sight
 const glassU = { ...light, uRing: { value: 1 } };

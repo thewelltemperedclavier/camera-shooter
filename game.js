@@ -29,7 +29,7 @@ let ready = false, loadText = 'Loading people detection';
 const HOME = $('msg').textContent;
 const jobs = [loadRooms(), document.fonts.load('700 40px "Barlow Condensed"').catch(() => {}), gun.load(), world.load(), loadEffects()]; let done = 0;
 for (const j of jobs) j.then(() => { $('play').style.setProperty('--v', ++done / jobs.length); }, () => {});
-Promise.all(jobs).then(() => { ready = true; resize(); gun.setPlaying(false); setRoom('studio'); document.body.classList.add('art'); $('playtext').textContent = 'Start'; $('play').disabled = false; })
+Promise.all(jobs).then(() => { resize(); setRoom('studio'); rehearse(); ready = true; document.body.classList.add('art'); $('playtext').textContent = 'Start'; $('play').disabled = false; })
   .catch(e => { console.error('graphics failed', e); $('playtext').textContent = 'Could not load'; $('msg').textContent = 'The graphics could not load. Check your connection, then open the game again.'; });
 eyes.load(p => { loadText = `Loading people detection ${p}%`; })
   .then(() => { loadText = ''; document.body.dataset.detection = 'ready'; })
@@ -92,13 +92,13 @@ function finish(alive) {
 
 // ---- on-screen numbers. Every button wears its own gauge: rounds left, reload progress, kills towards the airstrike.
 const text = (el, v) => { if (el.textContent !== v) el.textContent = v; };
-const ticks = (n, on = .72) => (`${on} ${1 - on} `.repeat(n) + '0 999').trim();
-const gauge = (id, v, of) => { document.querySelector(id + ' .full').style.strokeDasharray = `${v / of * 100} 999`; };
+const RING = 289.03, ticks = (n, of, on) => (`${(RING / of * on).toFixed(3)} ${(RING / of * (1 - on)).toFixed(3)} `.repeat(n) + '0 999').trim();      // the rings have a radius of 46
+const gauge = (id, v, of) => { document.querySelector(id + ' .full').style.strokeDasharray = `${v / of * RING} 999`; };
 const score = () => { text($('pts'), num(g.score)); };
-const ammo = () => { $('rounds').style.strokeDasharray = ticks(g.rounds); $('fire').classList.toggle('low', g.rounds <= 8); $('reload').classList.toggle('need', g.rounds <= 8 && !g.reloadAt); gun.showAmmo(g.rounds, MAG); };
+const ammo = () => { $('rounds').style.strokeDasharray = ticks(g.rounds, MAG, .72); $('fire').classList.toggle('low', g.rounds <= 8); $('reload').classList.toggle('need', g.rounds <= 8 && !g.reloadAt); gun.showAmmo(g.rounds, MAG); };
 const pips = [...$('hp').children];
 const health = () => { const h = Math.max(0, g.health); text($('hpnum'), String(Math.ceil(h))); pips.forEach((e, i) => e.style.setProperty('--v', Math.max(0, Math.min(1, h / 20 - i)))); $('vital').classList.toggle('low', h < 35); };
-const strikeGauge = () => { $('strike').disabled = !g.strike; $('strike').querySelector('.full').style.strokeDasharray = ticks(g.strike ? 8 : STRIKE_EVERY - g.toStrike, .82); };
+const strikeGauge = () => { $('strike').disabled = !g.strike; $('strike').querySelector('.full').style.strokeDasharray = ticks(g.strike ? STRIKE_EVERY : STRIKE_EVERY - g.toStrike, STRIKE_EVERY, .82); };
 const pop = (el, ms, from) => el.animate([{ opacity: 1, transform: from }, { opacity: 1, transform: 'none', offset: .14 }, { opacity: 1, transform: 'none', offset: .7 }, { opacity: 0, transform: 'none' }], ms);
 const say = (words, ms = 1200, pts = '') => { $('feedpts').textContent = pts; $('feedtext').textContent = words; pop(feed, ms, calm ? 'none' : pts ? 'scale(1.35)' : 'translateY(10px)'); };
 
@@ -177,6 +177,12 @@ function pace(ms) {
 }
 function resize() {
   const w = canvas.clientWidth, h = canvas.clientHeight; if (!w || (w === W && h === H)) return; W = w; H = h; const [dpr, full] = LEVELS[level]; film.size(w, h, Math.min(devicePixelRatio, dpr), full); gun.resize(w, h); gun.setLite(!full);
+}
+
+// Draws one of everything out of sight while the start screen loads.
+function rehearse() {
+  gun.setPlaying(true); world.rehearse(true); film.aimLens(video, W, H, 1, 0, 0, world.look); gun.shoot(); gun.draw(0, .016, { reload: .3 }); film.present(null, 0, .016, { rehearse: true }); world.rehearse(false); gun.setPlaying(false);
+  gun.draw(0, .016); const kind = film.trial(); if (kind) console.warn('simpler drawing in use, kind', kind); W = 0; resize();
 }
 
 // ---- main loop

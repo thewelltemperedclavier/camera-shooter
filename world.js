@@ -153,6 +153,11 @@ export function step(dt, t, events) {
   boom = bright; stepEffects(dt);
 }
 export const blastGlow = () => boom;
+// Shows one of everything for a single picture while the game loads, so the phone has it all prepared and nothing stutters the first time.
+export function rehearse(on) {
+  for (const m of [...drones.map(d => d.mesh), ...pieces, ...bolts]) { m.visible = on; m.position.set(0, 0, -6); } for (const w of pieces) w.heat.value = on ? 1 : 0;
+  if (!on) { reset(); return; } explode(V(0, 0, -6)); hole(V(0, 0, -4)); tracer(V(0, 0, -1), V(0, 0, -5), 95); puff(V(0, 0, -5), 1); boomLight.intensity = boltLight.intensity = 1; stepEffects(.02);
+}
 // Drones for the radar: angle from where the player looks (0 ahead, clockwise), distance, and whether one is about to fire.
 export function contacts() { const h = heading().yaw; return drones.filter(d => d.alive && !d.doomed).map(d => { const a = h - d.yaw; return { angle: Math.atan2(Math.sin(a), Math.cos(a)), dist: d.dist, hot: !!d.charge }; }); }
 export const incoming = () => bolts.filter(b => b.visible).map(b => { const a = heading().yaw - b.yaw; return { angle: Math.atan2(Math.sin(a), Math.cos(a)), dist: b.position.length() }; });

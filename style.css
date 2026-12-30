@@ -74,18 +74,18 @@ h1{margin:0;font-size:clamp(64px,31vw,190px);line-height:.8;font-weight:700;max-
 .round{position:absolute;color:#fff;border-radius:50%;background:#0b0f0e6b;padding:0;display:grid;place-items:center;text-shadow:none}
 .round>svg{grid-area:1/1;width:46%;height:46%}
 #hud .round .gauge{width:100%;height:100%;transform:rotate(-90deg);stroke-width:5;stroke-linecap:butt}
-.slot{stroke-dasharray:.720 .280;opacity:.28}
-#fire .full{color:var(--amber);stroke-dasharray:.720 .280}
+.slot{stroke-dasharray:6.937 2.698;opacity:.28}      /* the rings are 289.03 long: 30 ticks of 9.634 on Fire, 8 of 36.128 on Airstrike */
+#fire .full{color:var(--amber);stroke-dasharray:6.937 2.698}
 #fire{right:calc(22px + var(--r));bottom:calc(40px + var(--b));width:106px;height:106px}
 #fire .gauge{stroke:var(--amber)}#fire.low .gauge{stroke:var(--harm)}
 #fire.down{background:#ef6a26b0}#fire.down>svg:last-child{transform:scale(.9)}
-#reload{right:calc(142px + var(--r));bottom:calc(28px + var(--b));width:60px;height:60px}
+#reload{right:calc(142px + var(--r));bottom:calc(28px + var(--b));width:60px;height:60px;box-shadow:inset 0 0 0 2px #ffffff4d}
 #reload .full{stroke-dasharray:0 999}
-#reload.need{color:#1a0b02;background:var(--amber)}
+#reload.need{color:#1a0b02;background:var(--amber);box-shadow:none}
 #aim{right:calc(34px + var(--r));bottom:calc(162px + var(--b));width:72px;height:72px;box-shadow:inset 0 0 0 2px #ffffff4d}
 #aim.down{background:var(--glass);color:#0c1a18}
 #strike{right:calc(38px + var(--r));bottom:calc(250px + var(--b));width:64px;height:64px}
-#strike .slot,#strike .full{stroke-dasharray:.820 .180}#strike .full{stroke-dasharray:0 999}
+#strike .slot,#strike .full{stroke-dasharray:29.625 6.503}#strike .full{stroke-dasharray:0 999}
 #strike:disabled{color:#fff9;opacity:1}
 #strike:disabled .full{stroke:#fff}
 #strike:not(:disabled){background:var(--signal);color:#1a0b02}#strike:not(:disabled) .gauge{stroke:#1a0b02}

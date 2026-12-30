@@ -63,7 +63,8 @@ const waves = Array.from({ length: 3 }, () => ({ pos: new V3(), age: 9, big: 1 }
 export function wave(pos, big = 1) { if (calm) return; const w = waves[waveAt++ % 3]; w.pos.copy(pos); w.age = 0; w.big = big; }
 
 // ---- the last passes
-let frame = null, steps = [], W = 0, H = 0, samples = 4;
+const KINDS = [[THREE.HalfFloatType, 4], [THREE.HalfFloatType, 0], [THREE.UnsignedByteType, 0]]; let kind = 0;      // colour depth, and samples per dot for smooth edges
+let frame = null, steps = [], W = 0, H = 0, W0 = 2, H0 = 2, dpr0 = 1;
 const pick = pass(`uniform sampler2D t; uniform vec2 p; vec3 g(vec2 o) { vec3 c = min(texture2D(t, vUv + o * p).rgb, vec3(40.)); float l = max(c.r, max(c.g, c.b)), k = clamp(l - 1.0, 0., 1.6); k = max(k * k / 3.2, l - 2.6); c *= max(k, 0.) / max(l, 1e-4); return c / (1. + dot(c, vec3(.25))); }
 void main() { vec3 c = g(vec2(-1., -1.)) + g(vec2(1., -1.)) + g(vec2(-1., 1.)) + g(vec2(1., 1.)); c *= .25; gl_FragColor = vec4(c / (1. - min(.96, dot(c, vec3(.25)))), 1.); }`, { t: { value: null }, p: { value: new V2() } });
 const down = pass(`uniform sampler2D t; uniform vec2 p; vec3 g(float x, float y) { return texture2D(t, vUv + vec2(x, y) * p).rgb; }
@@ -89,20 +90,27 @@ void main() {
 
 let detail = 1;                       // drops when the phone can't keep up
 export function size(w, h, dpr, quality) {
-  detail = quality; samples = quality ? 4 : 0; W = Math.max(2, Math.round(w * dpr)); H = Math.max(2, Math.round(h * dpr)); renderer.setPixelRatio(1); renderer.setSize(W, H, false); canvas.style.width = canvas.style.height = '';
-  frame?.dispose(); steps.forEach(s => s.dispose()); steps = []; frame = target(W, H, { samples, depthBuffer: true }); let a = W >> 1, b = H >> 1;
-  for (let i = 0; i < (quality ? 6 : 4) && Math.min(a, b) > 6; i++) { steps.push(target(a, b)); a >>= 1; b >>= 1; }
+  detail = quality; W0 = w; H0 = h; dpr0 = dpr; const [type, most] = KINDS[kind], samples = quality ? most : 0; W = Math.max(2, Math.round(w * dpr)); H = Math.max(2, Math.round(h * dpr)); renderer.setPixelRatio(1); renderer.setSize(W, H, false); canvas.style.width = canvas.style.height = '';
+  frame?.dispose(); steps.forEach(s => s.dispose()); steps = []; frame = target(W, H, { type, samples, depthBuffer: true }); let a = W >> 1, b = H >> 1;
+  for (let i = 0; i < (quality ? 6 : 4) && Math.min(a, b) > 6; i++) { steps.push(target(a, b, { type })); a >>= 1; b >>= 1; }
   shown.uAspect.value = w / h;
 }
 export const mood = { hurt: 0, low: 0, film: 1, flash: 0 };
 
 const p = new V3(), back = new THREE.Matrix3(), look4 = new THREE.Matrix4();
-let videoTexture = null, copyCanvas = null, checked = 0;
+let videoTexture = null, copyCanvas = null, checked = 0, shownAt = -1;
+// Is there anything in this picture at all?
+function empty(texture) {
+  const t = target(8, 8, { type: THREE.UnsignedByteType }), m = pass('uniform sampler2D t; void main() { gl_FragColor = vec4(texture2D(t, vUv).rgb * 4., 1.); }', { t: { value: texture } }), px = new Uint8Array(256); run(m, t); renderer.readRenderTargetPixels(t, 0, 0, 8, 8, px); t.dispose(); m.dispose(); renderer.setRenderTarget(null);
+  let s = 0; for (let i = 0; i < 256; i += 4) s += px[i] + px[i + 1] + px[i + 2]; return s < 400;
+}
 // Some browsers hand over an empty camera picture. Then draw it to a canvas first, which always works.
 function check(video) {
-  const t = target(8, 8, { type: THREE.UnsignedByteType }), m = pass('uniform sampler2D t; void main() { gl_FragColor = texture2D(t, vUv); }', { t: { value: videoTexture } }), px = new Uint8Array(256); run(m, t); renderer.readRenderTargetPixels(t, 0, 0, 8, 8, px); t.dispose(); m.dispose(); let s = 0; for (let i = 0; i < 256; i += 4) s += px[i] + px[i + 1] + px[i + 2];
-  if (s < 200 && room.mean > .004) { console.warn('camera picture is copied by canvas'); copyCanvas = document.createElement('canvas'); copyCanvas.width = video.videoWidth; copyCanvas.height = video.videoHeight; videoTexture.dispose(); videoTexture = new THREE.CanvasTexture(copyCanvas); setup(); }
+  if (room.mean < .004 || !empty(videoTexture)) return; console.warn('camera picture is copied by canvas'); copyCanvas = document.createElement('canvas'); copyCanvas.width = video.videoWidth; copyCanvas.height = video.videoHeight; videoTexture.dispose(); videoTexture = new THREE.CanvasTexture(copyCanvas); setup();
 }
+// Some phones may not be able to draw into the kind of picture used here, and give back black. Tried once on the start screen while
+// loading, with simpler kinds to fall back to. Returns which kind works.
+export function trial() { for (;; kind++) { size(W0, H0, dpr0, detail); present(null, 0, .016); if (kind === KINDS.length - 1 || !empty(frame.texture)) return kind; } }
 const setup = () => { videoTexture.colorSpace = THREE.NoColorSpace; videoTexture.minFilter = videoTexture.magFilter = THREE.LinearFilter; videoTexture.generateMipmaps = false; shown.uVideo.value = videoTexture; };
 export function forgetVideo() { videoTexture?.dispose(); videoTexture = copyCanvas = null; checked = 0; cutout.on = false; picture.visible = person.visible = false; backdrop.visible = true; hitAge = 9; for (const w of waves) w.age = 9; }
 
@@ -117,16 +125,16 @@ export function aimLens(video, w, h, zoom, sx, sy, look) {
 export function onScreen(pos, out) { out.copy(pos).applyMatrix4(lens.matrixWorldInverse); const z = -out.z; if (z < .05) return out.set(out.x >= 0 ? 2 : -1, .5, -1); out.applyMatrix4(lens.projectionMatrix); return out.set(out.x * .5 + .5, out.y * .5 + .5, z); }
 
 const vel = new V3();
-export function present(video, now, dt, { hidden = false, fallen = 0 } = {}) {
+export function present(video, now, dt, { hidden = false, fallen = 0, rehearse = false } = {}) {
   shown.uTime.value = now / 1000 % 1000; const live = video && video.readyState >= 2 && video.videoWidth;
   if (live) {
     if (!videoTexture) { videoTexture = new THREE.VideoTexture(video); setup(); }
-    if (copyCanvas) { copyCanvas.getContext('2d').drawImage(video, 0, 0); videoTexture.needsUpdate = true; }
+    if (video.currentTime !== shownAt) { shownAt = video.currentTime; copyCanvas?.getContext('2d').drawImage(video, 0, 0); videoTexture.needsUpdate = true; }
     if (checked < 40 && ++checked === 40 && !copyCanvas) check(video);
     seeRoom(videoTexture, video.videoWidth, video.videoHeight, light.uLook.value, now);
   }
   picture.visible = !!live; backdrop.visible = !live; shown.uLampN.value = lampN;
-  hitAge += dt; cut.uHit.value.z = hitAge / .55; cut.uDown.value += (fallen - cut.uDown.value) * (1 - Math.exp(-dt * 9)); person.visible = !!(live && cutout.on && (hidden || hitAge < .55 || cut.uDown.value > .02));
+  hitAge += dt; cut.uHit.value.z = hitAge / .55; cut.uDown.value += (fallen - cut.uDown.value) * (1 - Math.exp(-dt * 9)); person.visible = !!(live && cutout.on && (hidden || hitAge < .55 || cut.uDown.value > .02)); if (rehearse) picture.visible = person.visible = true;
   if (person.visible) { look4.copy(lens.matrixWorld); back.copy(cutout.look).transpose().multiply(light.uLook.value); cut.uBack.value.copy(back); const d = cutout.dist, e = lens.projectionMatrix.elements; cut.uDepth.value = Math.min(.9999, (e[10] * -d + e[14]) / d); }
   waves.forEach((w, i) => { w.age += dt; const u = last.uWave.value[i], life = .55; if (w.age > life) { u.w = 0; return; } onScreen(w.pos, p); if (p.z < 0) { u.w = 0; return; } const s = 1 / p.z / Math.tan(lens.fov * Math.PI / 360) / 2; u.set(p.x, p.y, (.4 + w.age * 11) * s * w.big, .05 * w.big * Math.pow(1 - w.age / life, 2) * Math.min(1, s * 6)); });
 
