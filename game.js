@@ -114,7 +114,7 @@ function reload() { if (g.reloadAt || g.rounds === MAG) return; g.dry = !g.round
 function shoot(now) {
   g.nextShot = now + SHOT_GAP; g.rounds--; g.shots++; ammo(); gun.shoot(); sfx.shot(); g.spread = Math.min(16, g.spread + (aiming ? 2 : 6)); shake = Math.min(1, shake + .42);
   const out = world.strike(), body = out ? null : eyes.strike(video.videoWidth / 2, video.videoHeight / 2, now), far = out ? out.dist : body ? film.cutout.dist : 4.2; world.shotFrom(gun.muzzleAt(from), far);
-  if (!out && !body) { world.impact(false); return; }
+  if (!out && !body) { if (!eyes.downAt(video.videoWidth / 2, video.videoHeight / 2, now)) world.impact(false); return; }
   g.hits++; let dead = false, head = false;
   if (out) {
     dead = world.hit(out, BODY);
@@ -150,7 +150,7 @@ function run(dt) {
 }
 
 // ---- people: boxes round them, and an outline so they can stand in front of drones
-const FOCAL = () => Math.max(video.videoWidth, video.videoHeight) / 2 / Math.tan(33 * Math.PI / 180), snap = new THREE.Matrix4(), howFar = p => Math.max(.5, Math.min(9, .5 * FOCAL() / Math.max(20, p.w)));      // shoulders are about half a metre wide
+const FOCAL = () => Math.max(video.videoWidth, video.videoHeight) / 2 / Math.tan(33 * Math.PI / 180), snap = new THREE.Matrix4(), howFar = p => { const f = FOCAL(), whole = p.y > 8 && p.y + p.h < video.videoHeight - 8; return Math.max(.5, Math.min(9, Math.max(.5 * f / Math.max(20, p.w), whole ? 1.25 * f / Math.max(20, p.h) : 0))); };      // shoulders are about half a metre wide; with arms out, height says more
 eyes.watchOutline((o, p) => { const w = video.videoWidth, h = video.videoHeight; film.setCutout(o.data, o.w, o.h, { x: o.left / w, y: o.top / h, w: o.s / w, h: o.s / h }, snap.makeRotationFromQuaternion(world.look), howFar(p)); film.cutout.id = p.id; film.cutout.at = o.at; });
 const pool = new Map(), arrows = Array.from({ length: 6 }, () => { const e = document.createElement('i'); $('arrows').append(e); return e; });
 let hiding = false;
@@ -184,7 +184,7 @@ function frame(now) {
   requestAnimationFrame(frame); const real = now - last, dt = Math.min(.05, real / 1000), t = now / 1000; last = now; if (!ready) return;
   if (!playing) { if (document.body.classList.contains('menu')) { resize(); gun.draw(t, dt); film.mood.hurt = film.mood.low = film.mood.flash = 0; film.present(null, now, dt); } return; }      // the result keeps the last picture of the round
   pace(real); resize();
-  try { eyes.look(video, now, hiding); } catch (e) { console.error(e); }
+  try { eyes.look(video, now, hiding || film.lit() || eyes.people.some(p => p.hp <= 0)); } catch (e) { console.error(e); }
   if (readRoom(video, now, dt)) setRoom('plain', room.mean * 1.15, room.tint);
   world.step(dt, t, events); if (playing) run(dt); if (!playing) return;
   if (g.reloadAt && now - g.reloadAt >= RELOAD) { g.reloadAt = 0; g.dry = false; g.rounds = MAG; ammo(); gauge('#reload', 0, 100); }
@@ -195,7 +195,7 @@ function frame(now) {
   cross.classList.toggle('on', !!(world.strike() || eyes.strike(video.videoWidth / 2, video.videoHeight / 2, now)));
   text($('status'), loadText); overlay(now); const r = g.reloadAt ? Math.max(.001, (now - g.reloadAt) / RELOAD) : 0; if (r) { gauge('#reload', r * 100, 100); gun.showAmmo(r > .62 ? MAG : 0, MAG, r < .62 ? r / .62 : 0); }
   film.aimLens(video, W, H, zoom * 1.03, shakeX, shakeY, world.look); gun.draw(t, dt, { reload: r, turn: world.turn, aiming: aiming ? 1 : 0, dry: g.dry || !g.rounds });
-  const target = eyes.people.find(p => p.id === film.cutout.id); if (film.cutout.on && now - film.cutout.at > 700) film.cutout.on = false;
+  const target = eyes.people.find(p => p.id === film.cutout.id); if (film.cutout.on && now - film.cutout.at > Math.max(500, eyes.pace() * 5)) film.cutout.on = false;
   film.mood.hurt = hurt; film.mood.low = Math.max(0, 1 - g.health / 45) * .9; film.mood.flash = calm ? 0 : Math.min(1, world.blastGlow());
   film.present(video, now, dt, { hidden: hiding, fallen: target && target.hp <= 0 ? 1 : 0 });
 }

@@ -104,7 +104,7 @@ export function airstrike(landed) {
 }
 // Where a shot lands when it hits no drone: a hole in the wall with dust, or light running over a person.
 export function impact(onPerson, dist = 4.2) {
-  setRay(); aimRay.at(dist, p); if (onPerson) { flare({ pos: p, size: .55, life: .12, kind: 1, turn: rand(0, 3), color: [7, 2.4, .5] }); flare({ pos: p, size: .12, grow: 6, kind: 2, life: .3, color: [4, 1.1, .15] }); sparks(p, 9, 3, { life: rand(.2, .45), fall: 3, color: [7, 2, .3], push: p.clone().normalize().multiplyScalar(-1.2) }); return; }
+  setRay(); aimRay.at(dist, p); if (onPerson) { flare({ pos: p, size: .16 * dist, life: .12, kind: 1, turn: rand(0, 3), color: [7, 2.4, .5] }); flare({ pos: p, size: .018 * dist, grow: 4, kind: 2, life: .22, color: [4, 1.1, .15] }); sparks(p, 9, 3, { life: rand(.2, .45), fall: 3, color: [7, 2, .3], push: p.clone().normalize().multiplyScalar(-1.2) }); return; }
   s.copy(p).normalize().multiplyScalar(-1); hole(p); flare({ pos: p, size: .4, life: .07, color: [6, 4, 2] }); sparks(p, 7, 3.4, { life: rand(.2, .4), color: [8, 4.4, 1.6], push: s.clone().multiplyScalar(1.6) });
   puff(p, rand(.42, .6), { v: s.clone().multiplyScalar(.5).add(V(0, .12, 0)), life: rand(.8, 1.3), alpha: .75, tint: [.62, .58, .52] }); for (let i = 0; i < 4; i++) spark({ pos: p, v: s.clone().multiplyScalar(rand(.6, 1.8)).add(r3(1)), life: rand(.4, .7), fall: 8, drag: .4, long: .006, wide: .007, color: [.5, .46, .4] });
 }

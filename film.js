@@ -55,6 +55,7 @@ export const cutout = { on: false, look: new THREE.Matrix3(), dist: 3, x: 0, y: 
 export function setCutout(data, w, h, box, look, dist) {
   if (w !== 256 || h !== 256) return; const d = maskTex.image.data; for (let i = 0; i < d.length; i++) d[i] = data[i] * 255; maskTex.needsUpdate = true; cut.uBox.value.set(box.x, box.y, box.w, box.h); cutout.look.setFromMatrix4(look); cutout.dist += (dist - cutout.dist) * (cutout.on ? .5 : 1); cutout.on = true;
 }
+export const lit = () => hitAge < .6;      // light is running over someone
 let hitAge = 9; export function hitPerson(x, y, head) { cut.uHit.value.set(x, y, 0); cut.uHead.value = head ? 1 : 0; hitAge = 0; }
 
 // ---- blast waves: rings that bend the picture as they pass

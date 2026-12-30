@@ -104,8 +104,8 @@ h1{margin:0;font-size:clamp(64px,31vw,190px);line-height:.8;font-weight:700;max-
 @media(prefers-reduced-motion:reduce){#arrows i.hot{animation:none}}
 @media(display-mode:standalone){body{height:100vh}}
 @media(orientation:landscape) and (max-height:520px){
-h1{font-size:30vh}.go{max-width:330px;gap:10px}
-#start .go{margin-left:auto}
+h1{font-size:22vh}.go{max-width:330px;gap:9px}
+#start{padding-block:14px calc(12px + var(--b));font-size:17px;line-height:1.250}#start .go{max-width:350px}#start .big{min-height:54px;font-size:25px}
 #strike{right:calc(150px + var(--r));bottom:calc(120px + var(--b))}
 #over{padding-block:14px;gap:8px 28px;display:none}.over #over{display:grid;grid-template-columns:1fr 1fr;align-content:center}
 #over .go{grid-column:2;width:100%}#over #stats{grid-column:2;grid-row:1;gap:8px 14px}#final{font-size:96px}}

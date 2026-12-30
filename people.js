@@ -39,6 +39,7 @@ export async function load(onProgress) {
   } catch (e) { console.warn('Outlines unavailable, using boxes', e); }
 }
 export const ready = () => !!detector;
+export const pace = () => gap;                              // ms between two looks at the picture
 export function clear() { people.length = 0; lastTime = -1; outline = null; }
 
 const overlap = (a, b) => {
@@ -105,6 +106,8 @@ const boxAt = (x, y, now) => {
   return best;
 };
 
+// Is someone who was just taken down at video point (x, y)? Shots pass them by.
+export const downAt = (x, y, now) => people.some(p => p.downUntil > now && visible(p, now) && x > p.x && x < p.x + p.w && y > p.y && y < p.y + p.h);
 export const biggest = now => people.reduce((a, p) => visible(p, now) && (!a || p.w * p.h > a.w * a.h) ? p : a, null);
 // `hiding`: something is behind the people in view, so keep an outline of the biggest one up to date.
 export function look(video, now, hiding = false) {

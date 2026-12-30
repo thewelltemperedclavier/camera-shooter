@@ -111,9 +111,9 @@ export function draw(t, dt, { reload = 0, turn = { x: 0, y: 0 }, aiming = 0, dry
 
 // On the start screen the rifle hangs in front of a painted wall in window light, swaying a little.
 function menuPose(t, aspect) {
-  const tall = aspect < .8, s = calm ? 0 : 1, far = 25, z = tall ? -20.5 : -17; gunLens.fov = 30; gunLens.aspect = aspect; gunLens.updateProjectionMatrix(); key.color.setRGB(1, .965, .9); key.intensity = 4.4; rim.intensity = 0; light.uGain.value = .62;
-  const h = 2 * far * Math.tan(Math.PI / 12), w = h * aspect; set.setWall(-far, w, h, tall, h * (tall ? .085 : .10));
-  hold.position.set(tall ? .1 : 2.4, tall ? -.15 : -.2, z); hold.rotation.set(0, 0, tall ? .90 : .16, 'XYZ'); rifle.position.set(1.15, .1, 0); rifle.rotation.set(.10 + Math.sin(t * .45) * .045 * s, -1.30 + Math.sin(t * .33) * .12 * s, Math.sin(t * .27) * .02 * s, 'YXZ'); magHold.position.set(0, 0, 0); magHold.rotation.set(0, 0, 0); parts.mag.visible = true; shadeGun.value.set(0, 0); flashLight.intensity = 0; parts.bolt.position.z = 0; near.quaternion.identity();
+  const tall = aspect < .8, s = calm ? 0 : 1, far = 25; gunLens.fov = 30; gunLens.aspect = aspect; gunLens.updateProjectionMatrix(); key.color.setRGB(1, .965, .9); key.intensity = 4.4; rim.intensity = 0; light.uGain.value = .62;
+  const h = 2 * far * Math.tan(Math.PI / 12), w = h * aspect; set.setWall(-far, w, h, w / W, tall);
+  if (tall) hold.position.set(.25, .32, -21.6); else hold.position.set(.215 * w * .62, .3, -15.5); key.position.x = hold.position.x - 9; key.target.position.x = hold.position.x + 1; hold.rotation.set(0, 0, tall ? .77 : .36, 'XYZ'); rifle.position.set(1.15, .1, 0); rifle.rotation.set(.10 + Math.sin(t * .45) * .045 * s, -1.30 + Math.sin(t * .33) * .12 * s, Math.sin(t * .27) * .02 * s, 'YXZ'); magHold.position.set(0, 0, 0); magHold.rotation.set(0, 0, 0); parts.mag.visible = true; shadeGun.value.set(0, 0); flashLight.intensity = 0; parts.bolt.position.z = 0; near.quaternion.identity();
 }
 // The key light and its shadow, set for the hand-held gun or for the wall.
 function setKey(menu) {
