@@ -3,6 +3,7 @@
 import * as THREE from './vendor/three.module.js';
 import { renderer, stage, lens, canvas, wideTriangle, pass, run, target, light, room, seeRoom, roomLight, calm } from './scene.js';
 import { cam, look, size as page, newPicture } from './view.js';
+import { shape, uniforms as roomShape, GLSL as SHAPE_GLSL, COPY as SURVEY } from './shape.js';
 
 const V2 = THREE.Vector2, V3 = THREE.Vector3, V4 = THREE.Vector4;
 // Screen colours turned into light and back. Bright parts of the picture become brighter than white, so lamps and windows glow.
@@ -14,16 +15,55 @@ const LAMPS = 5, lamps = { at: Array.from({ length: LAMPS }, () => new V4(.5, .5
 let lampN = 0;
 export function lamp(x, y, reach, strength, r, g, b) { if (lampN >= LAMPS || strength < .004) return; lamps.at[lampN].set(x, y, reach, strength); lamps.color[lampN++].set(r, g, b); }
 
-const shown = { uVideo: { value: null }, uPic: { value: new THREE.Matrix3() }, uAspect: { value: 1 }, uLamp: { value: lamps.at }, uLampColor: { value: lamps.color }, uLampN: { value: 0 }, uTime: { value: 0 } };
+const shown = { uVideo: { value: null }, uPic: { value: new THREE.Matrix3() }, uAspect: { value: 1 }, uLamp: { value: lamps.at }, uLampColor: { value: lamps.color }, uLampN: { value: 0 }, uTime: { value: 0 }, uSpan: { value: new V2(1, 1) } };
 const ACROSS = 'varying vec2 vUv; varying vec3 vPic; uniform mat3 uPic; ';
-const PICTURE = CURVE + `varying vec2 vUv; varying vec3 vPic; uniform sampler2D uVideo; uniform float uAspect, uTime; uniform vec4 uLamp[${LAMPS}]; uniform vec3 uLampColor[${LAMPS}]; uniform int uLampN;
-vec3 lit(vec2 at) {
-  vec2 q = vPic.xy / vPic.z, e = max(abs(q - .5) - .5, 0.); vec3 c = texture2D(uVideo, q).rgb, l = vec3(1.), haze = vec3(0.);
+const PICTURE = CURVE + `varying vec2 vUv; varying vec3 vPic; uniform sampler2D uVideo; uniform float uAspect, uTime;
+vec3 caught() {      // what the camera saw here, as light
+  vec2 q = vPic.xy / vPic.z, e = max(abs(q - .5) - .5, 0.); vec3 c = texture2D(uVideo, q).rgb;
   if (e.x + e.y > 0.) { float s = min(.05, (e.x + e.y) * .9); vec2 d = e.x > e.y ? vec2(0., s) : vec2(s, 0.); c = c * .3 + (texture2D(uVideo, q + d).rgb + texture2D(uVideo, q - d).rgb) * .2 + (texture2D(uVideo, q + d * 2.2).rgb + texture2D(uVideo, q - d * 2.2).rgb) * .15; }      // past the edge in a fast turn: the edge, smeared
-  c = toLight(c);
+  return toLight(c); }\n`;
+const FLAT = `uniform vec4 uLamp[${LAMPS}]; uniform vec3 uLampColor[${LAMPS}]; uniform int uLampN;
+vec3 lit(vec2 at) { vec3 c = caught(), l = vec3(1.), haze = vec3(0.);
   for (int i = 0; i < ${LAMPS}; i++) { if (i >= uLampN) break; vec4 q = uLamp[i]; float d = length((at - q.xy) * vec2(uAspect, 1.)) / q.z, k = q.w / (1. + d * d * 5.); l += uLampColor[i] * k; haze += uLampColor[i] * k * .006; }
   return c * l + haze; }\n`;
-const picture = new THREE.Mesh(wideTriangle, new THREE.ShaderMaterial({ uniforms: shown, depthWrite: false, vertexShader: ACROSS + 'void main() { vUv = position.xy * .5 + .5; vPic = uPic * vec3(position.xy, 1.); gl_Position = vec4(position.xy, .99999, 1.); }', fragmentShader: PICTURE + 'void main() { gl_FragColor = vec4(lit(vUv), 1.); }' }));
+
+// ---- level 2: the camera picture as a room with a shape. Every dot of it has a place and a direction it faces, so light falls on
+// walls and furniture the way it would, things cast shadows on them, walls can break open, and what is behind something real is hidden.
+const GLOWS = 6, SHADES = 8, HOLES = 3, fours = n => Array.from({ length: n }, () => new V4());
+const solid = { uGlow: { value: fours(GLOWS) }, uGlowColor: { value: Array.from({ length: GLOWS }, () => new V3()) }, uGlowN: { value: 0 }, uShade: { value: fours(SHADES) }, uShadeN: { value: 0 }, uHole: { value: fours(HOLES) }, uHoleFace: { value: fours(HOLES) }, uHoleForm: { value: fours(HOLES) }, uHoleN: { value: 0 }, uCrack: { value: null }, uDepthOf: { value: new V2() }, uMean: { value: .2 }, uDark: { value: 0 }, uTorch: { value: new V4(0, 0, -1, 0) }, uScan: { value: -1 }, ...roomShape };
+let glowN = 0, shadeN = 0;
+// Light at a place in the room, for this picture only.
+export function glow(pos, strength, r, g, b) { if (glowN >= GLOWS || strength < .01) return; solid.uGlow.value[glowN].set(pos.x, pos.y, pos.z, strength); solid.uGlowColor.value[glowN++].set(r, g, b); }
+// Something this big, here, that takes light away from what is near it and leaves a shadow below.
+export function shade(pos, size, drop = 1) { if (shadeN >= SHADES) return; solid.uShade.value[shadeN++].set(pos.x, pos.y, pos.z, size * (drop ? 1 : -1)); }
+// How far the edge of a hole in a wall is from its middle, going round. The same in breach.js.
+export const HOLE_EDGE = 'float edgeOf(float a, float s) { return 1. + .12 * sin(a * 3. + s) + .08 * sin(a * 5. + s * 2.1) + .06 * sin(a * 9. + s * 3.7) + .045 * sin(a * 17. + s * 5.3) + .03 * sin(a * 29. + s * 7.1); }\n';
+const SOLID = SHAPE_GLSL + HOLE_EDGE + `uniform vec4 uGlow[${GLOWS}], uShade[${SHADES}], uHole[${HOLES}], uHoleFace[${HOLES}], uHoleForm[${HOLES}], uTorch; uniform vec3 uGlowColor[${GLOWS}]; uniform int uGlowN, uShadeN, uHoleN; uniform float uMean, uDark, uScan; uniform vec2 uDepthOf; uniform sampler2D uCrack; varying vec3 vRay;
+vec3 shine(vec3 c, vec3 P, vec3 N, vec3 d, float far) {      // c: light from the camera; P: where it is; N: the way it faces; d: the way there
+  vec3 skin = min(c / (uMean * 2.4 + .035), vec3(1.)), add = vec3(0.); float shadow = 1.;
+  for (int i = 0; i < ${SHADES}; i++) { if (i >= uShadeN) break; vec4 e = uShade[i]; float r = abs(e.w); vec3 L = e.xyz - P; float q = dot(L, L); shadow *= 1. - min(.72, r * r / (q + r * r * .25) * max(0., dot(N, L) / sqrt(q) * .85 + .1) * .8); if (e.w > 0. && N.y > .2 && L.y > 0.) { float w = r * (.8 + L.y * .22); shadow *= 1. - .55 * exp(-dot(L.xz, L.xz) / (w * w)) / (1. + L.y * .28) * N.y; } }
+  c *= shadow; vec3 night = vec3(dot(c, vec3(.2126, .7152, .0722))) * vec3(.42, .6, 1.) * .045 + c * .012; c = mix(c, night, uDark);
+  if (uTorch.w > 0.) { float m = dot(d, uTorch.xyz), k = smoothstep(.915, .985, m) * .75 + smoothstep(.975, .998, m) * .7 + smoothstep(.6, .95, m) * .05; add += vec3(1., .95, .86) * k * uTorch.w * max(.12, dot(N, -d)) / (.55 + far * far * .028); }
+  for (int i = 0; i < ${GLOWS}; i++) { if (i >= uGlowN) break; vec3 L = uGlow[i].xyz - P; float q = dot(L, L); add += uGlowColor[i] * uGlow[i].w * max(0., dot(N, L) / sqrt(q) * .86 + .14) / (.3 + q); }
+  return c + skin * add; }
+vec3 scanned(vec3 c, vec3 P, vec3 N, float far) {      // the lines that run over the room when it is measured
+  vec3 g = abs(fract(P * 1.6) - .5) / max(fwidth(P * 1.6), vec3(.004)), w = 1. - abs(N); g = 1. - smoothstep(vec3(.5), vec3(1.6), .5 / .5 * g); float line = max(max(g.x * w.x, g.y * w.y), g.z * w.z), off = uScan - far;
+  float ring = exp(-off * off * 14.), trail = smoothstep(0., .15, off) * exp(-off * .75); return c * (1. - trail * .35) + vec3(1., .42, .1) * (ring * (.5 + line * 2.4) + trail * line * 1.15 + trail * .03); }
+float deep(float z) { return clamp((uDepthOf.y / z - uDepthOf.x) * .5 + .5, 0., .99998); }\n`;
+const WITH_RAY = 'varying vec3 vRay; uniform mat3 uLook; uniform vec2 uSpan; ';
+const flatLook = new THREE.ShaderMaterial({ uniforms: shown, depthWrite: false, vertexShader: ACROSS + 'void main() { vUv = position.xy * .5 + .5; vPic = uPic * vec3(position.xy, 1.); gl_Position = vec4(position.xy, .99999, 1.); }', fragmentShader: PICTURE + FLAT + 'void main() { gl_FragColor = vec4(lit(vUv), 1.); }' });
+const solidLook = new THREE.ShaderMaterial({ uniforms: { ...shown, ...solid }, vertexShader: ACROSS + WITH_RAY + 'void main() { vUv = position.xy * .5 + .5; vPic = uPic * vec3(position.xy, 1.); vRay = uLook * vec3(position.xy * uSpan, -1.); gl_Position = vec4(position.xy, .5, 1.); }', fragmentShader: PICTURE + SOLID + `
+void main() {
+  vec3 d = normalize(vRay); vec4 s = texture2D(uShape, round_(d)); float far = uScale / max(s.r, .02); vec3 P = d * far, N = normalize(s.gba + vec3(0., 1e-4, 0.)), c = caught(); float heat = 0., cracked = 0.;
+  for (int i = 0; i < ${HOLES}; i++) {
+    if (i >= uHoleN) break; vec4 h = uHole[i], n = uHoleFace[i], f = uHoleForm[i]; vec3 q = P - h.xyz; float R = h.w, off = dot(q, n.xyz); if (abs(off) > R * .55 || dot(q, q) > R * R * 9.) continue;
+    vec3 side = normalize(cross(abs(n.y) > .8 ? vec3(1., 0., 0.) : vec3(0., 1., 0.), n.xyz)), high = cross(n.xyz, side); vec2 p = vec2(dot(q, side), dot(q, high)); float r = length(p) / R, a = atan(p.y, p.x), e = edgeOf(a, n.w);
+    if (r < e * f.x) discard; float k = texture2D(uCrack, p / R * .2 + .5).r * smoothstep(f.y * 2.4, f.y * 1.5, r + (1. - texture2D(uCrack, p / R * .2 + .5).g) * .5); cracked = max(cracked, k); heat = max(heat, k * f.z);
+    if (f.x > 0.) { float x = r - e * f.x; c *= mix(vec3(.16, .13, .11), vec3(1.), smoothstep(-.02, .5, x)) ; heat = max(heat, f.z * exp(-x * 9.) * .5); } }
+  c *= 1. - cracked * .82; c = shine(c, P, N, d, far) + vec3(3.2, .75, .1) * heat; if (uScan >= 0.) c = scanned(c, P, N, far);
+  gl_FragColor = vec4(c, 1.); gl_FragDepth = deep(far / length(vRay)); }` });
+export const holes = solid;                                 // breach.js fills in the holes
+const picture = new THREE.Mesh(wideTriangle, flatLook);
 picture.frustumCulled = false; picture.renderOrder = 900; picture.visible = false; stage.add(picture);
 
 // ---- the backdrop behind the start screen
@@ -40,19 +80,20 @@ backdrop.frustumCulled = false; backdrop.renderOrder = 900; stage.add(backdrop);
 
 // ---- the person in view, cut out: drawn again at their own distance, so drones and blasts further away go behind them
 const maskTex = new THREE.DataTexture(new Uint8Array(256 * 256), 256, 256, THREE.RedFormat); maskTex.minFilter = maskTex.magFilter = THREE.LinearFilter; maskTex.unpackAlignment = 1;
-const cut = { ...shown, uMask: { value: maskTex }, uOn: { value: new THREE.Matrix3() }, uDepth: { value: 0 }, uHit: { value: new V3(.5, .5, 9) }, uDown: { value: 0 }, uHead: { value: 0 } };
-const person = new THREE.Mesh(wideTriangle, new THREE.ShaderMaterial({ uniforms: cut, transparent: true, vertexShader: ACROSS + 'varying vec3 vOn; uniform mat3 uOn; uniform float uDepth; void main() { vUv = position.xy * .5 + .5; vPic = uPic * vec3(position.xy, 1.); vOn = uOn * vec3(position.xy, 1.); gl_Position = vec4(position.xy, uDepth, 1.); }', fragmentShader: PICTURE + `varying vec3 vOn; uniform sampler2D uMask; uniform vec3 uHit; uniform float uDown, uHead;
+const cut = { ...shown, uMask: { value: maskTex }, uOn: { value: new THREE.Matrix3() }, uDepth: { value: 0 }, uHit: { value: new V3(.5, .5, 9) }, uDown: { value: 0 }, uHead: { value: 0 }, uAway: { value: 3 }, uLook: light.uLook };
+const personLook = (more, light, uniforms) => new THREE.ShaderMaterial({ uniforms, transparent: true, vertexShader: ACROSS + WITH_RAY + 'varying vec3 vOn; uniform mat3 uOn; uniform float uDepth; void main() { vUv = position.xy * .5 + .5; vPic = uPic * vec3(position.xy, 1.); vRay = uLook * vec3(position.xy * uSpan, -1.); vOn = uOn * vec3(position.xy, 1.); gl_Position = vec4(position.xy, uDepth, 1.); }', fragmentShader: PICTURE + more + `varying vec3 vOn; uniform float uAway; uniform sampler2D uMask; uniform vec3 uHit; uniform float uDown, uHead;
 float hexes(vec2 p) { p *= vec2(1., 1.1547); vec2 a = mod(p, vec2(1., 2.)) - vec2(.5, 1.), b = mod(p + vec2(.5, 1.), vec2(1., 2.)) - vec2(.5, 1.); vec2 g = dot(a, a) < dot(b, b) ? a : b; g = abs(g); return max(g.x, dot(g, vec2(.5, .8660254))); }
 void main() {
   if (vOn.z <= 0.) discard; vec2 m = vOn.xy / vOn.z; if (m.x < 0. || m.y < 0. || m.x > 1. || m.y > 1.) discard;
   float s = texture2D(uMask, m).r, inside = smoothstep(.34, .62, s); if (inside < .02) discard;
-  vec3 c = lit(vUv); float t = uHit.z, edge = smoothstep(.2, .5, s) * (1. - smoothstep(.55, .97, s));
+  vec3 c = ${light}; float t = uHit.z, edge = smoothstep(.2, .5, s) * (1. - smoothstep(.55, .97, s));
   vec3 hot = mix(vec3(6., 1.25, .12), vec3(6.5, 3.4, .9), uHead);
   if (t < 1.) {                 // a hit: light runs over them from where the shot landed
     vec2 d = (vUv - uHit.xy) * vec2(uAspect, 1.); float r = length(d), w = exp(-pow((r - t * .5) / .035, 2.)) * (1. - t), cell = smoothstep(.36, .5, hexes(vUv * vec2(uAspect, 1.) * 46.));
     c += hot * (w * (.25 + cell * 1.1) + edge * pow(1. - t, 2.) * .9 + exp(-r * r * 900.) * pow(1. - t, 4.) * 2.); }
   if (uDown > 0.) { float l = dot(c, vec3(.2126, .7152, .0722)), scan = .5 + .5 * sin(vUv.y * 520. - uTime * 9.); c = mix(c, vec3(l) * vec3(1.15, .62, .42) + vec3(.05, .011, .002) * scan, uDown * .78) + hot * edge * uDown * .16; }
-  gl_FragColor = vec4(c, inside); }` }));
+  gl_FragColor = vec4(c, inside); }` });
+const flatPerson = personLook(FLAT, 'lit(vUv)', cut), solidPerson = personLook(SOLID, 'shine(caught(), normalize(vRay) * uAway, -normalize(vRay), normalize(vRay), uAway)', { ...cut, ...solid }), person = new THREE.Mesh(wideTriangle, flatPerson);
 person.frustumCulled = false; person.renderOrder = 5; person.visible = false; stage.add(person);
 export const cutout = { on: false, look: new THREE.Quaternion(), box: new V4(0, 0, 1, 1), dist: 3 };
 // A fresh outline: how sure we are that each of 256 x 256 dots is person, top row first. box: left, bottom, width and height of
@@ -99,7 +140,7 @@ export function size(w, h, level) {
   for (let i = 0; i < level.glow && Math.min(a, b) > 6; i++) { steps.push(target(a, b, { type })); a >>= 1; b >>= 1; }
   shown.uAspect.value = w / h;
 }
-export const mood = { hurt: 0, low: 0, film: 1, flash: 0 };
+export const mood = { hurt: 0, low: 0, film: 1, flash: 0, dark: 0, torch: 0, scan: -1 };
 
 const p = new V3(); let videoTexture = null, copyCanvas = null;
 // Is there anything in this picture at all?
@@ -133,7 +174,7 @@ const shaken = new THREE.Quaternion(), jolt = new THREE.Quaternion(), held = new
 const TURNS = { 0: [1, 0, 0, 1], 90: [0, 1, -1, 0], 180: [-1, 0, 0, -1], 270: [0, -1, 1, 0] };
 export function aim(zoom, sx = 0, sy = 0) {
   const w = W0, h = H0, k = Math.max(w / cam.w, h / cam.h) * zoom, T = cam.half; view.x = T * w / (cam.w * k); view.y = T * h / (cam.w * k);
-  lens.fov = 2 * Math.atan(view.y) * 180 / Math.PI; lens.aspect = w / h; lens.updateProjectionMatrix(); lens.quaternion.copy(shaken.copy(look).multiply(jolt.set(sy * view.y / h, sx * view.x / w, 0, 1).normalize())); lens.updateMatrixWorld(); light.uLook.value.setFromMatrix4(lens.matrixWorld);
+  shown.uSpan.value.set(view.x, view.y); lens.fov = 2 * Math.atan(view.y) * 180 / Math.PI; lens.aspect = w / h; lens.updateProjectionMatrix(); lens.quaternion.copy(shaken.copy(look).multiply(jolt.set(sy * view.y / h, sx * view.x / w, 0, 1).normalize())); lens.updateMatrixWorld(); light.uLook.value.setFromMatrix4(lens.matrixWorld);
   held.copy(cam.q); const off = held.angleTo(shaken); if (off > FAR) held.copy(shaken).slerp(cam.q, FAR / off);      // never pull the picture further than this
   const [a, b, c, d] = TURNS[cam.turn], fx = .5 / T, fy = fx * cam.w / cam.h; K.set(a * fx, b * fy, -.5, c * fx, d * fy, -.5, 0, 0, -1); across(held, shown.uPic.value);
 }
@@ -154,13 +195,20 @@ export const busy = () => !!job;
 export function glance(crop, pixels, then) {
   if (job || !videoTexture) return false; const u = copy.uniforms, C = COPY.crop; u.t.value = videoTexture; u.m.value.set(...TURNS[cam.turn]); u.part.value.set(0, 0, 1, 1); u.dot_.value.set(1 / COPY.w, 1 / COPY.h);
   copies.viewport.set(0, 0, COPY.w, COPY.h); run(copy, copies); if (crop) { u.part.value.copy(crop); u.dot_.value.set(1 / C, 1 / C); copies.viewport.set(COPY.w, 0, C, C); run(copy, copies); }
-  const wide = crop ? COPY.w + C : COPY.w, high = crop ? C : COPY.h, store = stores[crop ? 1 : 0] ??= gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, store); gl.bufferData(gl.PIXEL_PACK_BUFFER, wide * high * 4, gl.STREAM_READ); gl.readPixels(0, 0, wide, high, gl.RGBA, gl.UNSIGNED_BYTE, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-  renderer.setRenderTarget(null); fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); polls = 0; job = { pixels, then, store, wide, size: wide * high * 4 }; return true;
+  return fetchCopy(crop ? 1 : 0, crop ? COPY.w + C : COPY.w, crop ? C : COPY.h, pixels, then);
+}
+// The whole picture again, a little larger, for measuring the room.
+export function survey(pixels, then) {
+  if (job || !videoTexture) return false; const u = copy.uniforms, { w, h } = SURVEY; u.t.value = videoTexture; u.m.value.set(...TURNS[cam.turn]); u.part.value.set(0, 0, 1, 1); u.dot_.value.set(1 / w, 1 / h); copies.viewport.set(0, 0, w, h); run(copy, copies); return fetchCopy(2, w, h, pixels, then, true);
+}
+function fetchCopy(which, wide, high, pixels, then, other = false) {
+  const store = stores[which] ??= gl.createBuffer(), size = wide * high * 4; gl.bindBuffer(gl.PIXEL_PACK_BUFFER, store); gl.bufferData(gl.PIXEL_PACK_BUFFER, size, gl.STREAM_READ); gl.readPixels(0, 0, wide, high, gl.RGBA, gl.UNSIGNED_BYTE, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+  renderer.setRenderTarget(null); fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); polls = 0; job = { pixels, then, store, wide, size, other }; return true;
 }
 // Call at the very start of a picture, before anything is drawn.
 export function collect() {
-  if (!job) return; if (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED && ++polls < 20) return; gl.deleteSync(fence); const { pixels, then, store, wide, size } = job; job = null;
-  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, store); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, pixels, 0, size); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+  if (!job) return; if (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED && ++polls < 20) return; gl.deleteSync(fence); const { pixels, then, store, wide, size, other } = job; job = null;
+  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, store); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, pixels, 0, size); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); if (other) { then(pixels, wide); return; }
   let r = 0, g = 0, b = 0, n = 0; for (let y = 2; y < COPY.h; y += 5) for (let x = 2, i = (y * wide + 2) * 4; x < COPY.w; x += 5, i += 20) { r += LIGHT[pixels[i]]; g += LIGHT[pixels[i + 1]]; b += LIGHT[pixels[i + 2]]; n++; } roomLight(r / n, g / n, b / n);
   // Some browsers hand over an empty camera picture. Then it is drawn to a canvas first, which always works.
   if (r + g + b > 0) dark = -1e9; else if (++dark === 10 && !copyCanvas && videoTexture) { console.warn('camera picture is copied by canvas'); copyCanvas = document.createElement('canvas'); copyCanvas.width = copyCanvas.height = 1; videoTexture.dispose(); videoTexture = new THREE.CanvasTexture(copyCanvas); setup(); shownAt = -1; taken = -1; }
@@ -168,12 +216,13 @@ export function collect() {
 }
 const LIGHT = Float32Array.from({ length: 256 }, (_, i) => (i / 255) ** 2.2);
 
-const vel = new V3();
+const torch = new V3();
 export function present(live, now, dt, { hidden = false, fallen = 0, rehearse = false } = {}) {
   shown.uTime.value = now / 1000 % 1000; live = !!(live && videoTexture); if (live) seeRoom(videoTexture, cam, TURNS[cam.turn], now);
-  picture.visible = live; backdrop.visible = !live; shown.uLampN.value = lampN;
+  picture.visible = live; backdrop.visible = !live; shown.uLampN.value = lampN; const e = lens.projectionMatrix.elements; if (shape.on) { solid.uGlowN.value = glowN; solid.uShadeN.value = shadeN; solid.uDepthOf.value.set(e[10], e[14]); solid.uMean.value = room.mean; solid.uDark.value = mood.dark; torch.set(0, 0, -1).applyQuaternion(lens.quaternion); solid.uTorch.value.set(torch.x, torch.y, torch.z, mood.torch); solid.uScan.value = mood.scan; }
+  picture.material = shape.on ? solidLook : flatLook; person.material = shape.on ? solidPerson : flatPerson; glowN = shadeN = 0;
   hitAge += dt; cut.uHit.value.z = hitAge / .55; cut.uDown.value += (fallen - cut.uDown.value) * (1 - Math.exp(-dt * 9)); person.visible = !!(live && cutout.on && (hidden || hitAge < .55 || cut.uDown.value > .02)); if (rehearse) picture.visible = person.visible = true;
-  if (person.visible) { const b = cutout.box, d = cutout.dist, e = lens.projectionMatrix.elements; K.set(1 / b.z, 0, b.x / b.z, 0, -1 / b.w, -1 - b.y / b.w, 0, 0, -1); across(cutout.look, cut.uOn.value); cut.uDepth.value = Math.min(.9999, (e[10] * -d + e[14]) / d); }
+  if (person.visible) { const b = cutout.box, d = cutout.dist; cut.uAway.value = d; K.set(1 / b.z, 0, b.x / b.z, 0, -1 / b.w, -1 - b.y / b.w, 0, 0, -1); across(cutout.look, cut.uOn.value); cut.uDepth.value = Math.min(.9999, (e[10] * -d + e[14]) / d); }
   waves.forEach((w, i) => { w.age += dt; const u = last.uWave.value[i], life = .55; if (w.age > life) { u.w = 0; return; } onScreen(w.pos, p); if (p.z < 0) { u.w = 0; return; } const s = 1 / p.z / view.y / 2; u.set(p.x, p.y, (.4 + w.age * 11) * s * w.big, .05 * w.big * Math.pow(1 - w.age / life, 2) * Math.min(1, s * 6)); });
 
   renderer.setRenderTarget(frame); renderer.setClearColor(0, 1); renderer.clear(); renderer.render(stage, lens);

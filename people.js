@@ -17,7 +17,7 @@ export function load(onProgress) {
   return new Promise((ok, no) => {
     const parts = {}, old = why => { console.warn('background detection failed, using the slower way', why); worker?.terminate(); worker = null; import('./slow-eyes.js').then(m => m.load(onProgress).then(o => { outlines = o; engine = m; on = true; ok(); }), no).catch(no); };
     let settled = false; const failed = why => { if (settled) { console.warn('a look failed', why); away = null; pixels ??= new Uint8Array(COPY.bytes); return; } settled = true; old(why); };
-    try { worker = new Worker(new URL('watcher.js?v=4', document.baseURI)); } catch (e) { failed(e); return; }
+    try { worker = new Worker(new URL('watcher.js?v=5', document.baseURI)); } catch (e) { failed(e); return; }
     worker.onerror = e => failed(e.message); const slow = setTimeout(() => failed('no answer'), 90000);
     worker.onmessage = ({ data: m }) => {
       if (m.type === 'loading') { parts[m.file] = m.part; onProgress(Math.min(99, Math.round(Object.values(parts).reduce((a, b) => a + b, 0) * 100))); }
@@ -59,6 +59,11 @@ function found(list, moved) {
   }
   for (const d of fresh) if (!usedF.has(d)) people.push({ ...d, id: nextId++, q, at: job.at, vx: 0, vy: 0, hp: 100, seen: now, downUntil: 0 });
   for (let i = people.length; i--;) if (now - people[i].seen > Math.max(1500, gap * 6)) people.splice(i, 1); if (people.length) seenAt = now;
+}
+
+// Where in the newest picture somebody is, with room to spare: [left, top, right, bottom] in parts of it, y down.
+export function inPicture(now) {
+  const f = .5 / cam.half, fy = f * cam.w / cam.h, list = []; for (const p of people) { if (now - p.seen > 1500) continue; place(p, cam.q, at, now); if (at.z < 0) continue; const w = (p.r - p.l) * .56, h = (p.t - p.b) * .56; list.push([.5 + (at.x - w) * f, .5 - (at.y + h) * fy, .5 + (at.x + w) * f, .5 - (at.y - h) * fy]); } return list;
 }
 
 // ---- outlines

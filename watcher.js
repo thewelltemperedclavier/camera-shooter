@@ -1,26 +1,13 @@
 // Runs in the background, away from the drawing: finds people in small copies of the camera picture, traces the outline of
 // one of them, and measures how far the picture moved since the last copy. The game never waits for any of it.
 // A copy is 320 x 180 dots of the whole picture. Beside it, when an outline is wanted, 256 x 256 dots round that person.
-importScripts('vendor/litert.js');
+importScripts('engine.js?v=5');
 
-const W = 320, H = 180, CROP = 256, SCORE = .4;
-try { Object.defineProperty(navigator, 'gpu', { value: { requestAdapter: async () => null } }); } catch { /* it only saves a little memory */ }      // the graphics chip is busy drawing the game
-let finder = null, tracer = null; const { Tensor } = LiteRT, warn = console.warn; console.warn = (...a) => { if (!/WebGPU/.test(a[0])) warn(...a); };
-
-// ---- loading
-const REST = [0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 15, 1, 13, 0, 65, 1, 253, 15, 65, 2, 253, 15, 253, 128, 2, 11];      // a tiny program that only newer browsers accept; they get the faster files
-async function get(file, share) {
-  const r = await fetch('vendor/' + file); if (!r.ok) throw new Error(file + ' ' + r.status); const total = +r.headers.get('content-length') || 0; let got = 0;
-  const counted = r.body.pipeThrough(new TransformStream({ transform(c, to) { got += c.length; if (total) postMessage({ type: 'loading', file, part: share * Math.min(1, got / total) }); to.enqueue(c); } }));
-  return new Uint8Array(await new Response(counted.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
-}
+const W = 320, H = 180, CROP = 256, SCORE = .4; let finder = null, tracer = null;
 async function load() {
-  const name = WebAssembly.validate(new Uint8Array(REST)) ? 'litert_fast' : 'litert_plain';
-  const [program, a, b] = await Promise.all([get(name + '.wasm.gz', .47), get('people.tflite.gz', .5), get('outline.tflite.gz', .03)]);
-  const at = URL.createObjectURL(new Blob([program], { type: 'application/wasm' })); self.Module = { locateFile: () => at, print() {}, printErr() {} };
-  await LiteRT.loadLiteRt('vendor/' + name + '.js'); URL.revokeObjectURL(at);
-  finder = await LiteRT.loadAndCompile(a, { accelerator: 'wasm' }); await find(new Uint8Array(W * H * 4).fill(90), W);
-  try { tracer = await LiteRT.loadAndCompile(b, { accelerator: 'wasm' }); await trace(new Uint8Array((W + CROP) * CROP * 4).fill(90), W + CROP); } catch (e) { tracer = null; postMessage({ type: 'note', text: 'no outlines: ' + e }); }
+  const [a, b] = await start(.47, ['people.tflite.gz', .5], ['outline.tflite.gz', .03]);
+  finder = await compile(a); await find(new Uint8Array(W * H * 4).fill(90), W);
+  try { tracer = await compile(b); await trace(new Uint8Array((W + CROP) * CROP * 4).fill(90), W + CROP); } catch (e) { tracer = null; postMessage({ type: 'note', text: 'no outlines: ' + e }); }
 }
 
 // ---- people. The model answers with 19206 guesses, each a nudge to a box from a fixed list; this is that list.

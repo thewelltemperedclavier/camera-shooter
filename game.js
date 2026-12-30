@@ -5,6 +5,7 @@ import * as eyes from './people.js';
 import * as film from './film.js';
 import * as view from './view.js';
 import * as hud from './hud.js';
+import * as walls from './shape.js';
 import { canvas, room, setRoom, loadRooms, stepRoom, lens, calm } from './scene.js';
 import { loadEffects } from './effects.js';
 import * as THREE from './vendor/three.module.js';
@@ -196,7 +197,7 @@ function frame(now) {
   if (!playing) { if (document.body.classList.contains('menu')) { resize(); still(); gun.draw(t, dt); film.mood.hurt = film.mood.low = film.mood.flash = 0; film.present(false, now, dt); } return; }      // the result keeps the last picture of the round
   film.collect(); pace(real, now); resize(); film.takePicture(video, now); view.step(now, dt, AHEAD); stepRoom(dt);
   zoom += ((aiming ? 1.7 : 1) - zoom) * (1 - Math.exp(-dt * 14)); shake *= Math.exp(-dt * 8); hurt *= Math.exp(-dt * 3.2); const s = calm ? 0 : shake * 3; shakeX += ((Math.random() - .5) * s - shakeX) * .7; shakeY += ((Math.random() - .5) * s - shakeY) * .7; film.aim(zoom * MARGIN, shakeX, shakeY);
-  eyes.ask(now, hiding); world.step(dt, t, events); if (playing) run(dt); if (!playing) return;
+  eyes.ask(now, hiding); if (walls.shape.on) { walls.step(); walls.ask(now, film.survey, eyes.inPicture(now)); } world.step(dt, t, events); if (playing) run(dt); if (!playing) return;
   if (g.reloadAt && now - g.reloadAt >= RELOAD) { g.reloadAt = 0; g.dry = false; g.rounds = MAG; ammo(); }
   if (firing && !g.reloadAt && now >= g.nextShot && g.rounds) shoot(now);
   if (!g.rounds) reload();

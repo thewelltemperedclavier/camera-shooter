@@ -1,0 +1,20 @@
+// Shared by the two background programs (watcher.js and surveyor.js): fetches packed files, telling the game how far along it is,
+// and starts the engine that runs the models.
+importScripts('vendor/litert.js');
+try { Object.defineProperty(navigator, 'gpu', { value: { requestAdapter: async () => null } }); } catch { /* it only saves a little memory */ }      // the graphics chip is busy drawing the game
+const { Tensor } = LiteRT, warn = console.warn; console.warn = (...a) => { if (!/WebGPU/.test(a[0])) warn(...a); };
+
+const NEWER = [0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 15, 1, 13, 0, 65, 1, 253, 15, 65, 2, 253, 15, 253, 128, 2, 11];      // a tiny program that only newer browsers accept; they get the faster files
+// share: how much of the whole wait this file is
+async function get(file, share) {
+  const r = await fetch('vendor/' + file); if (!r.ok) throw new Error(file + ' ' + r.status); const total = +r.headers.get('content-length') || 0; let got = 0;
+  const counted = r.body.pipeThrough(new TransformStream({ transform(c, to) { got += c.length; if (total) postMessage({ type: 'loading', file, part: share * Math.min(1, got / total) }); to.enqueue(c); } }));
+  return new Uint8Array(await new Response(counted.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+}
+// models: [file, share] each. Gives back their contents once the engine runs.
+async function start(engineShare, ...models) {
+  const name = WebAssembly.validate(new Uint8Array(NEWER)) ? 'litert_fast' : 'litert_plain', [program, ...files] = await Promise.all([get(name + '.wasm.gz', engineShare), ...models.map(m => get(...m))]);
+  const at = URL.createObjectURL(new Blob([program], { type: 'application/wasm' })); self.Module = { locateFile: () => at, print() {}, printErr() {} };
+  await LiteRT.loadLiteRt('vendor/' + name + '.js'); URL.revokeObjectURL(at); return files;
+}
+const compile = file => LiteRT.loadAndCompile(file, { accelerator: 'wasm' });
