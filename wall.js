@@ -20,9 +20,9 @@ float part(vec2 u, float n) { vec2 d = fwidth(u); u = fract(u); return textureGr
   wc = mix(wc, vec3(.72, .70, .60) * (.62 + relief * .7), s * .93); wc = mix(wc, vec3(.44, .43, .39) * (.4 + relief), chips); wc *= mix(.34, 1., smoothstep(uFade.x, uFade.y, wp.y)) * (1. - .42 * smoothstep(uFade.z, uFade.w, length(wp * vec2(1.2, .7)))); diffuseColor.rgb = wc;`.replace('${H}', wallHeight.toFixed(4)) } }));
   wall.receiveShadow = true; wall.frustumCulled = false; wall.visible = false; near.add(wall);
 }
-let wallHeight = 1;
+let wallHeight = 1, free = 170; const words = document.querySelector('#start .go');
 // Fits the name into the top left, on the same margins as the words and the button. w, h: how much wall is in view, px: how much of it one CSS pixel covers.
 export function setWall(z, w, h, px) {
-  if (!wall) return; wall.position.set(0, 0, z); const width = Math.min(290 * px, h * .72), top = 14 * px, height = width * wallHeight;
+  if (!wall) return; wall.position.set(0, 0, z); free = words.offsetTop ? Math.max(60, words.offsetTop - 14 - 16) : free; const width = Math.min(290 * px, h * .72, free * px / wallHeight), top = 14 * px, height = width * wallHeight;
   uniforms.uSignBox.value.set(-w / 2 + 20 * px, h / 2 - top - height, width, height); uniforms.uFade.value.set(-h * .56, -h * .12, Math.max(w, h) * .25, Math.max(w, h) * .62);
 }

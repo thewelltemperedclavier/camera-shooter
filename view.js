@@ -4,36 +4,39 @@ import * as THREE from './vendor/three.module.js';
 
 const Q = THREE.Quaternion, V3 = THREE.Vector3, D = Math.PI / 180;
 const page = document.getElementById('view');
+export let hasMotion = false;
 
 // ---- the page, turned to stay level. grip: 90 when the top of the phone points left, 270 when it points right.
 export const size = { w: 0, h: 0, turn: 0 };                // the game's own width and height, and how far it is turned on the page, clockwise
-let grip = 90, wrong = 0; const rollBack = new Q();
-const angle = () => (((screen.orientation?.angle ?? window.orientation ?? 0) % 360) + 360) % 360;
+const GRIP = 'camera-shooter-grip', keep = v => { try { localStorage.setItem(GRIP, v); } catch { /* private mode */ } };
+let grip = 90, wrong = 0; try { if (localStorage.getItem(GRIP) === '270') grip = 270; } catch { /* private mode */ } const rollBack = new Q();
+const angle = () => (((window.orientation ?? screen.orientation?.angle ?? 0) % 360) + 360) % 360;      // how far the phone itself has turned the page
 export function fit() {
-  const w = document.body.clientWidth, h = document.body.clientHeight, upright = h > w; let turn = (grip - angle() + 360) % 360; if ((turn % 180 !== 0) !== upright) turn = upright ? 90 : 0;
+  const w = document.body.clientWidth, h = document.body.clientHeight, upright = h > w; if (!hasMotion && !upright && angle() % 180) grip = angle(); let turn = (grip - angle() + 360) % 360; if ((turn % 180 !== 0) !== upright) turn = upright ? 90 : 0;
   rollBack.setFromAxisAngle(Z, -(angle() + turn) * D); if (w === size.pw && h === size.ph && turn === size.turn) return; Object.assign(size, { pw: w, ph: h, turn, w: Math.max(w, h), h: Math.min(w, h), upright });
   page.style.width = size.w + 'px'; page.style.height = size.h + 'px'; page.style.transform = { 0: 'none', 90: `translate(${w}px,0) rotate(90deg)`, 180: `translate(${w}px,${h}px) rotate(180deg)`, 270: `translate(0,${h}px) rotate(270deg)` }[turn]; page.dataset.turn = turn; page.style.setProperty('--vh', size.h / 100 + 'px'); page.style.setProperty('--vw', size.w / 100 + 'px');
 }
 const Z = new V3(0, 0, 1), up = new V3();
 for (const [on, ev] of [[window, 'resize'], [window, 'orientationchange'], [screen.orientation, 'change']]) on?.addEventListener?.(ev, () => { fit(); setTimeout(fit, 60); setTimeout(fit, 400); });
 
-// Readings and pictures are made on an even beat but arrive unevenly. This gives back the even times, so movement stays smooth.
+// Readings and pictures are made on an even beat but arrive unevenly, some later than others. This gives back the even times, going
+// mostly by the ones that came quickest, so movement stays smooth.
 class Beat {
   constructor(step, skips) { this.step = this.usual = step; this.skips = skips; this.at = -1e9; }
-  tick(t) { const n = this.skips ? Math.max(1, Math.round((t - this.at) / this.step)) : 1, next = this.at + n * this.step, off = t - next; if (Math.abs(off) > Math.max(50, this.step * 1.6)) this.at = t; else { this.at = next + off * .12; this.step = Math.max(this.usual * .4, Math.min(this.usual * 2.2, this.step + off * .01 / n)); } return this.at; }
+  tick(t) { const n = this.skips ? Math.max(1, Math.floor((t - this.at) / this.step + .35)) : 1, next = this.at + n * this.step, off = t - next; if (Math.abs(off) > Math.max(50, this.step * 1.6)) this.at = t; else { const by = off * (off < 0 ? .3 : .04); this.at = next + by; this.step = Math.max(this.usual * .4, Math.min(this.usual * 2.2, this.step + by * .06 / n)); } return this.at; }
 }
 
 // ---- movement: every reading of the last second, steadied when the phone is held still and quick when it moves
 const beat = new Beat(1000 / 60);
 const N = 96, log = Array.from({ length: N }, () => ({ t: -1e9, q: new Q() })); let head = 0, count = 0, speed = 0;
 const step1 = new Q(), ahead = new Q(), raw = new Q(), rawWas = new Q(), steady = new Q(), euler = new THREE.Euler(), flat = new Q(-Math.SQRT1_2, 0, 0, Math.SQRT1_2), tmp = new Q(), inv = new Q();
-export let hasMotion = false; export const look = new Q(), turning = { x: 0, y: 0 };      // where the view points in this picture, and how fast it turns
+export const look = new Q(), turning = { x: 0, y: 0 };      // where the view points in this picture, and how fast it turns
 function onMotion(e) {
   if (e.alpha == null || e.beta == null) return; const t = beat.tick(performance.now()); raw.setFromEuler(euler.set(e.beta * D, e.alpha * D, -e.gamma * D, 'YXZ')).multiply(flat);
   const last = log[head], dt = Math.min(.2, (t - last.t) / 1000); if (!hasMotion) steady.copy(raw); else if (dt > .001) { const s = raw.angleTo(rawWas) / dt; speed += (s - speed) * (1 - Math.exp(-dt * 24)); steady.slerp(raw, 1 - Math.exp(-6.28 * dt * (3 + 20 * speed))); } else return;
   rawWas.copy(raw); head = (head + 1) % N; log[head].t = t; log[head].q.copy(steady); count = Math.min(N, count + 1);
   up.set(0, 1, 0).applyQuaternion(inv.copy(steady).invert()); const other = up.x > 0 ? 90 : 270;      // which long side of the phone is up
-  if (other === grip || Math.abs(up.x) < .5) wrong = 0; else if (!hasMotion || (wrong += dt) > .6) { wrong = 0; grip = other; fit(); }
+  if (other === grip || Math.abs(up.x) < .5) wrong = 0; else if (!hasMotion || (wrong += dt) > .6) { wrong = 0; grip = other; keep(grip); fit(); }
   hasMotion = true;
 }
 // Must be called from a tap: iPhone asks the person for motion access.
@@ -60,29 +63,30 @@ export const cam = { half: stored?.half ?? Math.tan(33 * D), delay: 65, w: 1280,
 let pictureBeat = new Beat(1000 / 30, true);
 // now: when the picture arrived; caught: when the camera handed it over, where the browser tells
 export function newPicture(video, now, caught) {
-  const exact = caught > now - 400 && caught < now + 30; if (exact !== cam.exact) { cam.exact = exact; const s = stored?.exact === exact ? stored : null; cam.delay = s?.delay ?? (exact ? 45 : 65); cam.learned = !!s; pictureBeat = new Beat(1000 / 30, true); xx.fill(0); xm.fill(0); mm = 0; }
+  const exact = caught > now - 400 && caught < now + 30; if (exact !== cam.exact) { cam.exact = exact; const s = stored?.exact === exact ? stored : null; cam.delay = s?.delay ?? (exact ? 45 : 65); cam.learned = !!s; pictureBeat = new Beat(1000 / 30, true); xx.fill(0); xm.fill(0); mm = seen = 0; }
   const w = video.videoWidth, h = video.videoHeight; cam.turn = (h > w) === size.upright ? size.turn : 0; const side = cam.turn % 180 !== 0; cam.w = side ? h : w; cam.h = side ? w : h; cam.at = pictureBeat.tick(exact ? caught : now); lookAt(cam.at - cam.delay, cam.q);
 }
-const LAGS = 25, STEP = 10, xx = new Float64Array(LAGS), xm = new Float64Array(LAGS); let mm = 0; const c0 = new Q(), c1 = new Q(), ray = new V3();
-// moved: how far the picture slid between two pictures, in parts of its width and height; t0, t1: when each arrived
+const LAGS = 25, STEP = 10, xx = new Float64Array(LAGS), xm = new Float64Array(LAGS), rows = Array.from({ length: LAGS }, () => [0, 0]), SPOTS = [[0, 0], [.4, 0], [-.4, 0], [0, .4], [0, -.4]]; let mm = 0, seen = 0; const c0 = new Q(), c1 = new Q(), ray = new V3();
+// moved: how far the middle of the picture slid between two pictures, in parts of its width and height; t0, t1: when each arrived
 export function learn(moved, t0, t1) {
-  if (!hasMotion || !moved || moved.sure < .3 || t1 - t0 > 400) return; const mx = moved.x, my = moved.y * cam.h / cam.w, m2 = mx * mx + my * my; let most = 0; const rows = [];
-  for (let i = 0; i < LAGS; i++) { lookAt(t0 - i * STEP, c0); lookAt(t1 - i * STEP, c1); ray.set(0, 0, -1).applyQuaternion(c0).applyQuaternion(inv.copy(c1).invert()); const x = ray.x / -ray.z, y = -ray.y / -ray.z; rows.push([x, y]); most = Math.max(most, x * x + y * y); }
+  if (!hasMotion || !moved || moved.sure < .3 || t1 - t0 > 400) return; const mx = moved.x, my = moved.y * cam.h / cam.w, m2 = mx * mx + my * my; let most = 0;
+  for (let i = 0; i < LAGS; i++) {
+    lookAt(t0 - i * STEP, c0); lookAt(t1 - i * STEP, c1); c1.invert().multiply(c0); let x = 0, y = 0; for (const [a, b] of SPOTS) { ray.set(a * cam.half, b * cam.half * cam.h / cam.w, -1); const X = ray.x, Y = ray.y; ray.applyQuaternion(c1); x += ray.x / -ray.z - X; y -= ray.y / -ray.z - Y; } x /= SPOTS.length; y /= SPOTS.length; rows[i][0] = x; rows[i][1] = y; most = Math.max(most, x * x + y * y); }
   if (most < 2e-4 || most > .16) return; mm = mm * .985 + m2; rows.forEach(([x, y], i) => { xx[i] = xx[i] * .985 + x * x + y * y; xm[i] = xm[i] * .985 + x * mx + y * my; });
   const left = i => 1 - xm[i] * xm[i] / Math.max(1e-9, xx[i] * mm); let b = 0; for (let i = 1; i < LAGS; i++) if (left(i) < left(b)) b = i; const fit = left(b), far = Math.min(left(Math.max(0, b - 5)), left(Math.min(LAGS - 1, b + 5)));
   if (xx[b] < .04 || b < 1 || b > LAGS - 2 || fit > .08 || far < fit * 1.5 + .004 || xm[b] <= 0) return;
-  const l = left(b - 1), r = left(b + 1), delay = (b + Math.max(-.5, Math.min(.5, (l - r) / 2 / Math.max(1e-6, l + r - 2 * fit)))) * STEP, half = Math.min(.82, Math.max(.47, xx[b] / xm[b] / 2)), k = cam.learned ? .06 : .25;
-  cam.delay += (delay - cam.delay) * k; cam.half += (half - cam.half) * k; if (!cam.learned && Math.abs(delay - cam.delay) < 4) cam.learned = true;
+  const l = left(b - 1), r = left(b + 1), delay = (b + Math.max(-.5, Math.min(.5, (l - r) / 2 / Math.max(1e-6, l + r - 2 * fit)))) * STEP, half = Math.min(.82, Math.max(.47, xx[b] / xm[b] / 2)), k = Math.max(.06, 1 / ++seen);
+  cam.delay += (delay - cam.delay) * k; cam.half += (half - cam.half) * k; if (!cam.learned && seen > 3 && Math.abs(delay - cam.delay) < 5) cam.learned = true;
 }
 export const keepLens = () => { if (cam.learned) try { localStorage.setItem('camera-shooter-lens', JSON.stringify({ half: +cam.half.toFixed(4), delay: +cam.delay.toFixed(1), exact: cam.exact })); } catch { /* private mode */ } };
 
 // ---- one step per drawn picture. The view follows the phone at once. In a fast turn it hangs back a little, never more than the
 // camera does, so that it doesn't run off the edge of the last camera picture.
-let back = 0, was = new Q(), first = true;
+let back = 0, slip = 0, was = new Q(), first = true;      // back: ms the view is behind the phone; slip: how fast that changes
 export function step(now, dt, room) {      // room: how far the view may run ahead of the picture, in radians
   if (!hasMotion) { look.identity(); turning.x = turning.y = 0; return; }
-  const want = Math.max(0, Math.min(cam.delay + 34, cam.delay + 40 - room * 1000 / Math.max(.05, speed))), most = dt * 1000 * .4; back += Math.max(-most, Math.min(most, want - back)); lookAt(now - back, look);
+  const want = Math.max(0, Math.min(cam.delay + 34, cam.delay + 40 - room * 1000 / Math.max(.05, speed))), n = Math.max(1, Math.ceil(dt / .009)); for (let i = 0; i < n; i++) { const h = dt / n; slip += ((want - back) * 420 - slip * 38) * h; slip = Math.max(-550, Math.min(550, slip)); back += slip * h; } if (back < 0) { back = 0; slip = Math.max(0, slip); } lookAt(now - back, look);
   if (first) { was.copy(look); first = false; } tmp.copy(was).invert().multiply(look); was.copy(look); turning.x = 2 * tmp.y / Math.max(dt, .004); turning.y = -2 * tmp.x / Math.max(dt, .004);
 }
-export const restart = () => { first = true; back = 0; };
+export const restart = () => { first = true; back = slip = 0; };
 export const pace = () => speed;

@@ -43,21 +43,29 @@ async function trace(px, wide) {
   const input = new Tensor(crop, [1, CROP, CROP, 3]), out = await tracer.run([input]); input.delete(); const m = out[0].toTypedArray(), mask = new Uint8Array(CROP * CROP); for (let i = 0; i < mask.length; i++) mask[i] = m[i] * 255; out[0].delete(); return mask;
 }
 
-// ---- how far the picture slid since the last copy, compared at 64 x 36 dots. Tells the game how long the camera takes and how wide it sees.
-const GW = 64, GH = 36; const grey = new Float32Array(GW * GH), spare = new Float32Array(GW * GH); let was = null;
+// ---- how far the picture slid since the last copy. Tells the game how long the camera takes and how wide it sees.
+// First everything at 64 x 36 dots, then the middle part again at 160 x 90 to get it exact.
+const GW = 64, GH = 36, FW = 160, FH = 90; const views = [0, 1].map(() => ({ rough: new Float32Array(GW * GH), fine: new Float32Array(FW * FH) })); let was = null;
 function shrink(px, wide) {
-  const next = was ? (was === grey ? spare : grey) : grey;
-  for (let y = 0, o = 0; y < GH; y++) for (let x = 0; x < GW; x++, o++) { let s = 0; for (let j = 0; j < 5; j++) for (let i = 0, k = ((y * 5 + j) * wide + x * 5) * 4; i < 5; i++, k += 4) s += px[k] * .3 + px[k + 1] * .59 + px[k + 2] * .11; next[o] = s / 25; }
+  const next = was === views[0] ? views[1] : views[0], { rough, fine } = next, grey = i => px[i] * .3 + px[i + 1] * .59 + px[i + 2] * .11;
+  for (let y = 0, o = 0; y < GH; y++) for (let x = 0; x < GW; x++, o++) { let s = 0; for (let j = 0; j < 5; j++) for (let i = 0, k = ((y * 5 + j) * wide + x * 5) * 4; i < 5; i++, k += 4) s += grey(k); rough[o] = s / 25; }
+  for (let y = 0, o = 0; y < FH; y++) for (let x = 0, k = y * 2 * wide * 4; x < FW; x++, o++, k += 8) fine[o] = (grey(k) + grey(k + 4) + grey(k + wide * 4) + grey(k + wide * 4 + 4)) / 4;
   return next;
 }
-const RX = 15, RY = 11, costs = new Float32Array((2 * RX + 1) * (2 * RY + 1));
+const RX = 15, RY = 11, costs = new Float32Array((2 * RX + 1) * (2 * RY + 1)), near = new Float32Array(49), between = (l, m, r) => { const k = l + r - 2 * m; return k > 1e-6 ? Math.max(-.5, Math.min(.5, (l - r) / 2 / k)) : 0; };
 function slide(a, b) {      // from a to b, in parts of the picture's width and height; `sure` is how clearly one answer beat the rest
-  let best = 1e9, bx = 0, by = 0, sum = 0; const w = 2 * RX + 1;
+  let best = 1e9, bx = 0, by = 0, sum = 0; const w = 2 * RX + 1, A = a.rough, B = b.rough;
   for (let dy = -RY; dy <= RY; dy++) for (let dx = -RX; dx <= RX; dx++) {
     let c = 0, n = 0; const x0 = Math.max(0, dx), x1 = Math.min(GW, GW + dx), y0 = Math.max(0, dy), y1 = Math.min(GH, GH + dy);
-    for (let y = y0; y < y1; y++) { const p = y * GW, q = (y - dy) * GW - dx; for (let x = x0; x < x1; x++) { const d = b[p + x] - a[q + x]; c += d < 0 ? -d : d; } n += x1 - x0; } c /= n; costs[(dy + RY) * w + dx + RX] = c; sum += c; if (c < best) { best = c; bx = dx; by = dy; } }
-  const at = (x, y) => costs[(y + RY) * w + x + RX], fine = (l, m, r) => { const k = l + r - 2 * m; return k > 1e-6 ? Math.max(-.5, Math.min(.5, (l - r) / 2 / k)) : 0; };
-  const edge = Math.abs(bx) === RX || Math.abs(by) === RY; return { x: (bx + (edge ? 0 : fine(at(bx - 1, by), best, at(bx + 1, by)))) / GW, y: (by + (edge ? 0 : fine(at(bx, by - 1), best, at(bx, by + 1)))) / GH, sure: edge ? 0 : 1 - best / (sum / costs.length + .5) };
+    for (let y = y0; y < y1; y++) { const p = y * GW, q = (y - dy) * GW - dx; for (let x = x0; x < x1; x++) { const d = B[p + x] - A[q + x]; c += d < 0 ? -d : d; } n += x1 - x0; } c /= n; costs[(dy + RY) * w + dx + RX] = c; sum += c; if (c < best) { best = c; bx = dx; by = dy; } }
+  if (Math.abs(bx) === RX || Math.abs(by) === RY) return { x: 0, y: 0, sure: 0 }; const sure = 1 - best / (sum / costs.length + .5), at = (x, y) => costs[(y + RY) * w + x + RX];
+  const mx = Math.round((bx + between(at(bx - 1, by), best, at(bx + 1, by))) * 2.5), my = Math.round((by + between(at(bx, by - 1), best, at(bx, by + 1))) * 2.5); best = 1e9;      // the same place among the finer dots
+  for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) {
+    const dx = mx + i, dy = my + j, x0 = Math.max(0, 40 + (dx >> 1)), x1 = Math.min(FW, 120 + (dx >> 1)), y0 = Math.max(0, 22 + (dy >> 1)), y1 = Math.min(FH, 68 + (dy >> 1)); let c = 0, n = 0;      // the middle, half way between the two pictures
+    for (let y = y0; y < y1; y++) { if (y - dy < 0 || y - dy >= FH) continue; const p = y * FW, q = (y - dy) * FW - dx; for (let x = Math.max(x0, dx); x < Math.min(x1, FW + dx); x++) { const d = b.fine[p + x] - a.fine[q + x]; c += d < 0 ? -d : d; n++; } }
+    c /= Math.max(1, n); near[(j + 3) * 7 + i + 3] = c; if (c < best) { best = c; bx = i; by = j; } }
+  const c = (x, y) => near[(y + 3) * 7 + x + 3], fx = Math.abs(bx) < 3 ? between(c(bx - 1, by), best, c(bx + 1, by)) : 0, fy = Math.abs(by) < 3 ? between(c(bx, by - 1), best, c(bx, by + 1)) : 0;
+  return { x: (mx + bx + fx) / FW, y: (my + by + fy) / FH, sure };
 }
 
 onmessage = async ({ data: m }) => {

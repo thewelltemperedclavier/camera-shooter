@@ -76,7 +76,7 @@ function begin() {
 }
 function stop(text = HOME) {
   stream?.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null;
-  playing = firing = false; film.forgetVideo(); view.keepLens(); awake?.release(); show('menu'); gun.setPlaying(false); world.reset(); setRoom('studio'); $('msg').textContent = text; showBest();
+  playing = firing = false; film.forgetVideo(); view.keepLens(); awake?.release(); show('menu'); gun.setPlaying(false); world.reset(); setRoom('studio'); $('msg').textContent = text; showBest(); if (W) gun.resize(W, H);
 }
 function finish(alive) {
   playing = firing = false; aim(false); view.keepLens(); if (alive) g.score += SURVIVE;
@@ -182,15 +182,15 @@ function resize() { const { w, h } = view.size; if (!w || (w === W && h === H &&
 
 // Draws one of everything out of sight while the start screen loads, and times it.
 function rehearse() {
-  const scene = () => { film.aim(1.06); gun.shoot(); gun.draw(0, .016, { reload: .3 }); film.present(true, 0, .016, { rehearse: true }); };
+  const scene = () => { film.aim(MARGIN); gun.shoot(); gun.draw(0, .016, { reload: .3 }); film.present(true, 0, .016, { rehearse: true }); };
   resize(); gun.setPlaying(true); world.rehearse(true); scene(); if (!fixed) for (; level < LEVELS.length - 1; level++) { resize(); const ms = film.timing(scene); if (ms < 11) break; if (ms > 40) { level = LEVELS.length - 1; break; } } resize(); scene();
   Object.assign(display, { t: 0, yaw: 0, cone: .5, aiming: false, on: false, spread: 0, firing: false, rounds: MAG, reloading: 0, need: false, strike: false, strikeAt: 0, health: 100 }); hud.layout(); hud.draw(display, .016);
-  world.rehearse(false); gun.setPlaying(false); still(); gun.draw(0, .016); const kind = film.trial(); if (kind) console.warn('simpler drawing in use, kind', kind); drawn = null; resize();
+  world.rehearse(false); film.forgetVideo(); gun.setPlaying(false); still(); gun.draw(0, .016); const kind = film.trial(); if (kind) console.warn('simpler drawing in use, kind', kind); drawn = null; resize();
 }
 const still = () => { lens.quaternion.identity(); lens.updateMatrixWorld(); };
 
 // ---- main loop
-const MARGIN = 1.06, AHEAD = .05;      // the view is a little narrower than the camera's, and may run this far (radians) ahead of its last picture
+const MARGIN = 1.08, AHEAD = .05;      // the view is a little narrower than the camera's, and may run this far (radians) ahead of its last picture
 function frame(now) {
   requestAnimationFrame(frame); if (half && (odd = !odd)) return; const real = now - last, dt = Math.min(.05, real / 1000), t = now / 1000; last = now; if (!ready) return;
   if (!playing) { if (document.body.classList.contains('menu')) { resize(); still(); gun.draw(t, dt); film.mood.hurt = film.mood.low = film.mood.flash = 0; film.present(false, now, dt); } return; }      // the result keeps the last picture of the round
