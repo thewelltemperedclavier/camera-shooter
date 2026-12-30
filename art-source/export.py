@@ -84,7 +84,7 @@ if __name__ == '__main__':
         write('gun.bin', dict(sight=.848, muzzle=[0, 0, -6.42], port=[.29, -.03, -.38], hold=[list(r) for r in hold()]))
         pictures('rifle_a', [(C[k][2], C[k][3]) for k in ('near', 'bolt', 'handle', 'trigger')]); pictures('rifle_b', [(C[k][2], C[k][3]) for k in ('far', 'mag')]); pictures('hands', [(H['hold'][2], H['hold'][3])])
     if 'drone' in what:
-        bpy.ops.wm.open_mainfile(filepath=OUT + '/drone.blend'); D = {k: bpy.data.objects[k] for k in ('body', 'arm0', 'arm1', 'arm2', 'arm3', 'rotor', 'eye', 'glow')}; C = {k: corners(o) for k, o in D.items()}
+        bpy.ops.wm.open_mainfile(filepath=OUT + '/drone.blend'); D = {k: bpy.data.objects[{'arm1': 'arm0.001', 'arm3': 'arm2.001'}.get(k, k)] for k in ('body', 'arm0', 'arm1', 'arm2', 'arm3', 'rotor', 'eye', 'glow')}; D['rotor'].location = (0, 0, 0); C = {k: corners(o) for k, o in D.items()}
         for k, c in C.items(): add(k, '' if k in ('eye', 'glow') else 'drone', *c)
         write('drone.bin', dict(ducts=[[float(x), float(z) + .035, -float(y)] for x, y, z in __import__('drone').DUCT]))
         pictures('drone', [(C[k][2], C[k][3]) for k in ('body', 'arm0', 'arm1', 'arm2', 'arm3', 'rotor')], dict(base=1024, normal=1024, orm=512))
