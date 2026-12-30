@@ -29,13 +29,14 @@ class Pool {
   }
   add(o) { if (this.live.length >= this.max) this.live.shift(); this.live.push(o); return o; }
   clear() { this.live.length = 0; this.g.instanceCount = 0; this.mesh.visible = false; }
-  // step(o) moves one thing and returns false when it is over; write(o, put) gives its numbers
+  // step(o) moves one thing and returns false when it is over; write(o, slots, n) puts its numbers in place n
   update(step, write) {
-    let n = 0; const keep = [], at = this.slots.map(([k]) => this.g.attributes[k]);
-    for (const o of this.live) { if (!step(o)) continue; keep.push(o); write(o, (s, ...v) => { at[s].array.set(v, n * at[s].itemSize); }); n++; }
-    this.live = keep; this.g.instanceCount = n; this.mesh.visible = n > 0; if (n) for (const a of at) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; }
+    const list = this.live, at = this.arrays ??= this.slots.map(([k]) => this.g.attributes[k].array); let n = 0;
+    for (let i = 0; i < list.length; i++) { const o = list[i]; if (!step(o)) continue; list[n] = o; write(o, at, n); n++; }
+    list.length = n; this.g.instanceCount = n; this.mesh.visible = n > 0; if (n) for (const [k, size] of this.slots) { const a = this.g.attributes[k]; a.clearUpdateRanges(); a.addUpdateRange(0, n * size); a.needsUpdate = true; }
   }
 }
+const put3 = (a, n, x, y, z) => { n *= 3; a[n] = x; a[n + 1] = y; a[n + 2] = z; }, put4 = (a, n, x, y, z, w) => { n *= 4; a[n] = x; a[n + 1] = y; a[n + 2] = z; a[n + 3] = w; };
 
 // ---- smoke and fire that play a flipbook. World sizes in metres; near the gun, in gun units.
 const flip = (name, max, nearby, order) => new Pool(max, [['iPos', 3], ['iForm', 4], ['iLook', 4], ['iTint', 3]], `
@@ -48,7 +49,7 @@ void main() {
   vec3 smoke = vTint * uAir * (t.b * t.b * 1.5 * vLook.z + .04) + vec3(1.6, .42, .06) * vLook.w * t.b; gl_FragColor = vec4(smoke * a + burn(h) * 2.4, a); }`, { uBook: books[name], uAir: air }, OVER, nearby, order);
 const blasts = flip('blast', 44, false, 12), puffs = flip('puff', 90, false, 11), gunPuffs = flip('puff', 26, true, 40);
 const flipStep = (dt, o) => { o.t += dt; if (o.t >= o.life) return false; o.v.multiplyScalar(Math.exp(-o.drag * dt)); o.v.y += o.lift * dt; o.pos.addScaledVector(o.v, dt); o.turn += o.spin * dt; return true; };
-const flipWrite = curve => (o, put) => { const k = o.t / o.life; put(0, o.pos.x, o.pos.y, o.pos.z); put(1, o.size * (o.from + (1 - o.from) * Math.sqrt(k)) , o.turn, o.flip, 63 * (o.skip + (1 - o.skip) * k) ** (1 / curve)); const f = o.fade > 0 ? Math.min(1, (1 - k) / o.fade) : 1; put(2, o.alpha * f, o.heat, o.bright, o.ember * Math.max(0, 1 - k * 2.5)); put(3, o.tint[0], o.tint[1], o.tint[2]); };
+const flipWrite = curve => (o, at, n) => { const k = o.t / o.life, f = o.fade > 0 ? Math.min(1, (1 - k) / o.fade) : 1; put3(at[0], n, o.pos.x, o.pos.y, o.pos.z); put4(at[1], n, o.size * (o.from + (1 - o.from) * Math.sqrt(k)), o.turn, o.flip, 63 * (o.skip + (1 - o.skip) * k) ** (1 / curve)); put4(at[2], n, o.alpha * f, o.heat, o.bright, o.ember * Math.max(0, 1 - k * 2.5)); put3(at[3], n, o.tint[0], o.tint[1], o.tint[2]); };
 const flipNew = o => ({ t: 0, v: new V3(), drag: 1, lift: 0, turn: 0, spin: 0, flip: Math.random() < .5 ? -1 : 1, alpha: 1, heat: 1, bright: 1, ember: 0, fade: 0, from: 1, skip: 0, tint: [.34, .32, .3], ...o, pos: o.pos.clone() });
 export const fireball = (pos, size, more) => blasts.add(flipNew({ pos, size, life: 2, turn: rand(-.35, .35), lift: .12, from: .86, fade: .45, tint: [.2, .185, .17], ...more }));
 export const puff = (pos, size, more) => puffs.add(flipNew({ pos, size, life: 1.2, turn: rand(0, 6.28), spin: rand(-.4, .4), fade: .5, from: .55, drag: 2, ...more }));
@@ -67,7 +68,7 @@ void main() { float r = length(vUv), k; if (r > 1. && vKind < 3.) discard; float
   gl_FragColor = vec4(c * k, 0.); }`, { uFlash: flashTex }, ADD, nearby, order);
 const glows = glow(90, false, 20), gunGlows = glow(10, true, 50);
 const glowStep = (dt, o) => { if (o.once) return !o.seen && (o.seen = true); o.t += dt; if (o.t >= o.life) return false; if (o.v) { o.v.y -= o.fall * dt; o.pos.addScaledVector(o.v, dt); } return true; };
-const glowWrite = (o, put) => { const k = o.t / o.life, f = o.hold ? 1 : (1 - k) ** o.ease; put(0, o.pos.x, o.pos.y, o.pos.z); put(1, o.size * (1 + (o.grow - 1) * (1 - (1 - k) ** 2)), o.turn, o.kind, o.ahead); put(2, o.color[0] * f, o.color[1] * f, o.color[2] * f); };
+const glowWrite = (o, at, n) => { const k = o.t / o.life, f = o.hold ? 1 : (1 - k) ** o.ease; put3(at[0], n, o.pos.x, o.pos.y, o.pos.z); put4(at[1], n, o.size * (1 + (o.grow - 1) * (1 - (1 - k) ** 2)), o.turn, o.kind, o.ahead); put3(at[2], n, o.color[0] * f, o.color[1] * f, o.color[2] * f); };
 const glowNew = o => ({ t: 0, life: .2, size: 1, grow: 1, turn: 0, kind: 0, ahead: 0, ease: 1.5, fall: 0, color: [4, 1.4, .3], ...o, pos: o.pos.clone() });
 export const flare = o => glows.add(glowNew(o)); export const gunFlare = o => gunGlows.add(glowNew(o));
 
@@ -94,19 +95,19 @@ void main() { float r = length(vUv), a = atan(vUv.y, vUv.x) / 6.2831853 + .5; fl
 export const hole = pos => holes.add({ t: 0, pos: pos.clone(), seed: Math.random(), size: rand(.07, .1) });
 
 export function clearEffects() { for (const q of [blasts, puffs, gunPuffs, glows, gunGlows, streaks, holes]) q.clear(); }
-export function stepEffects(dt) {
-  air.value.setRGB(1.5, 1.44, 1.36).multiply(room.tint).multiplyScalar(room.level * .95);
-  blasts.live.sort((a, b) => b.pos.lengthSq() - a.pos.lengthSq()); puffs.live.sort((a, b) => b.pos.lengthSq() - a.pos.lengthSq());
-  const s = o => flipStep(dt, o); blasts.update(s, flipWrite(1.55)); const w = flipWrite(1.5); puffs.update(s, w); gunPuffs.update(s, w);
-  glows.update(o => glowStep(dt, o), glowWrite); gunGlows.update(o => glowStep(dt, o), glowWrite);
-  holes.update(o => (o.t += dt) < 9, (o, put) => { put(0, o.pos.x, o.pos.y, o.pos.z); put(1, o.size, o.seed, Math.min(1, (9 - o.t) / 2)); });
-  streaks.update(o => {
-    o.t += dt; if (o.t >= o.life) { o.then?.(o); return false; }
-    if (o.tracer) { const l = o.a.distanceTo(o.b), d = Math.min(l, l * o.t / o.life + .2); o.pos.copy(o.a).lerp(o.b, d / l); return true; }
-    o.v.multiplyScalar(Math.exp(-o.drag * dt)); o.v.y -= o.fall * dt; o.pos.addScaledVector(o.v, dt); return true;
-  }, (o, put) => {
-    if (o.tracer) { tail.copy(o.a).sub(o.b).normalize().multiplyScalar(Math.min(o.long, o.pos.distanceTo(o.a))).add(o.pos); put(0, o.pos.x, o.pos.y, o.pos.z); put(1, tail.x, tail.y, tail.z); put(2, o.color[0], o.color[1], o.color[2], o.wide); return; }
-    const f = Math.min(1, (1 - o.t / o.life) * 1.6); tail.copy(o.pos).addScaledVector(o.v, -o.long); put(0, o.pos.x, o.pos.y, o.pos.z); put(1, tail.x, tail.y, tail.z); put(2, o.color[0] * f, o.color[1] * f * f, o.color[2] * f * f, o.wide);
-  });
+let dt = 0; const farFirst = (a, b) => b.pos.lengthSq() - a.pos.lengthSq(), flipOn = o => flipStep(dt, o), glowOn = o => glowStep(dt, o), blastWrite = flipWrite(1.55), puffWrite = flipWrite(1.5);
+const holeOn = o => (o.t += dt) < 9, holeWrite = (o, at, n) => { put3(at[0], n, o.pos.x, o.pos.y, o.pos.z); put3(at[1], n, o.size, o.seed, Math.min(1, (9 - o.t) / 2)); };
+const streakOn = o => {
+  o.t += dt; if (o.t >= o.life) { o.then?.(o); return false; }
+  if (o.tracer) { const l = o.a.distanceTo(o.b); o.pos.copy(o.a).lerp(o.b, Math.min(l, l * o.t / o.life + .2) / l); return true; }
+  o.v.multiplyScalar(Math.exp(-o.drag * dt)); o.v.y -= o.fall * dt; o.pos.addScaledVector(o.v, dt); return true;
+};
+const streakWrite = (o, at, n) => {
+  put3(at[0], n, o.pos.x, o.pos.y, o.pos.z); if (o.tracer) { tail.copy(o.a).sub(o.b).normalize().multiplyScalar(Math.min(o.long, o.pos.distanceTo(o.a))).add(o.pos); put3(at[1], n, tail.x, tail.y, tail.z); put4(at[2], n, o.color[0], o.color[1], o.color[2], o.wide); return; }
+  const f = Math.min(1, (1 - o.t / o.life) * 1.6); tail.copy(o.pos).addScaledVector(o.v, -o.long); put3(at[1], n, tail.x, tail.y, tail.z); put4(at[2], n, o.color[0] * f, o.color[1] * f * f, o.color[2] * f * f, o.wide);
+};
+export function stepEffects(time) {
+  dt = time; air.value.setRGB(1.5, 1.44, 1.36).multiply(room.tint).multiplyScalar(room.level * .95); blasts.live.sort(farFirst); puffs.live.sort(farFirst);
+  blasts.update(flipOn, blastWrite); puffs.update(flipOn, puffWrite); gunPuffs.update(flipOn, puffWrite); glows.update(glowOn, glowWrite); gunGlows.update(glowOn, glowWrite); holes.update(holeOn, holeWrite); streaks.update(streakOn, streakWrite);
 }
 export { rand };

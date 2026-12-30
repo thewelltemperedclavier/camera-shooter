@@ -1,6 +1,6 @@
 // The rifle, the hands that hold it, and everything they do: sway, aim, recoil, reload.
 import * as THREE from './vendor/three.module.js';
-import { near, gunLens, lens, stage, painted, bendingShadow, picture, model, room, calm, gunView, NEAR_GLSL, ROOM_GLSL, light } from './scene.js';
+import { near, gunLens, lens, stage, painted, bendingShadow, picture, model, room, calm, gunView, NEAR_GLSL, ROOM_GLSL, light, renderer } from './scene.js';
 import { UNIT, gunSmoke, gunFlare, rand } from './effects.js';
 import { lamp } from './film.js';
 import * as set from './wall.js';
@@ -64,7 +64,7 @@ const back = spring(420, 25), rise = spring(300, 21), rollS = spring(260, 17), s
 let playing = false, W = 1, H = 1, aimK = 0, flashFor = 0, hot = 0, boltBack = 0, lastR = 0, shotSide = 1;
 export function resize(w, h) { W = w; H = h; }
 export function setPlaying(on) { playing = on; setKey(!on); for (const s of shells) s.visible = false; for (const s of [back, rise, rollS, sideS, lagX, lagY, jolt]) s.x = s.v = 0; aimK = flashFor = hot = lastR = 0; }
-export const setLite = on => { key.castShadow = !on; };
+let every = 1, since = 0; export const setShadows = n => { every = n; key.castShadow = n > 0; renderer.shadowMap.needsUpdate = true; };      // drawn again every n pictures, 0 for none
 
 const tmp = new V3(), tmp2 = new V3(), q1 = new Q4(), q2 = new Q4(), eul = new THREE.Euler();
 // Where the muzzle is out in the room, about a metre from the player, so tracers leave the barrel.
@@ -78,23 +78,23 @@ export function shoot() {
 }
 
 const smooth = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); }, ramp = (x, a, b) => smooth((x - a) / (b - a)), easeIn = x => { x = Math.min(1, Math.max(0, x)); return x * x; };
-const from = new V3(), to = new V3();
+const from = new V3(), to = new V3(), CLICKS = [[.215, -1.5], [.60, 3.4], [.725, 1.6]];
 // reload: 0, or progress from 0 to 1. turn: how fast the view is turning {x, y}. aiming: 0 to 1. dry: the magazine is empty.
 export function draw(t, dt, { reload = 0, turn = { x: 0, y: 0 }, aiming = 0, dry = false } = {}) {
-  hold.visible = ready; if (!ready) return; const aspect = W / H, tall = aspect < .8; near.quaternion.copy(lens.quaternion);
-  for (const n of ['left', 'right']) parts[n].visible = playing; left.visible = playing; glassU.uRing.value = 1;
+  hold.visible = ready; if (!ready) return; const aspect = W / H; near.quaternion.copy(lens.quaternion);
+  parts.left.visible = parts.right.visible = left.visible = playing; glassU.uRing.value = 1; if (every && (++since >= every || reload)) { since = 0; renderer.shadowMap.needsUpdate = true; }
   if (!playing) { menuPose(t, aspect); return; }
   gunLens.aspect = aspect; aimK += (aiming - aimK) * (1 - Math.exp(-dt * 13)); if (aiming && aimK > .995) aimK = 1; const k = smooth(aimK), live = calm ? 0 : 1; gunLens.fov = 50 - 9 * k; gunLens.updateProjectionMatrix();
   key.color.setRGB(1, .955, .89).multiply(room.tint); key.intensity = room.level * 2.1; rim.intensity = 0; light.uGain.value = 1;
 
   // from the hip: lower right. Aiming: the sight sits on the middle of the screen.
-  const wide = Math.max(0, Math.min(1.5, aspect / .46 - 1)); from.copy(hip.pos); from.x += wide * .62; from.y -= wide * .1; from.z += tall ? 0 : .75; to.set(0, -.848, tall ? -3.05 : -2.5); hold.position.lerpVectors(from, to, k); q1.identity(); hold.quaternion.copy(hip.rot).slerp(q1, k); hold.position.y -= Math.sin(k * Math.PI) * .12;
+  const wide = Math.max(0, Math.min(1.5, aspect / .46 - 1)); from.copy(hip.pos); from.x += wide * .62; from.y -= wide * .1; from.z += .75; to.set(0, -.848, -2.5); hold.position.lerpVectors(from, to, k); q1.identity(); hold.quaternion.copy(hip.rot).slerp(q1, k); hold.position.y -= Math.sin(k * Math.PI) * .12;
   const lim = v => Math.max(-.16, Math.min(.16, v)), lx = lagX.step(dt, lim(turn.x * .05)), ly = lagY.step(dt, lim(turn.y * .05)), b = back.step(dt), up = rise.step(dt), rl = rollS.step(dt), sd = sideS.step(dt), still = 1 - k * .86;
   flashFor -= dt; hot = Math.max(0, hot - dt * .35); boltBack = Math.max(0, boltBack - dt * 17); const lit = flashFor > 0; flashLight.intensity = lit ? rand(.5, .85) : 0;
   if (lit && !calm) lamp(.5 + (hold.position.x * .12) * (1 - k), .45, .3, rand(.28, .42), 1, .6, .28);      // kept small: big flashes this fast can harm people sensitive to them
 
   // ---- reload
-  const r = reload, turnUp = r ? ramp(r, 0, .17) * (1 - ramp(r, .84, 1)) : 0; if (r && !lastR) jolt.v += .6; for (const [at, f] of [[.215, -1.5], [.60, 3.4], [.725, 1.6]]) if (lastR < at && r >= at) { jolt.v += f; } lastR = r; const j = jolt.step(dt);
+  const r = reload, turnUp = r ? ramp(r, 0, .17) * (1 - ramp(r, .84, 1)) : 0; if (r && !lastR) jolt.v += .6; for (const [at, f] of CLICKS) if (lastR < at && r >= at) { jolt.v += f; } lastR = r; const j = jolt.step(dt);
   rifle.position.set(Math.sin(t * 1.1) * .013 * still * live + lx * (1 - k * .6), Math.sin(t * 1.9 + .6) * .012 * still * live + ly * (1 - k * .6) - up * .05 + j * .08, b * .62);
   rifle.rotation.set(up * (1 - k * .55) + j * .035 + Math.sin(t * 1.5) * .0022 * live * still, -lx * .5 * (1 - k * .8) + sd * .22, rl * .12 + Math.sin(t * .9) * .003 * live * still);
   if (turnUp) { rifle.position.x += turnUp * -.02; rifle.position.y += turnUp * .92; rifle.position.z += turnUp * -.75; eul.set(turnUp * .32, turnUp * .30, turnUp * -.50, 'YXZ'); rifle.quaternion.premultiply(q2.setFromEuler(eul)); }
@@ -111,9 +111,9 @@ export function draw(t, dt, { reload = 0, turn = { x: 0, y: 0 }, aiming = 0, dry
 
 // On the start screen the rifle hangs in front of a painted wall in window light, swaying a little.
 function menuPose(t, aspect) {
-  const tall = aspect < .8, s = calm ? 0 : 1, far = 25; gunLens.fov = 30; gunLens.aspect = aspect; gunLens.updateProjectionMatrix(); key.color.setRGB(1, .965, .9); key.intensity = 4.4; rim.intensity = 0; light.uGain.value = .62;
-  const h = 2 * far * Math.tan(Math.PI / 12), w = h * aspect; set.setWall(-far, w, h, w / W, tall);
-  if (tall) hold.position.set(.25, .32, -21.6); else hold.position.set(.215 * w * .62, .3, -15.5); key.position.x = hold.position.x - 9; key.target.position.x = hold.position.x + 1; hold.rotation.set(0, 0, tall ? .77 : .36, 'XYZ'); rifle.position.set(1.15, .1, 0); rifle.rotation.set(.10 + Math.sin(t * .45) * .045 * s, -1.30 + Math.sin(t * .33) * .12 * s, Math.sin(t * .27) * .02 * s, 'YXZ'); magHold.position.set(0, 0, 0); magHold.rotation.set(0, 0, 0); parts.mag.visible = true; shadeGun.value.set(0, 0); flashLight.intensity = 0; parts.bolt.position.z = 0; near.quaternion.identity();
+  const s = calm ? 0 : 1, far = 25; gunLens.fov = 30; gunLens.aspect = aspect; gunLens.updateProjectionMatrix(); key.color.setRGB(1, .965, .9); key.intensity = 4.4; rim.intensity = 0; light.uGain.value = .62;
+  const h = 2 * far * Math.tan(Math.PI / 12), w = h * aspect; set.setWall(-far, w, h, w / W);
+  hold.position.set(.215 * w * .62, .3, -15.5); key.position.x = hold.position.x - 9; key.target.position.x = hold.position.x + 1; hold.rotation.set(0, 0, .36, 'XYZ'); rifle.position.set(1.15, .1, 0); rifle.rotation.set(.10 + Math.sin(t * .45) * .045 * s, -1.30 + Math.sin(t * .33) * .12 * s, Math.sin(t * .27) * .02 * s, 'YXZ'); magHold.position.set(0, 0, 0); magHold.rotation.set(0, 0, 0); parts.mag.visible = true; shadeGun.value.set(0, 0); flashLight.intensity = 0; parts.bolt.position.z = 0; near.quaternion.identity();
 }
 // The key light and its shadow, set for the hand-held gun or for the wall.
 function setKey(menu) {

@@ -22,7 +22,7 @@ float part(vec2 u, float n) { vec2 d = fwidth(u); u = fract(u); return textureGr
 }
 let wallHeight = 1;
 // Fits the name into the top left, on the same margins as the words and the button. w, h: how much wall is in view, px: how much of it one CSS pixel covers.
-export function setWall(z, w, h, px, tall) {
-  if (!wall) return; wall.position.set(0, 0, z); const width = tall ? w - 46 * px : Math.min(290 * px, h * .72), top = tall ? h * .082 : 14 * px, height = width * wallHeight;
+export function setWall(z, w, h, px) {
+  if (!wall) return; wall.position.set(0, 0, z); const width = Math.min(290 * px, h * .72), top = 14 * px, height = width * wallHeight;
   uniforms.uSignBox.value.set(-w / 2 + 20 * px, h / 2 - top - height, width, height); uniforms.uFade.value.set(-h * .56, -h * .12, Math.max(w, h) * .25, Math.max(w, h) * .62);
 }

@@ -3,29 +3,10 @@
 import * as THREE from './vendor/three.module.js';
 import { stage, lens, painted, picture, model, light, calm } from './scene.js';
 import { fireball, puff, flare, spark, sparks, tracer, hole, clearEffects, stepEffects, rand } from './effects.js';
-import { lamp, wave, onScreen } from './film.js';
+import { lamp, wave, onScreen, view } from './film.js';
+import { look, hasMotion } from './view.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-
-// ---- where the phone is pointing
-const wanted = new THREE.Quaternion(), last = new THREE.Quaternion(); export const look = new THREE.Quaternion();
-const euler = new THREE.Euler(), flat = new THREE.Quaternion(-Math.SQRT1_2, 0, 0, Math.SQRT1_2), roll = new THREE.Quaternion(), Z = V(0, 0, 1);
-export let hasMotion = false;
-function onMotion(e) {
-  if (e.alpha == null || e.beta == null) return;
-  const d = Math.PI / 180, turn = (screen.orientation?.angle ?? window.orientation ?? 0) * d;
-  wanted.setFromEuler(euler.set(e.beta * d, e.alpha * d, -e.gamma * d, 'YXZ')).multiply(flat).multiply(roll.setFromAxisAngle(Z, -turn));
-  if (!hasMotion) { hasMotion = true; look.copy(wanted); last.copy(wanted); }
-}
-// Must be called from a tap: iPhone asks the person for motion access.
-export async function askMotion() {
-  try {
-    const D = window.DeviceOrientationEvent; if (!D) return;
-    if (D.requestPermission && await D.requestPermission() !== 'granted') return;
-    removeEventListener('deviceorientation', onMotion); addEventListener('deviceorientation', onMotion);
-  } catch (e) { console.warn('Motion unavailable', e); }
-}
-export const turn = { x: 0, y: 0 };
 
 // ---- the drone: painted hull, four fans, a sensor eye and lit emitters. Its pieces fly apart when it is destroyed.
 const MAX = 6, DRONE_R = .62, SIZE = 1.18, PARTS = ['body', 'arm0', 'arm1', 'arm2', 'arm3'];
@@ -49,8 +30,7 @@ const boltGeo = new THREE.CapsuleGeometry(.028, .5, 6, 12).rotateX(Math.PI / 2),
 const bolts = Array.from({ length: 12 }, () => { const m = new THREE.Mesh(boltGeo, boltMat); m.visible = false; stage.add(m); return m; });
 const boomLight = new THREE.PointLight(0xff8a3a, 0, 40, 1.5), boltLight = new THREE.PointLight(0xff4a20, 0, 14, 1.8); stage.add(boomLight, boltLight); let boom = 0; const booms = [];
 
-const heading = () => { const f = V(0, 0, -1).applyQuaternion(look); return { yaw: Math.atan2(-f.x, -f.z), pitch: Math.asin(Math.max(-1, Math.min(1, f.y))) }; };
-export const yaw = () => heading().yaw;
+const ahead = V(); export const yaw = () => { ahead.set(0, 0, -1).applyQuaternion(look); return Math.atan2(-ahead.x, -ahead.z); };
 const place = (d, out) => out.set(-Math.sin(d.yaw) * Math.cos(d.pitch), Math.sin(d.pitch), -Math.cos(d.yaw) * Math.cos(d.pitch)).multiplyScalar(d.dist);
 
 export function reset() {
@@ -60,9 +40,9 @@ export const count = () => drones.filter(d => d.alive && !d.doomed).length;
 // spread: how far round the player a drone may turn up, in radians either side of where they are looking
 export function spawn(spread, fireEvery, hp) {
   const d = drones.find(q => !q.alive); if (!d) return;
-  const h = heading(), side = Math.random() < .5 ? -1 : 1;
+  const h = yaw(), side = Math.random() < .5 ? -1 : 1;
   if (!hasMotion) spread = .16;                       // without motion the view can't turn, so keep them in front
-  Object.assign(d, { alive: true, doomed: 0, hp, full: hp, yaw: h.yaw + side * rand(spread * .3, spread), pitch: hasMotion ? rand(.02, .34) : rand(-.02, .2), goalDist: rand(5, 8), dist: 26, phase: rand(0, 6), sway: rand(.05, .13), speed: rand(.7, 1.3), fireEvery, fireIn: rand(1.8, 3), charge: 0, hurt: 0, leak: 0, kickX: 0, kickZ: 0 });
+  Object.assign(d, { alive: true, doomed: 0, hp, full: hp, yaw: h + side * rand(spread * .3, spread), pitch: hasMotion ? rand(.02, .34) : rand(-.02, .2), goalDist: rand(5, 8), dist: 26, phase: rand(0, 6), sway: rand(.05, .13), speed: rand(.7, 1.3), fireEvery, fireIn: rand(1.8, 3), charge: 0, hurt: 0, leak: 0, kickX: 0, kickZ: 0 });
   d.home = d.yaw; if (d.mesh) d.mesh.visible = true; return d;
 }
 
@@ -109,11 +89,10 @@ export function impact(onPerson, dist = 4.2) {
   puff(p, rand(.42, .6), { v: s.clone().multiplyScalar(.5).add(V(0, .12, 0)), life: rand(.8, 1.3), alpha: .75, tint: [.62, .58, .52] }); for (let i = 0; i < 4; i++) spark({ pos: p, v: s.clone().multiplyScalar(rand(.6, 1.8)).add(r3(1)), life: rand(.4, .7), fall: 8, drag: .4, long: .006, wide: .007, color: [.5, .46, .4] });
 }
 
-const inv = new THREE.Quaternion(), dq = new THREE.Quaternion(), eye = V(), up = V(0, 1, 0); let clock = 0;
+const eye = V();
 // events: { charge(), fire(), struck(yaw) }
 export function step(dt, t, events) {
-  clock = t; if (hasMotion) look.slerp(wanted, 1 - Math.exp(-dt * 28));
-  dq.copy(inv.copy(last).invert()).multiply(look); last.copy(look); turn.x = 2 * dq.y / Math.max(dt, .004); turn.y = -2 * dq.x / Math.max(dt, .004); discMat.uniforms.uTime.value = t % 100;
+  discMat.uniforms.uTime.value = t % 100;
   for (const d of drones) if (d.alive && d.mesh) {
     d.dist += (d.goalDist - d.dist) * (1 - Math.exp(-dt * 1.7)); d.yaw = d.home + Math.sin(t * d.speed + d.phase) * d.sway; const m = d.mesh, worn = 1 - d.hp / d.full;
     place(d, m.position); m.position.y += Math.sin(t * 2.3 + d.phase) * .09; m.lookAt(0, -.1, 0); d.kickX *= Math.exp(-dt * 6); d.kickZ *= Math.exp(-dt * 6);
@@ -158,17 +137,19 @@ export function rehearse(on) {
   for (const m of [...drones.map(d => d.mesh), ...pieces, ...bolts]) { m.visible = on; m.position.set(0, 0, -6); } for (const w of pieces) w.heat.value = on ? 1 : 0;
   if (!on) { reset(); return; } explode(V(0, 0, -6)); hole(V(0, 0, -4)); tracer(V(0, 0, -1), V(0, 0, -5), 95); puff(V(0, 0, -5), 1); boomLight.intensity = boltLight.intensity = 1; stepEffects(.02);
 }
-// Drones for the radar: angle from where the player looks (0 ahead, clockwise), distance, and whether one is about to fire.
-export function contacts() { const h = heading().yaw; return drones.filter(d => d.alive && !d.doomed).map(d => { const a = h - d.yaw; return { angle: Math.atan2(Math.sin(a), Math.cos(a)), dist: d.dist, hot: !!d.charge }; }); }
-export const incoming = () => bolts.filter(b => b.visible).map(b => { const a = heading().yaw - b.yaw; return { angle: Math.atan2(Math.sin(a), Math.cos(a)), dist: b.position.length() }; });
-// Drones outside the view, as angles on the screen: 0 is up, clockwise.
-export function threats() {
-  const out = []; for (const d of drones) if (d.alive && !d.doomed) { place(d, p); q.copy(p).applyMatrix4(lens.matrixWorldInverse); const f = Math.tan(lens.fov / 2 * Math.PI / 180); if (q.z < 0 && Math.abs(q.y / -q.z) < f && Math.abs(q.x / -q.z) < f * lens.aspect) continue; out.push({ id: drones.indexOf(d), angle: Math.atan2(q.x, q.z > 0 ? q.y * .3 : q.y), hot: !!d.charge }); }
-  return out;
+// Everything the radar and the arrows show, with angles from where the player looks: 0 ahead, clockwise. `edge`: for a drone outside
+// the view, the way to it on the screen, 0 up, clockwise; null when it is in view. The same lists are filled again for every picture.
+export const contacts = [], incoming = []; const spare = [];
+const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), item = () => spare.pop() ?? { angle: 0, dist: 0, hot: false, edge: null };
+export function survey() {
+  spare.push(...contacts, ...incoming); contacts.length = incoming.length = 0; const h = yaw();
+  for (const d of drones) if (d.alive && !d.doomed) { const o = item(); o.angle = wrap(h - d.yaw); o.dist = d.dist; o.hot = !!d.charge; place(d, p); q.copy(p).applyMatrix4(lens.matrixWorldInverse); o.edge = q.z < 0 && Math.abs(q.y / -q.z) < view.y && Math.abs(q.x / -q.z) < view.x ? null : Math.atan2(q.x, q.z > 0 ? q.y * .3 : q.y); contacts.push(o); }
+  for (const b of bolts) if (b.visible) { const o = item(); o.angle = wrap(h - b.yaw); o.dist = b.position.length(); incoming.push(o); }
 }
-export const bearing = yaw => { const a = heading().yaw - yaw; return Math.atan2(Math.sin(a), Math.cos(a)); };
+export const bearing = a => wrap(yaw() - a);
 // Is anything further away than `dist` near this part of the screen? Then the person there has to be cut out to hide it.
+const inBox = (pos, r, x0, y0, x1, y1, dist) => { if (pos.length() < dist) return false; onScreen(pos, s); if (s.z < 0) return false; const m = r / s.z / view.y / 2; return s.x > x0 - m / lens.aspect && s.x < x1 + m / lens.aspect && s.y > y0 - m && s.y < y1 + m; };
 export function behind(x0, y0, x1, y1, dist) {
-  const inBox = (pos, r) => { if (pos.length() < dist) return false; onScreen(pos, s); if (s.z < 0) return false; const m = r / s.z / Math.tan(lens.fov * Math.PI / 360) / 2; return s.x > x0 - m / lens.aspect && s.x < x1 + m / lens.aspect && s.y > y0 - m && s.y < y1 + m; };
-  for (const d of drones) if (d.alive) { place(d, p); if (inBox(p, .8)) return true; } for (const b of booms) if (inBox(b.pos, 1.7)) return true; for (const b of bolts) if (b.visible && inBox(b.position, .4)) return true; for (const w of pieces) if (w.visible && inBox(w.position, .5)) return true; return false;
+  for (const d of drones) if (d.alive) { place(d, p); if (inBox(p, .8, x0, y0, x1, y1, dist)) return true; } for (const b of booms) if (inBox(b.pos, 1.7, x0, y0, x1, y1, dist)) return true;
+  for (const b of bolts) if (b.visible && inBox(b.position, .4, x0, y0, x1, y1, dist)) return true; for (const w of pieces) if (w.visible && inBox(w.position, .5, x0, y0, x1, y1, dist)) return true; return false;
 }

@@ -1,7 +1,8 @@
 // The camera picture as part of the scene, people cut out of it so they can stand in front of things, and the film look
 // that everything goes through at the end: glow, blast waves, tone, grain.
 import * as THREE from './vendor/three.module.js';
-import { renderer, stage, lens, canvas, wideTriangle, pass, run, target, light, room, seeRoom, calm } from './scene.js';
+import { renderer, stage, lens, canvas, wideTriangle, pass, run, target, light, room, seeRoom, roomLight, calm } from './scene.js';
+import { cam, look, size as page, newPicture } from './view.js';
 
 const V2 = THREE.Vector2, V3 = THREE.Vector3, V4 = THREE.Vector4;
 // Screen colours turned into light and back. Bright parts of the picture become brighter than white, so lamps and windows glow.
@@ -13,17 +14,20 @@ const LAMPS = 5, lamps = { at: Array.from({ length: LAMPS }, () => new V4(.5, .5
 let lampN = 0;
 export function lamp(x, y, reach, strength, r, g, b) { if (lampN >= LAMPS || strength < .004) return; lamps.at[lampN].set(x, y, reach, strength); lamps.color[lampN++].set(r, g, b); }
 
-const shown = { uVideo: { value: null }, uScale: { value: new V2(1, 1) }, uShift: { value: new V2() }, uAspect: { value: 1 }, uLamp: { value: lamps.at }, uLampColor: { value: lamps.color }, uLampN: { value: 0 }, uTime: { value: 0 } };
-const PICTURE = CURVE + `varying vec2 vUv; uniform sampler2D uVideo; uniform vec2 uScale, uShift; uniform float uAspect, uTime; uniform vec4 uLamp[${LAMPS}]; uniform vec3 uLampColor[${LAMPS}]; uniform int uLampN;
+const shown = { uVideo: { value: null }, uPic: { value: new THREE.Matrix3() }, uAspect: { value: 1 }, uLamp: { value: lamps.at }, uLampColor: { value: lamps.color }, uLampN: { value: 0 }, uTime: { value: 0 } };
+const ACROSS = 'varying vec2 vUv; varying vec3 vPic; uniform mat3 uPic; ';
+const PICTURE = CURVE + `varying vec2 vUv; varying vec3 vPic; uniform sampler2D uVideo; uniform float uAspect, uTime; uniform vec4 uLamp[${LAMPS}]; uniform vec3 uLampColor[${LAMPS}]; uniform int uLampN;
 vec3 lit(vec2 at) {
-  vec3 c = toLight(texture2D(uVideo, (at - .5) * uScale + .5 + uShift).rgb), l = vec3(1.), haze = vec3(0.);
+  vec2 q = vPic.xy / vPic.z, e = max(abs(q - .5) - .5, 0.); vec3 c = texture2D(uVideo, q).rgb, l = vec3(1.), haze = vec3(0.);
+  if (e.x + e.y > 0.) { float s = min(.05, (e.x + e.y) * .9); vec2 d = e.x > e.y ? vec2(0., s) : vec2(s, 0.); c = c * .3 + (texture2D(uVideo, q + d).rgb + texture2D(uVideo, q - d).rgb) * .2 + (texture2D(uVideo, q + d * 2.2).rgb + texture2D(uVideo, q - d * 2.2).rgb) * .15; }      // past the edge in a fast turn: the edge, smeared
+  c = toLight(c);
   for (int i = 0; i < ${LAMPS}; i++) { if (i >= uLampN) break; vec4 q = uLamp[i]; float d = length((at - q.xy) * vec2(uAspect, 1.)) / q.z, k = q.w / (1. + d * d * 5.); l += uLampColor[i] * k; haze += uLampColor[i] * k * .006; }
   return c * l + haze; }\n`;
-const picture = new THREE.Mesh(wideTriangle, new THREE.ShaderMaterial({ uniforms: shown, depthWrite: false, vertexShader: 'varying vec2 vUv; void main() { vUv = position.xy * .5 + .5; gl_Position = vec4(position.xy, .99999, 1.); }', fragmentShader: PICTURE + 'void main() { gl_FragColor = vec4(lit(vUv), 1.); }' }));
+const picture = new THREE.Mesh(wideTriangle, new THREE.ShaderMaterial({ uniforms: shown, depthWrite: false, vertexShader: ACROSS + 'void main() { vUv = position.xy * .5 + .5; vPic = uPic * vec3(position.xy, 1.); gl_Position = vec4(position.xy, .99999, 1.); }', fragmentShader: PICTURE + 'void main() { gl_FragColor = vec4(lit(vUv), 1.); }' }));
 picture.frustumCulled = false; picture.renderOrder = 900; picture.visible = false; stage.add(picture);
 
 // ---- the backdrop behind the start screen
-const backdrop = new THREE.Mesh(wideTriangle, new THREE.ShaderMaterial({ uniforms: { uTime: shown.uTime, uAspect: shown.uAspect }, depthWrite: false, vertexShader: picture.material.vertexShader, fragmentShader: `varying vec2 vUv; uniform float uTime, uAspect;
+const backdrop = new THREE.Mesh(wideTriangle, new THREE.ShaderMaterial({ uniforms: { uTime: shown.uTime, uAspect: shown.uAspect }, depthWrite: false, vertexShader: 'varying vec2 vUv; void main() { vUv = position.xy * .5 + .5; gl_Position = vec4(position.xy, .99999, 1.); }', fragmentShader: `varying vec2 vUv; uniform float uTime, uAspect;
 float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1., 0.)), f.x), mix(h(i + vec2(0., 1.)), h(i + 1.), f.x), f.y); }
 float fog(vec2 p) { return n(p) * .5 + n(p * 2.1 + 7.) * .28 + n(p * 4.3 + 3.) * .14 + n(p * 8.7) * .08; }
@@ -36,11 +40,11 @@ backdrop.frustumCulled = false; backdrop.renderOrder = 900; stage.add(backdrop);
 
 // ---- the person in view, cut out: drawn again at their own distance, so drones and blasts further away go behind them
 const maskTex = new THREE.DataTexture(new Uint8Array(256 * 256), 256, 256, THREE.RedFormat); maskTex.minFilter = maskTex.magFilter = THREE.LinearFilter; maskTex.unpackAlignment = 1;
-const cut = { ...shown, uMask: { value: maskTex }, uBack: { value: new THREE.Matrix3() }, uTan: { value: new V2() }, uF: { value: new V2() }, uBox: { value: new V4() }, uDepth: { value: 0 }, uHit: { value: new V3(.5, .5, 9) }, uDown: { value: 0 }, uHead: { value: 0 } };
-const person = new THREE.Mesh(wideTriangle, new THREE.ShaderMaterial({ uniforms: cut, transparent: true, vertexShader: 'varying vec2 vUv; uniform float uDepth; void main() { vUv = position.xy * .5 + .5; gl_Position = vec4(position.xy, uDepth, 1.); }', fragmentShader: PICTURE + `uniform sampler2D uMask; uniform mat3 uBack; uniform vec2 uTan, uF; uniform vec4 uBox; uniform vec3 uHit; uniform float uDown, uHead;
+const cut = { ...shown, uMask: { value: maskTex }, uOn: { value: new THREE.Matrix3() }, uDepth: { value: 0 }, uHit: { value: new V3(.5, .5, 9) }, uDown: { value: 0 }, uHead: { value: 0 } };
+const person = new THREE.Mesh(wideTriangle, new THREE.ShaderMaterial({ uniforms: cut, transparent: true, vertexShader: ACROSS + 'varying vec3 vOn; uniform mat3 uOn; uniform float uDepth; void main() { vUv = position.xy * .5 + .5; vPic = uPic * vec3(position.xy, 1.); vOn = uOn * vec3(position.xy, 1.); gl_Position = vec4(position.xy, uDepth, 1.); }', fragmentShader: PICTURE + `varying vec3 vOn; uniform sampler2D uMask; uniform vec3 uHit; uniform float uDown, uHead;
 float hexes(vec2 p) { p *= vec2(1., 1.1547); vec2 a = mod(p, vec2(1., 2.)) - vec2(.5, 1.), b = mod(p + vec2(.5, 1.), vec2(1., 2.)) - vec2(.5, 1.); vec2 g = dot(a, a) < dot(b, b) ? a : b; g = abs(g); return max(g.x, dot(g, vec2(.5, .8660254))); }
 void main() {
-  vec3 q = uBack * vec3((vUv - .5) * uTan, -1.); vec2 v = .5 + q.xy / -q.z * uF, m = (vec2(v.x, 1. - v.y) - uBox.xy) / uBox.zw; if (m.x < 0. || m.y < 0. || m.x > 1. || m.y > 1.) discard;
+  if (vOn.z <= 0.) discard; vec2 m = vOn.xy / vOn.z; if (m.x < 0. || m.y < 0. || m.x > 1. || m.y > 1.) discard;
   float s = texture2D(uMask, m).r, inside = smoothstep(.34, .62, s); if (inside < .02) discard;
   vec3 c = lit(vUv); float t = uHit.z, edge = smoothstep(.2, .5, s) * (1. - smoothstep(.55, .97, s));
   vec3 hot = mix(vec3(6., 1.25, .12), vec3(6.5, 3.4, .9), uHead);
@@ -50,11 +54,10 @@ void main() {
   if (uDown > 0.) { float l = dot(c, vec3(.2126, .7152, .0722)), scan = .5 + .5 * sin(vUv.y * 520. - uTime * 9.); c = mix(c, vec3(l) * vec3(1.15, .62, .42) + vec3(.05, .011, .002) * scan, uDown * .78) + hot * edge * uDown * .16; }
   gl_FragColor = vec4(c, inside); }` }));
 person.frustumCulled = false; person.renderOrder = 5; person.visible = false; stage.add(person);
-export const cutout = { on: false, look: new THREE.Matrix3(), dist: 3, x: 0, y: 0, w: 1, h: 1 };
-// A fresh outline: how sure we are that each of 256 x 256 points is person. Box in parts of the picture, top left corner first.
-export function setCutout(data, w, h, box, look, dist) {
-  if (w !== 256 || h !== 256) return; const d = maskTex.image.data; for (let i = 0; i < d.length; i++) d[i] = data[i] * 255; maskTex.needsUpdate = true; cut.uBox.value.set(box.x, box.y, box.w, box.h); cutout.look.setFromMatrix4(look); cutout.dist += (dist - cutout.dist) * (cutout.on ? .5 : 1); cutout.on = true;
-}
+export const cutout = { on: false, look: new THREE.Quaternion(), box: new V4(0, 0, 1, 1), dist: 3 };
+// A fresh outline: how sure we are that each of 256 x 256 dots is person, top row first. box: left, bottom, width and height of
+// those dots as seen at 1 m by a camera pointing the way `q` does.
+export function setCutout(mask, box, q, dist) { maskTex.image.data.set(mask); maskTex.needsUpdate = true; cutout.box.copy(box); cutout.look.copy(q); cutout.dist += (dist - cutout.dist) * (cutout.on ? .5 : 1); cutout.on = true; }
 export const lit = () => hitAge < .6;      // light is running over someone
 let hitAge = 9; export function hitPerson(x, y, head) { cut.uHit.value.set(x, y, 0); cut.uHead.value = head ? 1 : 0; hitAge = 0; }
 
@@ -64,7 +67,7 @@ export function wave(pos, big = 1) { if (calm) return; const w = waves[waveAt++ 
 
 // ---- the last passes
 const KINDS = [[THREE.HalfFloatType, 4], [THREE.HalfFloatType, 0], [THREE.UnsignedByteType, 0]]; let kind = 0;      // colour depth, and samples per dot for smooth edges
-let frame = null, steps = [], W = 0, H = 0, W0 = 2, H0 = 2, dpr0 = 1;
+let frame = null, steps = [], W = 0, H = 0, W0 = 2, H0 = 2;
 const pick = pass(`uniform sampler2D t; uniform vec2 p; vec3 g(vec2 o) { vec3 c = min(texture2D(t, vUv + o * p).rgb, vec3(40.)); float l = max(c.r, max(c.g, c.b)), k = clamp(l - 1.0, 0., 1.6); k = max(k * k / 3.2, l - 2.6); c *= max(k, 0.) / max(l, 1e-4); return c / (1. + dot(c, vec3(.25))); }
 void main() { vec3 c = g(vec2(-1., -1.)) + g(vec2(1., -1.)) + g(vec2(-1., 1.)) + g(vec2(1., 1.)); c *= .25; gl_FragColor = vec4(c / (1. - min(.96, dot(c, vec3(.25)))), 1.); }`, { t: { value: null }, p: { value: new V2() } });
 const down = pass(`uniform sampler2D t; uniform vec2 p; vec3 g(float x, float y) { return texture2D(t, vUv + vec2(x, y) * p).rgb; }
@@ -88,58 +91,93 @@ void main() {
   c += (rnd(vUv * vec2(1709., 2237.) + fract(uTime) * 91.) - .5) * .045 * uFilm * (1. - l * .75);
   gl_FragColor = vec4(c, 1.); }`, last);
 
-let detail = 1;                       // drops when the phone can't keep up
-export function size(w, h, dpr, quality) {
-  detail = quality; W0 = w; H0 = h; dpr0 = dpr; const [type, most] = KINDS[kind], samples = quality ? most : 0; W = Math.max(2, Math.round(w * dpr)); H = Math.max(2, Math.round(h * dpr)); renderer.setPixelRatio(1); renderer.setSize(W, H, false); canvas.style.width = canvas.style.height = '';
+let now0 = null;
+// level: { dots: per CSS pixel, smooth: samples per dot, glow: how many sizes of glow }
+export function size(w, h, level) {
+  now0 = level; W0 = w; H0 = h; const [type, most] = KINDS[kind], samples = Math.min(most, level.smooth), dpr = Math.min(devicePixelRatio, level.dots); W = Math.max(2, Math.round(w * dpr)); H = Math.max(2, Math.round(h * dpr)); renderer.setPixelRatio(1); renderer.setSize(W, H, false); canvas.style.width = canvas.style.height = '';
   frame?.dispose(); steps.forEach(s => s.dispose()); steps = []; frame = target(W, H, { type, samples, depthBuffer: true }); let a = W >> 1, b = H >> 1;
-  for (let i = 0; i < (quality ? 6 : 4) && Math.min(a, b) > 6; i++) { steps.push(target(a, b, { type })); a >>= 1; b >>= 1; }
+  for (let i = 0; i < level.glow && Math.min(a, b) > 6; i++) { steps.push(target(a, b, { type })); a >>= 1; b >>= 1; }
   shown.uAspect.value = w / h;
 }
 export const mood = { hurt: 0, low: 0, film: 1, flash: 0 };
 
-const p = new V3(), back = new THREE.Matrix3(), look4 = new THREE.Matrix4();
-let videoTexture = null, copyCanvas = null, checked = 0, shownAt = -1;
+const p = new V3(); let videoTexture = null, copyCanvas = null;
 // Is there anything in this picture at all?
 function empty(texture) {
   const t = target(8, 8, { type: THREE.UnsignedByteType }), m = pass('uniform sampler2D t; void main() { gl_FragColor = vec4(texture2D(t, vUv).rgb * 4., 1.); }', { t: { value: texture } }), px = new Uint8Array(256); run(m, t); renderer.readRenderTargetPixels(t, 0, 0, 8, 8, px); t.dispose(); m.dispose(); renderer.setRenderTarget(null);
   let s = 0; for (let i = 0; i < 256; i += 4) s += px[i] + px[i + 1] + px[i + 2]; return s < 400;
 }
-// Some browsers hand over an empty camera picture. Then draw it to a canvas first, which always works.
-function check(video) {
-  if (room.mean < .004 || !empty(videoTexture)) return; console.warn('camera picture is copied by canvas'); copyCanvas = document.createElement('canvas'); copyCanvas.width = video.videoWidth; copyCanvas.height = video.videoHeight; videoTexture.dispose(); videoTexture = new THREE.CanvasTexture(copyCanvas); setup();
-}
 // Some phones may not be able to draw into the kind of picture used here, and give back black. Tried once on the start screen while
 // loading, with simpler kinds to fall back to. Returns which kind works.
-export function trial() { for (;; kind++) { size(W0, H0, dpr0, detail); present(null, 0, .016); if (kind === KINDS.length - 1 || !empty(frame.texture)) return kind; } }
-const setup = () => { videoTexture.colorSpace = THREE.NoColorSpace; videoTexture.minFilter = videoTexture.magFilter = THREE.LinearFilter; videoTexture.generateMipmaps = false; shown.uVideo.value = videoTexture; };
-export function forgetVideo() { videoTexture?.dispose(); videoTexture = copyCanvas = null; checked = 0; cutout.on = false; picture.visible = person.visible = false; backdrop.visible = true; hitAge = 9; for (const w of waves) w.age = 9; }
+export function trial() { for (;; kind++) { size(W0, H0, now0); present(null, 0, .016); if (kind === KINDS.length - 1 || !empty(frame.texture)) return kind; } }
+// How long the graphics chip needs for one picture, in ms.
+export function timing(draw) { const px = new Uint8Array(4), wait = () => { renderer.setRenderTarget(probe); renderer.readRenderTargetPixels(probe, 0, 0, 1, 1, px); renderer.setRenderTarget(null); }, one = n => { const t = performance.now(); for (let i = 0; i < n; i++) { draw(); run(touch, probe); } wait(); return (performance.now() - t) / n; }; one(1); const a = one(1); return a > 40 ? a : Math.min(one(6), one(6)); }
+const probe = target(1, 1, { type: THREE.UnsignedByteType }), touch = pass('uniform sampler2D t; void main() { gl_FragColor = texture2D(t, vUv); }', { t: { value: null } });
 
-// Lines the 3D view up with the camera picture. An iPhone's main camera sees about 66 degrees along its long side.
-export function aimLens(video, w, h, zoom, sx, sy, look) {
-  const vw = video.videoWidth || 720, vh = video.videoHeight || 1280, k = Math.max(w / vw, h / vh) * zoom, focal = Math.max(vw, vh) * k / 2 / Math.tan(33 * Math.PI / 180);
-  lens.fov = 2 * Math.atan(h / 2 / focal) * 180 / Math.PI; lens.aspect = w / h; if (sx || sy) lens.setViewOffset(w, h, -sx, -sy, w, h); else lens.clearViewOffset(); lens.updateProjectionMatrix(); lens.quaternion.copy(look); lens.updateMatrixWorld();
-  shown.uScale.value.set(w / (vw * k), h / (vh * k)); shown.uShift.value.set(-sx / (vw * k), sy / (vh * k)); light.uLook.value.setFromMatrix4(lens.matrixWorld);
-  cut.uTan.value.set(w / focal, h / focal); cut.uF.value.set(Math.max(vw, vh) / 2 / Math.tan(33 * Math.PI / 180) / vw, Math.max(vw, vh) / 2 / Math.tan(33 * Math.PI / 180) / vh);
+// ---- the camera picture. A new one is fetched only when the camera has one, about 30 times a second.
+const setup = () => { videoTexture.colorSpace = THREE.NoColorSpace; videoTexture.minFilter = videoTexture.magFilter = THREE.LinearFilter; videoTexture.generateMipmaps = false; shown.uVideo.value = videoTexture; };
+let arrived = 0, taken = 0, shownAt = -1, told = -1e9, caught = NaN, waiting = null, dark = 0;
+const onPicture = (now, info) => { told = now; caught = info.captureTime ?? NaN; arrived++; waiting?.requestVideoFrameCallback(onPicture); };
+export function watch(video) { const asked = !!waiting; waiting = video.requestVideoFrameCallback ? video : null; told = -1e9; dark = 0; if (!asked) waiting?.requestVideoFrameCallback(onPicture); }
+export function forgetVideo() { videoTexture?.dispose(); videoTexture = copyCanvas = null; taken = shownAt = -1; cutout.on = false; picture.visible = person.visible = false; backdrop.visible = true; hitAge = 9; for (const w of waves) w.age = 9; }
+// Takes the newest camera picture, if there is one. Call before the view is worked out.
+export function takePicture(video, now) {
+  if (video.readyState < 2 || !video.videoWidth) return false; const announced = waiting && now - told < 400; let fresh = announced ? arrived !== taken : video.currentTime !== shownAt; if (!fresh) return false;
+  taken = arrived; shownAt = video.currentTime; if (!videoTexture) { videoTexture = new THREE.Texture(video); videoTexture.isVideoTexture = true; videoTexture.update = () => {}; setup(); }
+  if (copyCanvas) { if (copyCanvas.width !== video.videoWidth) { copyCanvas.width = video.videoWidth; copyCanvas.height = video.videoHeight; } copyCanvas.getContext('2d').drawImage(video, 0, 0); } videoTexture.needsUpdate = true; renderer.initTexture(videoTexture); newPicture(video, announced ? told : now, announced ? caught : NaN); pictures++; return true;
 }
+export let pictures = 0;      // how many so far
+
+// ---- lining the 3D view up with it
+const shaken = new THREE.Quaternion(), jolt = new THREE.Quaternion(), held = new THREE.Quaternion(), A = new THREE.Matrix4(), M3 = new THREE.Matrix3(), K = new THREE.Matrix3(), S = new THREE.Matrix3(), FAR = .09; export const view = { x: 1, y: 1 };      // x, y: how far to the side and up the screen shows at 1 m
+const TURNS = { 0: [1, 0, 0, 1], 90: [0, 1, -1, 0], 180: [-1, 0, 0, -1], 270: [0, -1, 1, 0] };
+export function aim(zoom, sx = 0, sy = 0) {
+  const w = W0, h = H0, k = Math.max(w / cam.w, h / cam.h) * zoom, T = cam.half; view.x = T * w / (cam.w * k); view.y = T * h / (cam.w * k);
+  lens.fov = 2 * Math.atan(view.y) * 180 / Math.PI; lens.aspect = w / h; lens.updateProjectionMatrix(); lens.quaternion.copy(shaken.copy(look).multiply(jolt.set(sy * view.y / h, sx * view.x / w, 0, 1).normalize())); lens.updateMatrixWorld(); light.uLook.value.setFromMatrix4(lens.matrixWorld);
+  held.copy(cam.q); const off = held.angleTo(shaken); if (off > FAR) held.copy(shaken).slerp(cam.q, FAR / off);      // never pull the picture further than this
+  const [a, b, c, d] = TURNS[cam.turn], fx = .5 / T, fy = fx * cam.w / cam.h; K.set(a * fx, b * fy, -.5, c * fx, d * fy, -.5, 0, 0, -1); across(held, shown.uPic.value);
+}
+// The matrix from a point on screen (-1 to 1) to K of the same point seen by a camera pointing the way `q` does.
+function across(q, out) { M3.setFromMatrix4(A.makeRotationFromQuaternion(q)).transpose().multiply(light.uLook.value); out.copy(K).multiply(M3).multiply(S.set(view.x, 0, 0, 0, view.y, 0, 0, 0, -1)); }
 // Where a point in the room is on screen: 0 to 1, y up. z is below 0 when it is behind the player.
 export function onScreen(pos, out) { out.copy(pos).applyMatrix4(lens.matrixWorldInverse); const z = -out.z; if (z < .05) return out.set(out.x >= 0 ? 2 : -1, .5, -1); out.applyMatrix4(lens.projectionMatrix); return out.set(out.x * .5 + .5, out.y * .5 + .5, z); }
 
+// ---- small copies of the camera picture for the program that finds people. They are fetched from the graphics chip once it is done
+// with them, a picture or two later, so nothing has to wait.
+// The whole picture, 320 x 180, with 256 x 256 dots round one person beside it when wanted. Rows are `wide` dots apart.
+export const COPY = { w: 320, h: 180, crop: 256, bytes: 576 * 256 * 4 }; const copies = target(COPY.w + COPY.crop, COPY.crop, { type: THREE.UnsignedByteType }), gl = renderer.getContext();
+const copy = pass(`uniform sampler2D t; uniform mat2 m; uniform vec4 part; uniform vec2 dot_; vec3 at(vec2 o) { vec2 q = part.xy + vec2(vUv.x + o.x * dot_.x, 1. - vUv.y - o.y * dot_.y) * part.zw; return q.x < 0. || q.y < 0. || q.x > 1. || q.y > 1. ? vec3(0.) : texture2D(t, m * (q - .5) + .5).rgb; }
+void main() { gl_FragColor = vec4((at(vec2(-.25)) + at(vec2(.25)) + at(vec2(-.25, .25)) + at(vec2(.25, -.25))) * .25, 1.); }`, { t: { value: null }, m: { value: new THREE.Matrix2() }, part: { value: new V4(0, 0, 1, 1) }, dot_: { value: new V2() } });
+const stores = []; let fence = null, polls = 0, job = null;
+export const busy = () => !!job;
+// crop: left, bottom, width, height in parts of the picture, y up. then(pixels, wide) runs on a later picture.
+export function glance(crop, pixels, then) {
+  if (job || !videoTexture) return false; const u = copy.uniforms, C = COPY.crop; u.t.value = videoTexture; u.m.value.set(...TURNS[cam.turn]); u.part.value.set(0, 0, 1, 1); u.dot_.value.set(1 / COPY.w, 1 / COPY.h);
+  copies.viewport.set(0, 0, COPY.w, COPY.h); run(copy, copies); if (crop) { u.part.value.copy(crop); u.dot_.value.set(1 / C, 1 / C); copies.viewport.set(COPY.w, 0, C, C); run(copy, copies); }
+  const wide = crop ? COPY.w + C : COPY.w, high = crop ? C : COPY.h, store = stores[crop ? 1 : 0] ??= gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, store); gl.bufferData(gl.PIXEL_PACK_BUFFER, wide * high * 4, gl.STREAM_READ); gl.readPixels(0, 0, wide, high, gl.RGBA, gl.UNSIGNED_BYTE, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+  renderer.setRenderTarget(null); fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); polls = 0; job = { pixels, then, store, wide, size: wide * high * 4 }; return true;
+}
+// Call at the very start of a picture, before anything is drawn.
+export function collect() {
+  if (!job) return; if (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED && ++polls < 20) return; gl.deleteSync(fence); const { pixels, then, store, wide, size } = job; job = null;
+  gl.bindBuffer(gl.PIXEL_PACK_BUFFER, store); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, pixels, 0, size); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+  let r = 0, g = 0, b = 0, n = 0; for (let y = 2; y < COPY.h; y += 5) for (let x = 2, i = (y * wide + 2) * 4; x < COPY.w; x += 5, i += 20) { r += LIGHT[pixels[i]]; g += LIGHT[pixels[i + 1]]; b += LIGHT[pixels[i + 2]]; n++; } roomLight(r / n, g / n, b / n);
+  // Some browsers hand over an empty camera picture. Then it is drawn to a canvas first, which always works.
+  if (r + g + b > 0) dark = -1e9; else if (++dark === 10 && !copyCanvas && videoTexture) { console.warn('camera picture is copied by canvas'); copyCanvas = document.createElement('canvas'); copyCanvas.width = copyCanvas.height = 1; videoTexture.dispose(); videoTexture = new THREE.CanvasTexture(copyCanvas); setup(); shownAt = -1; taken = -1; }
+  then(pixels, wide);
+}
+const LIGHT = Float32Array.from({ length: 256 }, (_, i) => (i / 255) ** 2.2);
+
 const vel = new V3();
-export function present(video, now, dt, { hidden = false, fallen = 0, rehearse = false } = {}) {
-  shown.uTime.value = now / 1000 % 1000; const live = video && video.readyState >= 2 && video.videoWidth;
-  if (live) {
-    if (!videoTexture) { videoTexture = new THREE.VideoTexture(video); setup(); }
-    if (video.currentTime !== shownAt) { shownAt = video.currentTime; copyCanvas?.getContext('2d').drawImage(video, 0, 0); videoTexture.needsUpdate = true; }
-    if (checked < 40 && ++checked === 40 && !copyCanvas) check(video);
-    seeRoom(videoTexture, video.videoWidth, video.videoHeight, light.uLook.value, now);
-  }
-  picture.visible = !!live; backdrop.visible = !live; shown.uLampN.value = lampN;
+export function present(live, now, dt, { hidden = false, fallen = 0, rehearse = false } = {}) {
+  shown.uTime.value = now / 1000 % 1000; live = !!(live && videoTexture); if (live) seeRoom(videoTexture, cam, TURNS[cam.turn], now);
+  picture.visible = live; backdrop.visible = !live; shown.uLampN.value = lampN;
   hitAge += dt; cut.uHit.value.z = hitAge / .55; cut.uDown.value += (fallen - cut.uDown.value) * (1 - Math.exp(-dt * 9)); person.visible = !!(live && cutout.on && (hidden || hitAge < .55 || cut.uDown.value > .02)); if (rehearse) picture.visible = person.visible = true;
-  if (person.visible) { look4.copy(lens.matrixWorld); back.copy(cutout.look).transpose().multiply(light.uLook.value); cut.uBack.value.copy(back); const d = cutout.dist, e = lens.projectionMatrix.elements; cut.uDepth.value = Math.min(.9999, (e[10] * -d + e[14]) / d); }
-  waves.forEach((w, i) => { w.age += dt; const u = last.uWave.value[i], life = .55; if (w.age > life) { u.w = 0; return; } onScreen(w.pos, p); if (p.z < 0) { u.w = 0; return; } const s = 1 / p.z / Math.tan(lens.fov * Math.PI / 360) / 2; u.set(p.x, p.y, (.4 + w.age * 11) * s * w.big, .05 * w.big * Math.pow(1 - w.age / life, 2) * Math.min(1, s * 6)); });
+  if (person.visible) { const b = cutout.box, d = cutout.dist, e = lens.projectionMatrix.elements; K.set(1 / b.z, 0, b.x / b.z, 0, -1 / b.w, -1 - b.y / b.w, 0, 0, -1); across(cutout.look, cut.uOn.value); cut.uDepth.value = Math.min(.9999, (e[10] * -d + e[14]) / d); }
+  waves.forEach((w, i) => { w.age += dt; const u = last.uWave.value[i], life = .55; if (w.age > life) { u.w = 0; return; } onScreen(w.pos, p); if (p.z < 0) { u.w = 0; return; } const s = 1 / p.z / view.y / 2; u.set(p.x, p.y, (.4 + w.age * 11) * s * w.big, .05 * w.big * Math.pow(1 - w.age / life, 2) * Math.min(1, s * 6)); });
 
   renderer.setRenderTarget(frame); renderer.setClearColor(0, 1); renderer.clear(); renderer.render(stage, lens);
-  let from = frame.texture, m = pick; steps.forEach((s, i) => { m.uniforms.t.value = from; m.uniforms.p.value.set((i ? 1 : 1) / (s.width * 2), 1 / (s.height * 2)); run(m, s); from = s.texture; m = down; });
+  let from = frame.texture, m = pick; for (const s of steps) { m.uniforms.t.value = from; m.uniforms.p.value.set(1 / (s.width * 2), 1 / (s.height * 2)); run(m, s); from = s.texture; m = down; }
   for (let i = steps.length - 1; i > 0; i--) { up.uniforms.t.value = steps[i].texture; up.uniforms.p.value.set(1 / steps[i].width, 1 / steps[i].height); up.uniforms.k.value = .92; run(up, steps[i - 1]); }
-  last.t.value = frame.texture; last.b.value = steps[0].texture; last.uBloom.value = .42; last.uHurt.value = mood.hurt; last.uLow.value = mood.low; last.uFilm.value = mood.film; last.uFlash.value = mood.flash; run(finish, null); lampN = 0;
+  last.t.value = frame.texture; last.b.value = steps[0].texture; last.uBloom.value = .42; last.uHurt.value = mood.hurt; last.uLow.value = mood.low; last.uFilm.value = mood.film; last.uFlash.value = mood.flash; run(finish, null); lampN = 0; touch.uniforms.t.value = frame.texture;
 }

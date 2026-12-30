@@ -6,7 +6,7 @@ export const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 export const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance' });
 renderer.outputColorSpace = THREE.LinearSRGBColorSpace;          // the last pass in film.js turns light into screen colours itself
 renderer.toneMapping = THREE.NoToneMapping;
-renderer.shadowMap.enabled = true;
+renderer.shadowMap.enabled = true; renderer.shadowMap.autoUpdate = false;      // gun.js says when
 renderer.shadowMap.type = THREE.PCFShadowMap;
 renderer.autoClear = false;
 
@@ -31,11 +31,11 @@ const SKY = 'vec2 sky(vec3 d) { return vec2(atan(d.x, -d.z) * .15915494 + .5, as
 const DIR = 'vec3 dirAt(vec2 u) { float a = (u.x - .5) * 6.2831853, e = (u.y - .5) * 3.14159265; return vec3(sin(a) * cos(e), sin(e), -cos(a) * cos(e)); }\n';
 export const light = { uRoom: { value: around.texture }, uSoft: { value: soft.texture }, uLook: { value: new THREE.Matrix3() }, uGain: { value: 1 } };
 const fill = pass('uniform sampler2D t; uniform vec3 g; uniform float turn; void main() { gl_FragColor = vec4(texture2D(t, vUv + vec2(turn, 0.)).rgb * g, 1.); }', { t: { value: null }, g: { value: new THREE.Color(1, 1, 1) }, turn: { value: 0 } });
-const paste = pass(DIR + `uniform sampler2D t; uniform mat3 look; uniform vec2 f; uniform float k;
+const paste = pass(DIR + `uniform sampler2D t; uniform mat3 look; uniform mat2 m; uniform vec2 f; uniform float k;
 void main() {
   vec3 d = transpose(look) * dirAt(vUv); if (d.z > -.1) discard; vec2 p = .5 + d.xy / -d.z * f, e = smoothstep(vec2(0.), vec2(.14), p) * smoothstep(vec2(0.), vec2(.14), 1. - p); if (e.x * e.y <= 0.) discard;
-  vec3 c = vec3(0.); for (int i = -1; i < 2; i++) for (int j = -1; j < 2; j++) { vec3 s = texture2D(t, p + vec2(i, j) * vec2(.0045)).rgb; s = pow(s, vec3(2.2)); float l = dot(s, vec3(.2126, .7152, .0722)); c += s * (1. + 7. * smoothstep(.62, 1., l) * smoothstep(.62, 1., l)); }
-  gl_FragColor = vec4(c / 9., e.x * e.y * k); }`, { t: { value: null }, look: { value: new THREE.Matrix3() }, f: { value: new THREE.Vector2() }, k: { value: .4 } }, { transparent: true });
+  vec3 c = vec3(0.); for (int i = -1; i < 2; i++) for (int j = -1; j < 2; j++) { vec3 s = texture2D(t, m * (p - .5 + vec2(i, j) * vec2(.0045)) + .5).rgb; s = pow(s, vec3(2.2)); float l = dot(s, vec3(.2126, .7152, .0722)); c += s * (1. + 7. * smoothstep(.62, 1., l) * smoothstep(.62, 1., l)); }
+  gl_FragColor = vec4(c / 9., e.x * e.y * k); }`, { t: { value: null }, look: { value: new THREE.Matrix3() }, m: { value: new THREE.Matrix2() }, f: { value: new THREE.Vector2() }, k: { value: .4 } }, { transparent: true });
 const soften = pass(DIR + SKY + `uniform sampler2D t;
 void main() {
   float tile = floor(vUv.y * 3.); vec3 n = dirAt(vec2(vUv.x, fract(vUv.y * 3.))), a = normalize(cross(n, abs(n.y) < .9 ? vec3(0., 1., 0.) : vec3(1., 0., 0.))), b = cross(n, a), c = vec3(0.); float w = 0., al = tile < .5 ? 0. : tile < 1.5 ? .16 : .49;
@@ -55,27 +55,20 @@ const rooms = {};
 export function setRoom(name, gain = 1, tint, turn = 0) {
   if (!rooms[name]) return; fill.uniforms.t.value = rooms[name]; fill.uniforms.g.value.setRGB(1, 1, 1).multiplyScalar(gain); if (tint) fill.uniforms.g.value.multiply(tint); fill.uniforms.turn.value = turn; run(fill, around); run(soften, soft);
 }
-// Paints what the camera sees now into the picture of the room.
-let pasteAt = 0;
-export function seeRoom(videoTexture, vw, vh, look, now) {
-  if (now - pasteAt < 110) return; pasteAt = now; const f = Math.max(vw, vh) / 2 / Math.tan(33 * Math.PI / 180), u = paste.uniforms;
-  u.t.value = videoTexture; u.look.value.copy(look); u.f.value.set(f / vw, f / vh); run(paste, around); run(soften, soft);
+// Paints what the camera sees now into the picture of the room. cam: see view.js; turn: how the picture is turned.
+let pasteAt = 0; const aimed = new THREE.Matrix4();
+export function seeRoom(videoTexture, cam, turn, now) {
+  if (now - pasteAt < 130) return; pasteAt = now; const u = paste.uniforms, f = .5 / cam.half; u.t.value = videoTexture; u.m.value.set(...turn); u.look.value.setFromMatrix4(aimed.makeRotationFromQuaternion(cam.q)); u.f.value.set(f, f * cam.w / cam.h); run(paste, around); run(soften, soft);
 }
 
 // How bright the camera picture is, and its colour cast. `level` is 1 for a normally lit room.
-const probe = document.createElement('canvas'); probe.width = probe.height = 8;
-const probeCtx = probe.getContext('2d', { willReadFrequently: true });
 export const room = { level: 1, tint: new THREE.Color(1, 1, 1), known: false, mean: .2 };
-let probeAt = 0; const goal = { level: 1, tint: new THREE.Color(1, 1, 1) };
-export function readRoom(video, now, dt) {
-  if (now - probeAt > 300 && video.readyState >= 2) {
-    probeAt = now; probeCtx.drawImage(video, 0, 0, 8, 8); const d = probeCtx.getImageData(0, 0, 8, 8).data; let r = 0, g = 0, b = 0;
-    for (let i = 0; i < 256; i += 4) { r += (d[i] / 255) ** 2.2; g += (d[i + 1] / 255) ** 2.2; b += (d[i + 2] / 255) ** 2.2; }
-    r /= 64; g /= 64; b /= 64; const l = r * .2126 + g * .7152 + b * .0722 + 1e-4; room.mean = l; goal.level = Math.min(1.35, .3 + Math.sqrt(l) * 1.75); goal.tint.setRGB(.45 + r / l * .55, .45 + g / l * .55, .45 + b / l * .55);
-    if (!room.known) { room.known = true; room.level = goal.level; room.tint.copy(goal.tint); return true; }
-  }
-  const k = 1 - Math.exp(-dt * 3); room.level += (goal.level - room.level) * k; room.tint.lerp(goal.tint, k); return false;
+const goal = { level: 1, tint: new THREE.Color(1, 1, 1) };
+export function roomLight(r, g, b) {
+  const l = r * .2126 + g * .7152 + b * .0722 + 1e-4; room.mean = l; goal.level = Math.min(1.35, .3 + Math.sqrt(l) * 1.75); goal.tint.setRGB(.45 + r / l * .55, .45 + g / l * .55, .45 + b / l * .55);
+  if (!room.known) { room.known = true; room.level = goal.level; room.tint.copy(goal.tint); setRoom('plain', room.mean * 1.15, room.tint); }
 }
+export function stepRoom(dt) { const k = 1 - Math.exp(-dt * 3); room.level += (goal.level - room.level) * k; room.tint.lerp(goal.tint, k); }
 
 // ---- pictures and models
 const file = name => new URL('art/' + name, document.baseURI).href;

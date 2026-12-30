@@ -13,9 +13,11 @@
 <link rel="icon" href="icon-512.png">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="preload" href="fonts/barlow-condensed-700.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 </head>
 <body class="menu">
+<!-- Everything sits in one box that view.js keeps level, whichever way the phone thinks is up. -->
+<div id="view">
 <video id="cam" playsinline muted autoplay></video>
 <canvas id="gun" aria-hidden="true"></canvas>
 
@@ -40,28 +42,26 @@
   <div class="go">
     <button id="again" class="big">Play again</button>
     <button id="home">Back to start</button>
+    <p id="ran"></p>
   </div>
 </section>
 
 <div id="hud">
-  <div id="boxes"></div>
-  <div id="arrows"></div><div id="from"></div>
-  <div id="cross"><i></i><i></i><i></i><i></i><b></b></div>
-  <svg id="mark" viewBox="-24 -24 48 48" aria-hidden="true"><path d="M-17-17-8-8M17-17 8-8M-17 17-8 8M17 17 8 8"/></svg>
   <p id="feed" role="status"><b id="feedpts"></b><span id="feedtext"></span></p>
-  <canvas id="radar" width="312" height="312" aria-hidden="true"></canvas>
+  <div id="radar"></div>
   <div id="time">1:00</div>
   <p id="status"></p>
-  <div id="score"><strong id="pts">0</strong><span id="chain"></span></div>
+  <div id="score"><strong id="pts">0</strong><span id="chain"><b></b><i></i></span></div>
   <button id="quit" aria-label="Stop and exit"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
-  <div id="vital"><strong id="hpnum">100</strong><div id="hp" role="img" aria-label="Health"><i></i><i></i><i></i><i></i><i></i></div></div>
-  <button id="strike" class="round" aria-label="Airstrike" disabled><svg class="gauge" viewBox="0 0 100 100"><circle class="slot" cx="50" cy="50" r="46"/><circle class="full" cx="50" cy="50" r="46"/></svg><svg viewBox="0 0 24 24"><path d="M12 2.500v9.500M8.500 9l3.500 3.500L15.500 9M4 20.500l3-3.500M20 20.500l-3-3.500M12 21v-4"/></svg></button>
+  <div id="vital"><strong id="hpnum">100</strong><div id="hp" role="img" aria-label="Health"></div></div>
+  <button id="strike" class="round" aria-label="Airstrike" disabled><svg viewBox="0 0 24 24"><path d="M12 2.500v9.500M8.500 9l3.500 3.500L15.500 9M4 20.500l3-3.500M20 20.500l-3-3.500M12 21v-4"/></svg></button>
   <button id="aim" class="round" aria-label="Aim"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.500"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg></button>
-  <button id="reload" class="round" aria-label="Reload"><svg class="gauge" viewBox="0 0 100 100"><circle class="full" cx="50" cy="50" r="46"/></svg><svg viewBox="0 0 24 24"><path d="M8.500 3.500h7l-.8 6.200c-.4 3.500-1.500 7.300-3.400 10.800l-5.300-2.300c1.700-3 2.500-6.300 2.500-9.300zM8.400 7.500h6.600"/></svg></button>
-  <button id="fire" class="round" aria-label="Fire"><svg class="gauge" viewBox="0 0 100 100"><circle class="slot" cx="50" cy="50" r="46"/><circle class="full" id="rounds" cx="50" cy="50" r="46"/></svg><svg viewBox="0 0 24 24"><path d="M9 21V10c0-3.500 1.300-6 3-7.500 1.700 1.500 3 4 3 7.500v11zM9 17.500h6M9 11h6"/></svg></button>
+  <button id="reload" class="round" aria-label="Reload"><svg viewBox="0 0 24 24"><path d="M8.500 3.500h7l-.8 6.200c-.4 3.500-1.500 7.300-3.400 10.800l-5.300-2.300c1.700-3 2.500-6.300 2.500-9.300zM8.400 7.500h6.600"/></svg></button>
+  <button id="fire" class="round" aria-label="Fire"><svg viewBox="0 0 24 24"><path d="M9 21V10c0-3.500 1.300-6 3-7.500 1.700 1.500 3 4 3 7.500v11zM9 17.500h6M9 11h6"/></svg></button>
+</div>
 </div>
 <!-- A new number here makes phones fetch new files instead of mixing them with ones they saved earlier. -->
-<script type="importmap">{"imports":{"./scene.js":"./scene.js?v=3","./film.js":"./film.js?v=3","./gun.js":"./gun.js?v=3","./wall.js":"./wall.js?v=3","./world.js":"./world.js?v=3","./effects.js":"./effects.js?v=3","./radar.js":"./radar.js?v=3","./people.js":"./people.js?v=3","./sound.js":"./sound.js?v=3"}}</script>
-<script type="module" src="game.js?v=3"></script>
+<script type="importmap">{"imports":{"./view.js":"./view.js?v=4","./scene.js":"./scene.js?v=4","./film.js":"./film.js?v=4","./hud.js":"./hud.js?v=4","./gun.js":"./gun.js?v=4","./wall.js":"./wall.js?v=4","./world.js":"./world.js?v=4","./effects.js":"./effects.js?v=4","./people.js":"./people.js?v=4","./slow-eyes.js":"./slow-eyes.js?v=4","./sound.js":"./sound.js?v=4"}}</script>
+<script type="module" src="game.js?v=4"></script>
 </body>
 </html>
