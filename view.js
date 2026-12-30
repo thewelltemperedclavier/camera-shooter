@@ -7,17 +7,21 @@ const page = document.getElementById('view');
 export let hasMotion = false;
 
 // ---- the page, turned to stay level. grip: 90 when the top of the phone points left, 270 when it points right.
-export const size = { w: 0, h: 0, turn: 0 };                // the game's own width and height, and how far it is turned on the page, clockwise
+export const size = { w: 0, h: 0, turn: 0, gap: 0 };                // the game's own width and height, and how far it is turned on the page, clockwise
 const GRIP = 'camera-shooter-grip', keep = v => { try { localStorage.setItem(GRIP, v); } catch { /* private mode */ } };
 let grip = 90, wrong = 0; try { if (localStorage.getItem(GRIP) === '270') grip = 270; } catch { /* private mode */ } const rollBack = new Q();
 const angle = () => (((window.orientation ?? screen.orientation?.angle ?? 0) % 360) + 360) % 360;      // how far the phone itself has turned the page
-export function fit() {
+const root = document.documentElement; export const installed = navigator.standalone === true || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
+export const after = { fit: null }; export function fit() { measure(); after.fit?.(); }      // the margins can change when the size doesn't
+function measure() {
+  if (installed) { const long = Math.max(screen.width, screen.height), side = Math.min(screen.width, screen.height), tall = innerHeight > innerWidth ? long : side; if (root.tall !== tall) root.style.minHeight = (root.tall = tall) + 'px'; const gap = tall - document.body.clientHeight; size.gap = gap > 2 && gap < 100 ? gap : 0; page.toggleAttribute('data-short', size.gap > 0); }      // see the end of style.css
   const w = document.body.clientWidth, h = document.body.clientHeight, upright = h > w; if (!hasMotion && !upright && angle() % 180) grip = angle(); let turn = (grip - angle() + 360) % 360; if ((turn % 180 !== 0) !== upright) turn = upright ? 90 : 0;
   rollBack.setFromAxisAngle(Z, -(angle() + turn) * D); if (w === size.pw && h === size.ph && turn === size.turn) return; Object.assign(size, { pw: w, ph: h, turn, w: Math.max(w, h), h: Math.min(w, h), upright });
   page.style.width = size.w + 'px'; page.style.height = size.h + 'px'; page.style.transform = { 0: 'none', 90: `translate(${w}px,0) rotate(90deg)`, 180: `translate(${w}px,${h}px) rotate(180deg)`, 270: `translate(0,${h}px) rotate(270deg)` }[turn]; page.dataset.turn = turn; page.style.setProperty('--vh', size.h / 100 + 'px'); page.style.setProperty('--vw', size.w / 100 + 'px');
 }
 const Z = new V3(0, 0, 1), up = new V3();
 for (const [on, ev] of [[window, 'resize'], [window, 'orientationchange'], [screen.orientation, 'change']]) on?.addEventListener?.(ev, () => { fit(); setTimeout(fit, 60); setTimeout(fit, 400); });
+setInterval(fit, 1000);      // an iPhone doesn't always say so when it gives the page more room
 
 // Readings and pictures are made on an even beat but arrive unevenly, some later than others. This gives back the even times, going
 // mostly by the ones that came quickest, so movement stays smooth.

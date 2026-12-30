@@ -45,8 +45,7 @@ showBest();
 
 // ---- starting and stopping
 const ownPage = window.top === window;      // hosted on its own, not inside Claude's viewer
-const installed = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
-$('install').hidden = !ownPage || installed || !/iPhone|iPod/.test(navigator.userAgent);
+$('install').hidden = !ownPage || view.installed || !/iPhone|iPod/.test(navigator.userAgent);
 const show = name => { document.body.classList.remove('menu', 'play', 'over'); document.body.classList.add(name); };
 
 async function start() {
@@ -91,7 +90,7 @@ function finish(alive) {
   const count = () => { const k = Math.min(1, (performance.now() - t0) / long), v = Math.round(final * (1 - (1 - k) ** 3)); $('final').textContent = num(v); $('fillbar').style.transform = `scaleX(${Math.min(1, v / top)})`; for (const [e, at] of marks) e.classList.toggle('won', v >= at); if (k < 1 && document.body.classList.contains('over')) requestAnimationFrame(count); }; 
   $('stats').replaceChildren(...[['People', g.kills - g.drones], ['Headshots', g.heads], ['Drones', g.drones], ['Accuracy', (g.shots ? Math.round(g.hits / g.shots * 100) : 0) + '%'], ['Best streak', '×' + g.bestChain], ['Survival', alive ? '+' + SURVIVE : '0']].map(([k, v]) => { const d = document.createElement('div'), a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = v; d.append(a, b); return d; }));
   $('again').disabled = true; setTimeout(() => { $('again').disabled = false; }, 700);    // so a finger still on Fire doesn't skip the result
-  $('ran').textContent = ran.time > 5 ? `Ran at ${Math.round(ran.count / ran.time)} pictures a second.${low ? ' Your phone is holding it to 30, which Low Power Mode does. Turn that off for smooth play.' : ''}` : '';
+  $('ran').textContent = ran.time > 5 ? `Ran at ${Math.round(ran.count / ran.time)} pictures a second.${low ? ' Your phone is holding it to 30, which Low Power Mode does. Turn that off for smooth play.' : ''}${view.size.gap ? ` Your phone leaves ${view.size.gap} of ${view.size.w + view.size.gap} points empty at one end.` : ''}` : '';
   show('over'); count(); alive ? sfx.win() : sfx.lose();
 }
 
@@ -207,7 +206,7 @@ function frame(now) {
   film.mood.hurt = hurt; film.mood.low = Math.max(0, 1 - g.health / 45) * .9; film.mood.flash = calm ? 0 : Math.min(1, world.blastGlow());
   film.present(true, now, dt, { hidden: hiding, fallen: target && target.hp <= 0 ? 1 : 0 }); hud.draw(display, dt);
 }
-view.fit(); requestAnimationFrame(frame);
+view.after.fit = () => { if (playing) hud.layout(); }; view.fit(); requestAnimationFrame(frame);
 // If the phone took the graphics memory back while the game was away, start clean.
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); if (playing) stop('The game was paused by your phone. Tap to start again.'); ready = false; }); canvas.addEventListener('webglcontextrestored', () => location.reload());
 
