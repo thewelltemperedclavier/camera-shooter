@@ -1,0 +1,12 @@
+{
+  "name": "Camera shooter",
+  "short_name": "Shooter",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#cdb58a",
+  "theme_color": "#cdb58a",
+  "icons": [
+    {"src": "icon-180.png", "sizes": "180x180", "type": "image/png"},
+    {"src": "icon-512.png", "sizes": "512x512", "type": "image/png"}
+  ]
+}

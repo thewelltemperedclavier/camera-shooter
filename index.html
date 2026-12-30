@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Camera shooter</title>
+<meta name="claude:search" content="A first-person shooter played through the phone camera, in the style of mobile Call of Duty. The live camera picture is the world, with a 3D rifle, crosshair, fire and reload buttons on top. It spots people in view, and shots on them count as hits, headshots and kills for points.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Shooter">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-512.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="menu">
+<video id="cam" playsinline muted autoplay></video>
+<canvas id="gun" aria-hidden="true"></canvas>
+
+<main id="start">
+  <h1>Camera shooter</h1>
+  <div id="go">
+    <p id="msg">Point your phone at people and shoot. Everything the camera sees stays on this device.</p>
+    <p id="install" hidden>For full screen, tap Share, then Add to Home Screen, and open the game from its icon.</p>
+    <button id="play">Start camera</button>
+  </div>
+</main>
+
+<div id="hud">
+  <div id="boxes"></div>
+  <div id="cross"><i></i><i></i><i></i><i></i><b></b></div>
+  <svg id="mark" viewBox="-20 -20 40 40" aria-hidden="true"><path d="M-14-14-6-6M14-14 6-6M-14 14-6 6M14 14 6 6"/></svg>
+  <p id="feed" role="status"></p>
+  <div id="score"><strong id="pts">0</strong><span id="kills">0 kills</span></div>
+  <p id="status"></p>
+  <button id="quit" aria-label="Stop camera and exit"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  <div id="ammo"><strong id="rounds">30</strong><span>/ 30</span></div>
+  <button id="reload" aria-label="Reload"><svg viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.3-5.4M17.6 2.8v4.2h-4.2"/></svg></button>
+  <button id="fire" aria-label="Fire"><svg viewBox="0 0 24 24"><path d="M9 21V10c0-3.500 1.300-6 3-7.500 1.700 1.500 3 4 3 7.500v11zM9 17.500h6M9 11h6"/></svg></button>
+</div>
+<script type="module" src="game.js"></script>
+</body>
+</html>
