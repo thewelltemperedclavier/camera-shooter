@@ -4,13 +4,15 @@
 @font-face{font-family:"Barlow Condensed";font-weight:700;font-display:swap;src:url(fonts/barlow-condensed-700.woff2) format("woff2")}
 :root{--wall:#5d6357;--paint:#efece0;--signal:#ef6a26;--amber:#ffc27a;--harm:#ff4530;--glass:#a9dcd6}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
-body{position:fixed;inset:0;height:100dvh;color-scheme:dark;background:var(--wall);color:var(--paint);font:500 18px/1.28 "Barlow Condensed","Arial Narrow",sans-serif;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none;background:#000}
+body{position:fixed;inset:0;height:100dvh;color-scheme:dark;color:var(--paint);font:500 18px/1.28 "Barlow Condensed","Arial Narrow",sans-serif;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 /* The game's box is always wider than it is high. Its edges take the phone's safe margins from whichever side they end up on. */
-#view{position:absolute;left:0;top:0;transform-origin:0 0;overflow:hidden;--it:env(safe-area-inset-top,0px);--ib:env(safe-area-inset-bottom,0px);--il:env(safe-area-inset-left,0px);--ir:env(safe-area-inset-right,0px);--t:var(--it);--r:var(--ir);--b:var(--ib);--l:var(--il)}
-#view[data-turn="90"]{--l:var(--it);--t:var(--ir);--r:var(--ib);--b:var(--il)}
+#view{position:absolute;left:0;top:0;background:var(--wall);transform-origin:0 0;overflow:hidden;--it:env(safe-area-inset-top,0px);--ib:env(safe-area-inset-bottom,0px);--il:env(safe-area-inset-left,0px);--ir:env(safe-area-inset-right,0px);--t:var(--it);--r:var(--ir);--b:var(--ib);--l:var(--il)}
+#view[data-turn="90"]{--l:var(--it);--t:var(--ir);--r:max(var(--ib),var(--it));--b:var(--il)}
 #view[data-turn="180"]{--l:var(--ir);--t:var(--ib);--r:var(--il);--b:var(--it)}
-#view[data-turn="270"]{--l:var(--ib);--t:var(--il);--r:var(--it);--b:var(--ir)}
+#view[data-turn="270"]{--l:max(var(--ib),var(--it));--t:var(--il);--r:var(--it);--b:var(--ir)}
+/* A picture that ends one status bar before the end of the screen has room beside it already. */
+#view[data-short][data-turn="90"]{--r:8px}#view[data-short][data-turn="270"]{--l:8px}
 p{margin:0}
 button{font:inherit;border:0;cursor:pointer;touch-action:none}
 button:focus-visible{outline:3px solid #fff;outline-offset:3px}
@@ -80,4 +82,6 @@ h1{margin:0;font-size:calc(22*var(--vh));line-height:.8;font-weight:700;max-widt
 #strike{right:calc(150px + var(--r));bottom:calc(112px + var(--b));width:62px;height:62px}
 #strike:disabled{color:#fff9;opacity:1}
 #strike:not(:disabled){color:#1a0b02}
-@media(display-mode:standalone){body{height:100vh}}
+/* An iPhone lays a Home Screen app out one status bar short, and paints nothing below that, until the page itself is as tall as the
+   screen. The page box has to be tall, not what is in it. view.js sets the height too, because some versions of iOS get lvh wrong. */
+@media(display-mode:standalone),(display-mode:fullscreen){html{min-height:min(100lvh,calc(100% + env(safe-area-inset-top,0px)))}body{height:auto}}
