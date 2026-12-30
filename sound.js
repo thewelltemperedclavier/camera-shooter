@@ -2,6 +2,7 @@
 let ac, noise, out;
 export function unlock() {
   if (!ac) {
+    try { navigator.audioSession.type = 'playback'; } catch { /* only Safari has it */ }      // be heard with the iPhone's silent switch on, as games with sound are
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     ac = new AC(); out = ac.createDynamicsCompressor(); out.connect(ac.destination);
     noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
