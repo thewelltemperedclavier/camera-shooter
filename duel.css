@@ -1,0 +1,23 @@
+/* Only what the two-phone match adds to style.css. */
+.alt{min-height:52px;background:none;border:2px solid var(--ink);border-radius:4px;color:var(--ink);font-size:21px;font-weight:600}
+.alt:disabled{opacity:.6}
+#solo{min-height:44px;display:flex;align-items:center;justify-content:center;color:var(--ink);font-size:20px;font-weight:600}
+#pair{display:none}
+.pair #start,.pair #hud,.pair #over{display:none}
+.pair #pair{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;gap:16px;padding:calc(20px + var(--t)) calc(20px + var(--r)) calc(20px + var(--b)) calc(20px + var(--l));color:#fff;text-align:center;text-shadow:0 1px 4px #000}
+#step{font-size:26px;line-height:1.15;font-weight:700;max-width:15em}
+#code{width:min(78vw,46vh);height:min(78vw,46vh);image-rendering:pixelated;background:#fff;border-radius:4px}
+#code[hidden]{display:none}
+#tip{font-size:19px;max-width:20em;margin-top:auto}
+#cancel{min-height:48px;padding:0 28px;border-radius:4px;background:#000a;color:#fff;font-size:20px;font-weight:600}
+#tally{position:absolute;left:0;right:0;top:calc(12px + var(--t));display:flex;justify-content:center;gap:26px;pointer-events:none}
+#tally div{display:flex;align-items:baseline;gap:9px;font-size:20px;font-weight:600}
+#tally div:first-child{width:92px;justify-content:flex-end}#tally div:last-child{width:92px}
+#tally strong{font-size:42px;line-height:1;font-weight:700;font-variant-numeric:tabular-nums}
+#banner{position:absolute;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:6px;text-align:center;background:#0009;font-size:24px;font-weight:600;padding:0 24px;pointer-events:none}
+#banner.on{display:flex}#banner strong{font-size:clamp(64px,20vmin,110px);line-height:1;font-weight:700}
+#banner.down{background:#7d0c00b0}
+.t.down{opacity:.5;--c:var(--red)}.t.down u{display:none}
+@media(orientation:landscape) and (max-height:520px){
+.pair #pair{display:grid;grid-template-columns:auto 1fr;grid-template-rows:1fr auto auto;column-gap:28px;text-align:left;justify-items:start}
+#code{grid-row:1/4;width:min(80vh,44vw);height:min(80vh,44vw);align-self:center}#step{grid-column:2;align-self:end}#tip{grid-column:2;margin:0}#cancel{grid-column:2}}

@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Camera shooter: play a friend</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Shooter">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-512.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="duel.css">
+</head>
+<body class="menu">
+<video id="cam" playsinline muted autoplay></video>
+<canvas id="gun" aria-hidden="true"></canvas>
+
+<main id="start">
+  <div>
+    <h1>Play a friend</h1>
+    <p id="best">First to 5 kills</p>
+  </div>
+  <div class="go">
+    <p id="msg">Put both phones on the same Wi-Fi, or join one phone to the other’s hotspot. Then shoot each other through the camera.</p>
+    <button id="host" class="big">Start a match</button>
+    <button id="join" class="alt">Join with a code</button>
+    <a id="solo" href="./">Play solo</a>
+  </div>
+</main>
+
+<section id="pair">
+  <p id="step"></p>
+  <canvas id="code" role="img" aria-label="Code for your friend’s phone to scan"></canvas>
+  <p id="tip"></p>
+  <button id="cancel">Cancel</button>
+</section>
+
+<section id="over">
+  <div>
+    <h2 id="verdict"></h2>
+    <p id="final"></p>
+    <p id="medal"></p>
+  </div>
+  <dl id="stats"></dl>
+  <div class="go">
+    <button id="again" class="big">Play again</button>
+    <button id="home">Back to start</button>
+  </div>
+</section>
+
+<div id="hud">
+  <div id="boxes"></div>
+  <div id="shade"></div><div id="hurt"></div>
+  <div id="cross"><i></i><i></i><i></i><i></i><b></b></div>
+  <svg id="mark" viewBox="-20 -20 40 40" aria-hidden="true"><path d="M-14-14-6-6M14-14 6-6M-14 14-6 6M14 14 6 6"/></svg>
+  <p id="feed" role="status"></p>
+  <div id="tally"><div><span>You</span><strong id="mine">0</strong></div><div><strong id="theirs">0</strong><span>Friend</span></div></div>
+  <p id="status"></p>
+  <button id="quit" aria-label="Leave the match"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  <div id="low">
+    <div id="ammo"><strong id="rounds">30</strong><span>/ 30</span></div>
+    <div id="hp" role="img" aria-label="Health"></div>
+  </div>
+  <button id="aim" class="round" aria-label="Aim"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg></button>
+  <button id="reload" class="round" aria-label="Reload"><svg viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.3-5.4M17.6 2.8v4.2h-4.2"/></svg></button>
+  <button id="fire" class="round" aria-label="Fire"><svg viewBox="0 0 24 24"><path d="M9 21V10c0-3.500 1.300-6 3-7.500 1.700 1.500 3 4 3 7.500v11zM9 17.500h6M9 11h6"/></svg></button>
+  <div id="banner"><strong id="big"></strong><span id="small"></span></div>
+</div>
+<script src="vendor/jsqr.js"></script>
+<script type="module" src="duel.js"></script>
+</body>
+</html>
