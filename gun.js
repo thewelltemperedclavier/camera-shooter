@@ -3,6 +3,7 @@ import * as THREE from './vendor/three.module.js';
 import { near, gunLens, lens, stage, painted, bendingShadow, picture, model, room, calm, gunView, NEAR_GLSL, ROOM_GLSL, light } from './scene.js';
 import { UNIT, gunSmoke, gunFlare, rand } from './effects.js';
 import { lamp } from './film.js';
+import * as set from './wall.js';
 
 const V3 = THREE.Vector3, Q4 = THREE.Quaternion;
 near.scale.setScalar(UNIT); gunLens.near = .008; gunLens.far = 6;
@@ -10,7 +11,7 @@ const hold = new THREE.Group(), rifle = new THREE.Group(); near.add(hold); hold.
 
 // ---- light on the gun: a steady key from over the left shoulder with shadows, and the flash at the muzzle
 const key = new THREE.DirectionalLight(0xfff3e2, 2); key.position.set(-4.2, 6.5, 2.6); key.target.position.set(.2, -1, -4.6); near.add(key, key.target); key.castShadow = true; key.shadow.mapSize.set(1536, 1536);
-Object.assign(key.shadow.camera, { left: -.42, right: .42, top: .46, bottom: -.36, near: .05, far: 1.5 }); key.shadow.bias = -.0009; key.shadow.normalBias = .0025; key.shadow.radius = 2.2;
+key.shadow.normalBias = .0025;
 const flashLight = new THREE.PointLight(0xffa04a, 0, 2.2, 1.6), rim = new THREE.DirectionalLight(0xff7a2a, 0); near.add(rim, rim.target); rim.position.set(5, 1.5, -9); rim.target.position.set(0, 0, -7);
 
 const shadeGun = { value: new THREE.Vector2(1, 1) }, shadeLeft = { value: new THREE.Vector2(1, 0) }, shadeRight = { value: new THREE.Vector2(0, 1) }, bend = { value: 0 };
@@ -44,7 +45,7 @@ void main() {
 
 export async function load() {
   const pic = async n => { const [base, orm, normal] = await Promise.all([picture(n + '_base', { color: true }), picture(n + '_orm'), picture(n + '_normal')]); return { base, orm, normal }; };
-  const [m, a, b, h] = await Promise.all([model('gun.bin'), pic('rifle_a'), pic('rifle_b'), pic('hands')]); info = m.info; const g = m.parts;
+  const [m, a, b, h] = await Promise.all([model('gun.bin'), pic('rifle_a'), pic('rifle_b'), pic('hands'), set.load()]); info = m.info; const g = m.parts;
   const A = painted(a, { nearby: true, shade: shadeGun }), B = painted(b, { nearby: true, shade: shadeGun }), L = painted(h, { nearby: true, shade: shadeLeft, bend, cloth: .9 }), R = painted(h, { nearby: true, shade: shadeRight, cloth: .9 });
   const add = (name, geo, mat, to = rifle) => { const q = parts[name] = new THREE.Mesh(geo, mat); q.frustumCulled = false; q.castShadow = q.receiveShadow = true; to.add(q); return q; };
   add('near', g.near, A); add('far', g.far, B); add('bolt', g.bolt, A); add('handle', g.handle, A); add('trigger', g.trigger, A); add('mag', g.mag, B, magHold); add('right', g.right, R); add('left', g.left, L, left).customDepthMaterial = bendingShadow(bend);
@@ -62,7 +63,7 @@ const spring = (k, c) => ({ x: 0, v: 0, step(dt, to = 0) { const n = Math.max(1,
 const back = spring(420, 25), rise = spring(300, 21), rollS = spring(260, 17), sideS = spring(260, 19), lagX = spring(120, 15), lagY = spring(120, 15), jolt = spring(330, 17);
 let playing = false, W = 1, H = 1, aimK = 0, flashFor = 0, hot = 0, boltBack = 0, lastR = 0, shotSide = 1;
 export function resize(w, h) { W = w; H = h; }
-export function setPlaying(on) { playing = on; for (const s of shells) s.visible = false; for (const s of [back, rise, rollS, sideS, lagX, lagY, jolt]) s.x = s.v = 0; aimK = flashFor = hot = lastR = 0; }
+export function setPlaying(on) { playing = on; setKey(!on); for (const s of shells) s.visible = false; for (const s of [back, rise, rollS, sideS, lagX, lagY, jolt]) s.x = s.v = 0; aimK = flashFor = hot = lastR = 0; }
 export const setLite = on => { key.castShadow = !on; };
 
 const tmp = new V3(), tmp2 = new V3(), q1 = new Q4(), q2 = new Q4(), eul = new THREE.Euler();
@@ -108,8 +109,16 @@ export function draw(t, dt, { reload = 0, turn = { x: 0, y: 0 }, aiming = 0, dry
   if (!calm && hot > .45 && Math.random() < dt * 16) { near.worldToLocal(muzzle.getWorldPosition(tmp)); gunSmoke(tmp, .7 * UNIT, { v: new V3(rand(-.1, .1), .9, 0), life: rand(.8, 1.3), alpha: .2 * hot, drag: .4, tint: [.55, .54, .52] }); }
 }
 
-// On the start screen the rifle hangs in studio light, turning slowly.
+// On the start screen the rifle hangs in front of a painted wall in window light, swaying a little.
 function menuPose(t, aspect) {
-  const tall = aspect < .8, s = calm ? 0 : 1; gunLens.fov = 34; gunLens.aspect = aspect; gunLens.updateProjectionMatrix(); key.color.setRGB(.86, .94, 1); key.intensity = 2.1; rim.intensity = 5.5; light.uGain.value = .85;
-  hold.position.set(tall ? .12 : 1.9, tall ? .35 : -.1, tall ? -17.5 : -14); hold.rotation.set(0, 0, tall ? .98 : .2, 'XYZ'); rifle.position.set(1.15, .1, 0); rifle.rotation.set(.16 + Math.sin(t * .45) * .05 * s, -1.22 + Math.sin(t * .33) * .16 * s, 0, 'YXZ'); magHold.position.set(0, 0, 0); magHold.rotation.set(0, 0, 0); parts.mag.visible = true; shadeGun.value.set(0, 0); flashLight.intensity = 0; parts.bolt.position.z = 0; near.quaternion.identity();
+  const tall = aspect < .8, s = calm ? 0 : 1, far = 25, z = tall ? -20.5 : -17; gunLens.fov = 30; gunLens.aspect = aspect; gunLens.updateProjectionMatrix(); key.color.setRGB(1, .965, .9); key.intensity = 4.4; rim.intensity = 0; light.uGain.value = .62;
+  const h = 2 * far * Math.tan(Math.PI / 12), w = h * aspect; set.setWall(-far, w, h, tall, h * (tall ? .085 : .10));
+  hold.position.set(tall ? .1 : 2.4, tall ? -.15 : -.2, z); hold.rotation.set(0, 0, tall ? .90 : .16, 'XYZ'); rifle.position.set(1.15, .1, 0); rifle.rotation.set(.10 + Math.sin(t * .45) * .045 * s, -1.30 + Math.sin(t * .33) * .12 * s, Math.sin(t * .27) * .02 * s, 'YXZ'); magHold.position.set(0, 0, 0); magHold.rotation.set(0, 0, 0); parts.mag.visible = true; shadeGun.value.set(0, 0); flashLight.intensity = 0; parts.bolt.position.z = 0; near.quaternion.identity();
 }
+// The key light and its shadow, set for the hand-held gun or for the wall.
+function setKey(menu) {
+  if (menu) { key.position.set(-9, 11, z0 + 16); key.target.position.set(0, 0, -22); Object.assign(key.shadow.camera, { left: -.72, right: .72, top: .72, bottom: -.72, near: .1, far: 3.4 }); key.shadow.radius = 5; key.shadow.bias = -.0012; }
+  else { key.position.set(-4.2, 6.5, 2.6); key.target.position.set(.2, -1, -4.6); Object.assign(key.shadow.camera, { left: -.42, right: .42, top: .46, bottom: -.36, near: .05, far: 1.5 }); key.shadow.radius = 2.2; key.shadow.bias = -.0009; }
+  key.shadow.camera.updateProjectionMatrix(); if (set.wall) set.wall.visible = menu;
+}
+const z0 = -20;

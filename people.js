@@ -2,7 +2,8 @@
 import { ObjectDetector, ImageSegmenter } from './vendor/vision_bundle.js';
 
 const url = f => new URL('vendor/' + f, document.baseURI).href;
-let detector = null, outliner = null, outline = null, outlineTurn = false, lastTime = -1, lastRun = 0, gap = 50, nextId = 1;
+let detector = null, outliner = null, outline = null, outlineTurn = false, lastTime = -1, lastRun = 0, gap = 50, nextId = 1, onOutline = null;
+export const watchOutline = fn => { onOutline = fn; };      // called with every new outline
 export const people = [];          // {id, x, y, w, h, hp, seen, downUntil}, in video pixels
 
 async function download(file, tick) {
@@ -57,7 +58,7 @@ function trace(video, p, now) {
   const result = outliner.segment(crop), mask = result.confidenceMasks[0];
   outline = { id: p.id, left, top, s, w: mask.width, h: mask.height, data: mask.getAsFloat32Array().slice(), at: now };
   result.close();
-  outline.head = findHead(outline, p);
+  outline.head = findHead(outline, p); onOutline?.(outline, p);
 }
 // The head is the top of the outline: walk down from there until the part covered is about as tall as a head is for its width.
 function findHead(o, p) {
@@ -104,13 +105,15 @@ const boxAt = (x, y, now) => {
   return best;
 };
 
-export function look(video, now) {
+export const biggest = now => people.reduce((a, p) => visible(p, now) && (!a || p.w * p.h > a.w * a.h) ? p : a, null);
+// `hiding`: something is behind the people in view, so keep an outline of the biggest one up to date.
+export function look(video, now, hiding = false) {
   if (!detector || video.readyState < 2 || video.currentTime === lastTime || now - lastRun < 40) return;
   if (lastRun) gap += (Math.min(1000, now - lastRun) - gap) * .3;
   lastTime = video.currentTime; lastRun = now;
   // Finding people and tracing an outline take turns, so no frame has to do both.
   outlineTurn = !outlineTurn;
-  const aimed = outliner && outlineTurn && boxAt(video.videoWidth / 2, video.videoHeight / 2, now);
+  const aimed = outliner && outlineTurn && (boxAt(video.videoWidth / 2, video.videoHeight / 2, now) || (hiding && biggest(now)));
   if (aimed) { trace(video, aimed, now); return; }
   const found = detector.detectForVideo(video, now).detections.map(d => ({ x: d.boundingBox.originX, y: d.boundingBox.originY, w: d.boundingBox.width, h: d.boundingBox.height }));
   const pairs = [];
