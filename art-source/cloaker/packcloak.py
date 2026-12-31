@@ -1,0 +1,23 @@
+# The cloaker, small enough for the phone: a file with its body and movements, and two pictures. python -I packcloak.py [size of the pictures]
+import sys, pickle, json, struct, gzip, os, numpy as np, cv2
+from PIL import Image
+from scipy.ndimage import distance_transform_edt
+OUT = '/home/user/work/art/out/'; DST = '/home/user/camera-shooter/art/'; CHUNKS = []; S = int(sys.argv[1]) if len(sys.argv) > 1 else 1024; T3 = lambda v: np.stack([v[..., 0], v[..., 2], -v[..., 1]], -1)      # Blender axes to three.js axes
+def put(a): b = np.ascontiguousarray(a).tobytes(); off = sum(map(len, CHUNKS)); CHUNKS.append(b + b'\0' * (-len(b) % 4)); return [off, int(np.asarray(a).size)]
+d = pickle.load(open(OUT + 'cloaker.pkl', 'rb')); P, N, UV, W, I, n = [], [], [], [], [], 0
+for p in d['parts']: P.append(p['P']); N.append(p['N']); UV.append(p['UV']); W.append(p['W']); I.append(p['I'] + n); n += len(p['P'])
+P, N, UV, W, I = map(np.concatenate, (P, N, UV, W, I)); top = np.argsort(-W, 1)[:, :4]; w = np.take_along_axis(W, top, 1); w /= w.sum(1, keepdims=True); q = np.floor(w * 255 + .5).astype(int); q[:, 0] += 255 - q.sum(1); top = np.where(q > 0, top, 0)
+key = np.concatenate([np.round(P, 5), np.round(N, 1), np.round(UV, 4)], 1); _, first, inv = np.unique(key, axis=0, return_index=True, return_inverse=True); idx = inv.reshape(-1)[I.ravel()]; seen = {}; new = np.empty(len(idx), np.uint32)
+for k, i in enumerate(idx): new[k] = seen.setdefault(i, len(seen))
+at = first[np.fromiter(seen, np.int64, len(seen))]; p3, n3, uv, top, q = T3(P[at]), T3(N[at]), UV[at], top[at], q[at]; lo, hi = p3.min(0), p3.max(0); m = dict(name='cloaker', nv=len(at), ni=len(new), lo=lo.round(5).tolist(), hi=hi.round(5).tolist())
+m['at'] = dict(p=put(np.round((p3 - lo) / (hi - lo) * 65535).astype(np.uint16)), n=put(np.round(n3 / np.maximum(np.linalg.norm(n3, axis=1, keepdims=True), 1e-9) * 127).astype(np.int8)), uv=put(np.round(np.clip(uv, 0, 1) * 65535).astype(np.uint16)), bi=put(top.astype(np.uint8)), bw=put(q.astype(np.uint8)), i=put(new.astype(np.uint16)))
+m['joints'] = [T3(np.asarray(d['joints'][k])).round(4).tolist() for k in d['names']]; m['mark'] = {k.replace('.', ''): T3(np.asarray(v)).round(4).tolist() for k, v in d['mark'].items()}; names = d['names']; up = [names.index(d['up'][k]) if d['up'][k] else -1 for k in names]
+C = pickle.load(open(OUT + 'cloak_clips.pkl', 'rb')); clips = {}; Q, H = [], []; f = 0
+for k, c in C['clips'].items(): n = len(c['y']); clips[k] = dict(at=f, n=n, T=round(c['T'], 4), loop=c['loop'], total=np.round(c['total'], 4).tolist()); f += n; Q.append(c['q']); H.append(np.concatenate([c['y'][:, None], c['go']], 1))
+q = np.concatenate(Q); q = np.where(q[..., 3:] < 0, -q, q); info = dict(meshes=[m], bones=names, up=up, clips=clips, moved=C['names'], turns=put(np.round(q * 32767).astype(np.int16)), hips=put(np.round(np.concatenate(H) * 4000).astype(np.int16)))
+head = json.dumps(info, separators=(',', ':')).encode(); head += b' ' * (-len(head) % 4); raw = struct.pack('<I', len(head)) + head + b''.join(CHUNKS); open(DST + 'cloaker.bin', 'wb').write(gzip.compress(raw, 9)); print('corners', len(at), 'triangles', len(new) // 3, 'pictures of movement', f, 'zipped', os.path.getsize(DST + 'cloaker.bin') // 1024, 'KB')
+# ---- colour, with metal (up to the middle) and light (above it) in the fourth channel; bumps, with roughness in the third
+srgb = lambda x: np.where(x <= .0031308, x * 12.92, 1.055 * np.maximum(x, 1e-9) ** (1 / 2.4) - .055); z = np.load(OUT + 'cloaker.npz'); b, o, l, nr = (z[k].astype(np.float32) for k in ('base', 'orm', 'lamp', 'normal')); have = b[..., 3] > .5
+ij = distance_transform_edt(~have, return_distances=False, return_indices=True); C_, O, L, N_ = (a[ij[0], ij[1]] for a in (b[..., :3], o[..., :3], l[..., 0], nr[..., :3])); dn = lambda a: cv2.resize(a.astype(np.float32), (S, S), interpolation=cv2.INTER_AREA); C_ = C_ * (.30 + .70 * np.clip(O[..., :1] * 1.12, 0, 1)); C_, O, L, N_ = dn(C_), dn(O), dn(L), dn(N_ * 2 - 1); N_ /= np.linalg.norm(N_, axis=-1, keepdims=True) + 1e-6
+A = np.where(L > .04, .5 + .5 * np.clip(L, 0, 1), np.clip(O[..., 2], 0, 1) * .46); Image.fromarray((np.clip(np.dstack([srgb(np.clip(C_, 0, 1)), A]), 0, 1) * 255 + .5).astype(np.uint8), 'RGBA').save(DST + 'cloaker_c.webp', 'WEBP', quality=82, method=6, exact=True, alpha_quality=80); Image.fromarray((np.clip(np.dstack([N_[..., :2] * .5 + .5, O[..., 1]]), 0, 1) * 255 + .5).astype(np.uint8)).save(DST + 'cloaker_n.webp', 'WEBP', quality=80, method=6)
+print('colour', os.path.getsize(DST + 'cloaker_c.webp') // 1024, 'KB, bumps', os.path.getsize(DST + 'cloaker_n.webp') // 1024, 'KB')

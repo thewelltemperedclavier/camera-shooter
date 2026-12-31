@@ -1,10 +1,10 @@
 # Recorded people onto the zombies' bones. Everything here in the game's axes: x to the left hand, y up, facing +z, metres.
-import sys; sys.path.insert(0, '/home/user/work/art')
+import sys, os; sys.path.insert(0, '/home/user/work/art')
 from bvh import *; import pickle
 CMU = '/home/user/work/mocap/cmu/data/'; OUT = '/home/user/work/art/out/'
 MAP = dict(hips='Hips', spine1='LowerBack', spine2='Spine', chest='Spine1', neck='Neck', head='Head'); [MAP.update({'clav' + s: S + 'Shoulder', 'arm' + s: S + 'Arm', 'fore' + s: S + 'ForeArm', 'hand' + s: S + 'Hand', 'thigh' + s: S + 'UpLeg', 'shin' + s: S + 'Leg', 'foot' + s: S + 'Foot'}) for s, S in (('.L', 'Left'), ('.R', 'Right'))]
 T3 = lambda v: np.stack([v[..., 0], v[..., 2], -v[..., 1]], -1)
-D = pickle.load(open(OUT + 'zom_drifter.pkl', 'rb')); UP = D['up']; NAMES = [n for n in D['names'] if n in MAP]; REST = {k: T3(np.asarray(v)) for k, v in D['joints'].items()}; MARK = {k: T3(np.asarray(v)) for k, v in D['mark'].items()}
+D = pickle.load(open(OUT + os.environ.get('WHO', 'zom_drifter') + '.pkl', 'rb')); UP = D['up']; NAMES = [n for n in D['names'] if n in MAP]; REST = {k: T3(np.asarray(v)) for k, v in D['joints'].items()}; MARK = {k: T3(np.asarray(v)) for k, v in D['mark'].items()}
 END = {'hand.L': MARK['finger3-3.L'], 'hand.R': MARK['finger3-3.R'], 'foot.L': MARK['foot.L'], 'foot.R': MARK['foot.R'], 'head': MARK['head']}; CHILD = {'hips': 'spine1', 'spine1': 'spine2', 'spine2': 'chest', 'chest': 'neck', 'neck': 'head'}; [CHILD.update({'clav' + s: 'arm' + s, 'arm' + s: 'fore' + s, 'fore' + s: 'hand' + s, 'thigh' + s: 'shin' + s, 'shin' + s: 'foot' + s}) for s in ('.L', '.R')]
 def between(a, b):
     a = a / np.linalg.norm(a); b = b / np.linalg.norm(b); c = np.cross(a, b); s = np.linalg.norm(c); d = a @ b
