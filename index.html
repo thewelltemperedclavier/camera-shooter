@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Camera shooter</title>
-<meta name="description" content="A first-person shooter played through your phone's camera. The room you are in is the arena: drones hunt you through it for 60 seconds.">
+<meta name="description" content="A first-person shooter played through your phone's camera. The room you are in is the arena: machines break in through its walls.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -13,7 +13,7 @@
 <link rel="icon" href="icon-512.png">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="preload" href="fonts/barlow-condensed-700.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=13">
+<link rel="stylesheet" href="style.css?v=14">
 </head>
 <body class="menu">
 <!-- Everything sits in one box that view.js keeps level, whichever way the phone thinks is up. -->
@@ -25,9 +25,9 @@
   <h1>Camera shooter</h1>
   <div class="go">
     <div id="field" role="group" aria-label="Where enemies come from"><span>Enemies come from</span><button data-half="1">140° in front</button><button data-half="">360° all round</button></div>
-    <p id="msg">Level 2 downloads 28 MB the first time.</p>
+    <p id="msg">The first time, the game downloads 45 MB.</p>
     <p id="install" hidden>To play full screen, tap Share, then Add to Home Screen, and open it from there.</p>
-    <div id="levels"><button id="play" class="big" disabled><b id="playtext">Loading</b><small hidden>60 seconds of drones</small></button><button id="play2" class="big" disabled hidden><b>Level 2</b><small>They come through your walls</small></button></div>
+    <div id="levels"><button id="play" class="big" disabled><b id="playtext">Loading</b><small hidden></small></button></div>
     <p id="best"></p>
   </div>
   <div id="pick" hidden>
@@ -45,7 +45,7 @@
   </div>
   <dl id="stats"></dl>
   <div class="go">
-    <button id="next" class="big" hidden>Go to level 2</button>
+    <button id="next" class="big" hidden></button>
     <button id="again" class="big">Play again</button>
     <button id="home">Back to start</button>
     <p id="ran"></p>
@@ -56,7 +56,7 @@
   <p id="feed" role="status"><b id="feedpts"></b><span id="feedtext"></span></p>
   <div id="radar"></div>
   <div id="guns" class="guns" role="group" aria-label="Change gun"></div>
-  <div id="time">1:00</div>
+  <div id="time"></div>
   <p id="status"></p>
   <div id="score"><strong id="pts">0</strong><span id="chain"><b></b><i></i></span></div>
   <button id="quit" aria-label="Stop and exit"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
@@ -68,7 +68,7 @@
 </div>
 </div>
 <!-- A new number here makes phones fetch new files instead of mixing them with ones they saved earlier. -->
-<script type="importmap">{"imports":{"./view.js":"./view.js?v=13","./scene.js":"./scene.js?v=13","./film.js":"./film.js?v=13","./hud.js":"./hud.js?v=13","./gun.js":"./gun.js?v=13","./wall.js":"./wall.js?v=13","./world.js":"./world.js?v=13","./effects.js":"./effects.js?v=13","./marks.js":"./marks.js?v=13","./people.js":"./people.js?v=13","./slow-eyes.js":"./slow-eyes.js?v=13","./sound.js":"./sound.js?v=13","./shape.js":"./shape.js?v=13","./matter.js":"./matter.js?v=13","./foes.js":"./foes.js?v=13","./breach.js":"./breach.js?v=13","./crawl.js":"./crawl.js?v=13","./two.js":"./two.js?v=13","./arms.js":"./arms.js?v=13","./outlines.js":"./outlines.js?v=13"}}</script>
-<script type="module" src="game.js?v=13"></script>
+<script type="importmap">{"imports":{"./view.js":"./view.js?v=14","./scene.js":"./scene.js?v=14","./film.js":"./film.js?v=14","./hud.js":"./hud.js?v=14","./gun.js":"./gun.js?v=14","./wall.js":"./wall.js?v=14","./world.js":"./world.js?v=14","./effects.js":"./effects.js?v=14","./marks.js":"./marks.js?v=14","./people.js":"./people.js?v=14","./slow-eyes.js":"./slow-eyes.js?v=14","./sound.js":"./sound.js?v=14","./shape.js":"./shape.js?v=14","./matter.js":"./matter.js?v=14","./foes.js":"./foes.js?v=14","./breach.js":"./breach.js?v=14","./crawl.js":"./crawl.js?v=14","./battle.js":"./battle.js?v=14","./levels.js":"./levels.js?v=14","./arms.js":"./arms.js?v=14","./outlines.js":"./outlines.js?v=14"}}</script>
+<script type="module" src="game.js?v=14"></script>
 </body>
 </html>

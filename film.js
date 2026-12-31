@@ -29,7 +29,7 @@ vec3 lamped(vec3 c, vec2 at) { vec3 l = vec3(1.), haze = vec3(0.);
   return c * l + haze; }
 vec3 lit(vec2 at) { return lamped(caught(), at); }\n`;
 
-// ---- level 2: the camera picture as a room with a shape. Every dot of it has a place and a direction it faces, so light falls on
+// ---- the camera picture as a room with a shape. Every dot of it has a place and a direction it faces, so light falls on
 // walls and furniture the way it would, things cast shadows on them, walls can break open, and what is behind something real is hidden.
 const GLOWS = 8, SHADES = 8, HOLES = 3, fours = n => Array.from({ length: n }, () => new V4());
 const solid = { uGlow: { value: fours(GLOWS) }, uGlowColor: { value: Array.from({ length: GLOWS }, () => new V3()) }, uGlowN: { value: 0 }, uShade: { value: fours(SHADES) }, uShadeN: { value: 0 }, uHole: { value: fours(HOLES) }, uHoleFace: { value: fours(HOLES) }, uHoleForm: { value: fours(HOLES) }, uHoleN: { value: 0 }, uCrack: { value: null }, uDepthOf: { value: new V2() }, uMean: { value: .2 }, uDark: { value: 0 }, uTorch: { value: new V4(0, 0, -1, 0) }, uScan: { value: -1 }, ...roomShape };

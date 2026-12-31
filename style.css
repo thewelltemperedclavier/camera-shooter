@@ -28,12 +28,12 @@ body:not(.art) #gun{visibility:hidden}
 h1{margin:0;font-size:calc(22*var(--vh));line-height:.8;font-weight:700;max-width:3.200em;letter-spacing:-.01em}
 .art h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}   /* painted on the wall instead, see wall.js */
 .go{display:flex;flex-direction:column;gap:10px;margin-top:auto}
-#start .go{max-width:430px;font-size:17px;line-height:1.250;text-shadow:0 1px 2px #0008}#msg{white-space:pre-line}#install{max-width:19em}
+#start .go{max-width:430px;font-size:17px;line-height:1.250;text-shadow:0 1px 2px #0008}#msg{white-space:pre-line}#msg:empty{display:none}#install{max-width:19em}
 .big{min-height:56px;padding:0 28px;background:var(--signal);color:#1a0b02;font-size:26px;font-weight:700;clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px);background-image:linear-gradient(#0003,#0003);background-size:calc((1 - var(--v,1))*100%) 100%;background-position:100% 0;background-repeat:no-repeat}
 .big:active{background-color:#ff8142}
 .big:disabled{color:#1a0b02b8}
 .big:focus-visible{outline-offset:-6px;outline-color:#1a0b02}
-#levels{display:flex;gap:10px}#levels .big{flex:1}#levels .big[hidden],#levels small[hidden]{display:none}#levels .big{padding:7px 14px 8px 16px;text-align:left;line-height:1.05}#levels b{display:block;font-weight:700}#levels small{display:block;font-size:16px;font-weight:600;margin-top:1px}#levels #play2{background-color:var(--paint)}#levels #play2:active{background-color:#fff}
+#levels{display:flex;gap:10px}#levels .big{flex:1}#levels .big[hidden],#levels small[hidden]{display:none}#levels .big{padding:7px 14px 8px 16px;text-align:left;line-height:1.05}#levels b{display:block;font-weight:700}#levels small{display:block;font-size:16px;font-weight:600;margin-top:1px}#levels .more{background-color:var(--paint)}#levels .more:active{background-color:#fff}
 #best{font-weight:600;min-height:1.320em}
 #field{display:flex;align-items:center;gap:5px}#field span{margin-right:7px}#field button{min-height:44px;padding:0 13px;color:#fff;background:#0b0f0e73;font-size:18px;font-weight:600;clip-path:polygon(9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%,0 9px)}#field button[aria-pressed=true]{background:#efece0e6;color:#1a1d18}#field button:focus-visible{outline-offset:-4px}
 /* the four guns: a row on the start screen, a column under the left thumb while playing */

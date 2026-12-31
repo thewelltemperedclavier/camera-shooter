@@ -4,7 +4,7 @@ import * as THREE from './vendor/three.module.js';
 import { stage, lens, painted, picture, model, light, calm } from './scene.js';
 import { fireball, puff, flare, spark, sparks, tracer, beam, clearEffects, stepEffects, rand, keepOff } from './effects.js';
 import { lamp, glow, shade, wave, onScreen, view, spot as wallColor } from './film.js';
-import { look, hasMotion, fold } from './view.js';
+import { look } from './view.js';
 import { shape, bounce, facing, clear, reach } from './shape.js';
 import { madeOf } from './matter.js';
 import { mark, burst, blacken, stepMarks, clearMarks, marksBehind } from './marks.js';
@@ -58,24 +58,20 @@ const boomLight = new THREE.PointLight(0xff8a3a, 0, 40, 1.5), boltLight = new TH
 
 const ahead = V(); export const yaw = () => { ahead.set(0, 0, -1).applyQuaternion(look); return Math.atan2(-ahead.x, -ahead.z); };
 export const yawTo = p => Math.atan2(-p.x, -p.z);
-const place = (d, out) => out.set(-Math.sin(d.yaw) * Math.cos(d.pitch), Math.sin(d.pitch), -Math.cos(d.yaw) * Math.cos(d.pitch)).multiplyScalar(d.away);
 
 export function reset() {
   for (const f of foes) { f.alive = f.hot = false; f.doomed = 0; f.gone(); } for (const b of bolts) b.visible = false; for (const p of pieces) p.visible = false; for (const n of nades) n.visible = false; booms.length = rays.length = 0; missiles.length = 0; boom = 0; clearEffects(); clearMarks();
 }
 export const count = kind => foes.reduce((n, f) => n + (f.alive && !f.doomed && (!kind || f.kind === kind) ? 1 : 0), 0);
-// spread: how far round the player a drone may turn up, in radians either side of where they are looking
-export function spawn(spread, fireEvery, hp) {
-  const d = drones.find(q => !q.alive); if (!d) return;
-  const h = yaw(), side = Math.random() < .5 ? -1 : 1;
-  if (!hasMotion) spread = .16;                       // without motion the view can't turn, so keep them in front
-  Object.assign(d, { alive: true, doomed: 0, hp, full: hp, yaw: -fold(-h - side * rand(spread * .3, spread), .42), pitch: hasMotion ? rand(.02, .34) : rand(-.02, .2), goalDist: rand(5, 8), away: 26, phase: rand(0, 6), sway: rand(.05, .13), speed: rand(.7, 1.3), fireEvery, fireIn: rand(1.8, 3), charge: 0, sore: 0, leak: 0, kickX: 0, kickZ: 0, brain: null });
-  d.home = d.yaw; place(d, d.pos); if (d.mesh) d.mesh.visible = true; return d;
+// Takes a drone out of store. Where it comes from, how it flies and when it shoots is up to foes.js.
+export function spawn(fireEvery, hp) {
+  const d = drones.find(q => !q.alive); if (!d) return null;
+  Object.assign(d, { alive: true, doomed: 0, hp, full: hp, phase: rand(0, 6), speed: rand(.7, 1.3), fireEvery, fireIn: 3, charge: 0, sore: 0, leak: 0, kickX: 0, kickZ: 0 }); d.mesh.visible = true; return d;
 }
 
 // A shot at the player. eye: where it leaves the machine, for the flash.
 // what: 'bolt'; 'burst', small and many; or 'core', large and slow.
-export function bolt(pos, eye, speed = shape.on ? 8.5 : 6.5, what = 'bolt') {
+export function bolt(pos, eye, speed = 8.5, what = 'bolt') {
   const b = bolts.find(q => !q.visible); if (!b) return null; const k = b.big = what === 'core' ? 2.4 : what === 'burst' ? .55 : 1; b.what = what; b.position.copy(pos); b.speed = speed; b.lookAt(0, 0, 0); b.scale.setScalar(k); b.visible = true; b.dot = 0; b.near = false; flare({ pos: eye, size: 1.5 * Math.min(1.3, k), life: .13, color: [9, 2.6, .7] }); flare({ pos: eye, size: 2.4 * Math.min(1.3, k), kind: 1, life: .1, color: [6, 1.8, .5] }); return b;
 }
 
@@ -86,7 +82,7 @@ export function explode(pos, big = 1, from = null, light = 1) {
   fireball(pos, 1.75 * big, { v: V(0, .25, 0) }); flare({ pos, size: 3 * big, life: .13, color: [2.6, 1.7, .85] }); flare({ pos, size: 4.6 * big, kind: 1, life: .2, color: [1.6, .8, .3] }); flare({ pos, size: .5 * big, grow: 6, kind: 2, life: .3, color: [.4, .2, .08], ease: 2 });
   sparks(pos, calm ? 14 : 46, 8.5 * big, { fall: 6.5, drag: 1.5, long: .035, wide: .009, color: [9, 3.6, .8], push: V(0, 1.2, 0) }); sparks(pos, 10, 3.2, { fall: 4, drag: .8, life: 1.3, wide: .013, long: .02, color: [6, 1.8, .3], push: V(0, 1.5, 0) });
   if (!from) return; from.mesh.updateMatrixWorld();
-  for (const n of PARTS) { const w = pieces[pieceAt++ % pieces.length]; if (w.part !== n) continue; w.position.copy(w.home).applyMatrix4(from.mesh.matrixWorld); w.quaternion.copy(from.mesh.quaternion); const out = w.position.clone().sub(pos); if (out.lengthSq() < .01) out.copy(r3(.2)); w.v.copy(out.normalize().multiplyScalar(n === 'body' ? .7 : rand(2.4, 4.4))).add(V(rand(-.5, .5), rand(.9, 2.2), rand(-.5, .5))); w.spin.set(rand(-9, 9), rand(-7, 7), rand(-9, 9)).multiplyScalar(n === 'body' ? .35 : 1); w.left = w.life = rand(1.5, 2.1) * (shape.on ? 2.4 : 1); w.smoke = 0; w.visible = true; }
+  for (const n of PARTS) { const w = pieces[pieceAt++ % pieces.length]; if (w.part !== n) continue; w.position.copy(w.home).applyMatrix4(from.mesh.matrixWorld); w.quaternion.copy(from.mesh.quaternion); const out = w.position.clone().sub(pos); if (out.lengthSq() < .01) out.copy(r3(.2)); w.v.copy(out.normalize().multiplyScalar(n === 'body' ? .7 : rand(2.4, 4.4))).add(V(rand(-.5, .5), rand(.9, 2.2), rand(-.5, .5))); w.spin.set(rand(-9, 9), rand(-7, 7), rand(-9, 9)).multiplyScalar(n === 'body' ? .35 : 1); w.left = w.life = rand(3.6, 5); w.smoke = 0; w.visible = true; }
 }
 // Something goes off right in front of the player: sparks and smoke, without a fireball in the face.
 export function smack(pos, big = 1) { flare({ pos, size: .8 * big, life: .15, color: [5, 1.9, .5] }); flare({ pos, size: 1.5 * big, kind: 1, life: .12, color: [3, 1.2, .35] }); sparks(pos, calm ? 8 : 26, 6, { life: rand(.3, .6), fall: 5, color: [8, 3.4, .8], wide: .006 }); for (let i = 0; i < 4; i++) puff(pos, rand(.4, .7) * big, { v: r3(.7), life: rand(.5, .9), alpha: .5, ember: 1.2, tint: [.2, .185, .17], from: .4 }); }
@@ -95,7 +91,7 @@ function setRay(dir) { aimRay.origin.set(0, 0, 0); if (dir) aimRay.direction.cop
 // Light from something at `pos` on the room: on the walls as they are, where their shape is known; otherwise just on the picture round it.
 export function shineAt(pos, wide, strength, r, g, b, far = 1) { if (shape.on) { glow(pos, strength * far, r, g, b); return; } onScreen(pos, s); if (s.z > 0) lamp(s.x, s.y, wide, strength, r, g, b); }
 
-// On level 2 real furniture can stand in front of them. Whatever can be seen of one can be shot: it is enough when some of it shows
+// Real furniture can stand in front of them. Whatever can be seen of one can be shot: it is enough when some of it shows
 // right where the crosshair is, or a little beside that.
 const open_ = (d, dist) => clear(d, dist) || opening(d), BESIDE = .04, beside = new THREE.Ray(), acrossIt = V(), overIt = V(); let where = null;      // where: the way to the part that shows, when it isn't right under the crosshair
 function shows(f, dist) {
@@ -174,7 +170,7 @@ export function impact(onPerson, dist = 4.2, dir = null, small = 1, heat = 0) {
   return p;
 }
 
-// On level 1 nothing is measured. Which way a surface faces is guessed from what it is and whether it is above or below.
+// Until the room is measured, which way a surface faces is guessed from what it is and whether it is above or below.
 function guess(made, d) {
   if (made === 'ceiling') n0.set(0, -1, 0); else if (made === 'floor' || made === 'boards' || (made === 'wood' || made === 'stone') && d.y < -.48) n0.set(0, 1, 0); else if (made === 'soft') n0.set(-d.x, Math.max(-d.y, .1) + (d.y < -.3 ? .5 : 0), -d.z).normalize(); else if (made === 'plain') n0.copy(d).negate(); else n0.set(-d.x, 0, -d.z).normalize(); }
 // An explosion close to something real breaks it, and leaves soot all round.
@@ -189,11 +185,7 @@ export function step(dt, t, events) {
   discMat.uniforms.uTime.value = t % 100;
   for (const f of foes) if (f.alive && f.step) f.step(dt, t, events);
   for (const d of drones) if (d.alive && d.mesh) {
-    const m = d.mesh, worn = 1 - d.hp / d.full; d.kickX *= Math.exp(-dt * 6); d.kickZ *= Math.exp(-dt * 6); d.sore = Math.max(0, d.sore - dt * 7); let calmDown = false;
-    if (d.brain) { calmDown = !d.brain(d, dt, t); m.position.copy(d.pos); m.position.y += Math.sin(t * 2.3 + d.phase) * .06; m.lookAt(0, -.1, 0); m.rotateX(.14 + Math.sin(t * 1.7 + d.phase) * .05 + d.kickX + d.lean.y); m.rotateZ(d.lean.x + d.kickZ + worn * Math.sin(t * 13 + d.phase) * .05); shade(m.position, .62); }
-    else {
-      d.away += (d.goalDist - d.away) * (1 - Math.exp(-dt * 1.7)); d.yaw = d.home + Math.sin(t * d.speed + d.phase) * d.sway; place(d, d.pos); d.pos.y += Math.sin(t * 2.3 + d.phase) * .09; m.position.copy(d.pos); m.lookAt(0, -.1, 0);
-      m.rotateX(.16 + Math.sin(t * 1.7 + d.phase) * .05 + d.kickX + Math.min(.5, (d.away - d.goalDist) * .06)); m.rotateZ(Math.cos(t * d.speed + d.phase) * -.26 * (1 + d.sway * 3) + d.kickZ + worn * Math.sin(t * 13 + d.phase) * .05); calmDown = d.away >= d.goalDist + 2; }
+    const m = d.mesh, worn = 1 - d.hp / d.full; d.kickX *= Math.exp(-dt * 6); d.kickZ *= Math.exp(-dt * 6); d.sore = Math.max(0, d.sore - dt * 7); const calmDown = !d.brain(d, dt, t); m.position.copy(d.pos); m.position.y += Math.sin(t * 2.3 + d.phase) * .06; m.lookAt(0, -.1, 0); m.rotateX(.14 + Math.sin(t * 1.7 + d.phase) * .05 + d.kickX + d.lean.y); m.rotateZ(d.lean.x + d.kickZ + worn * Math.sin(t * 13 + d.phase) * .05); shade(m.position, .62);
     m.rotors.forEach((r, i) => { r.rotation.y = (i % 3 ? 1 : -1) * t * (31 + i * 2.3); });
     if (!calmDown && !d.doomed) d.fireIn -= dt; d.hot = !!d.charge;
     if (d.fireIn < 1 && !d.charge) { d.charge = 1; events.charge(d.pos); }      // the eye flares for a second: time to shoot it first

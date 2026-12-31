@@ -1,4 +1,4 @@
-// The shape of the real room round the player, for level 2. It is measured in the background from the camera picture (surveyor.js);
+// The shape of the real room round the player. It is measured in the background from the camera picture (surveyor.js);
 // here it is kept for the graphics chip (two pictures of everything round the player: one over the distance, and a smaller one of the
 // way each surface faces) and for the rules (the same, small). The phone turns but its place isn't known, so the room can be taken as any
 // size without looking different: distances are stretched so that there is enough of it to fight in, and so that the machines, which are
@@ -18,7 +18,7 @@ vec2 round_(vec3 d) { return vec2(atan(d.x, -d.z) * .15915494 + .5, asin(clamp(d
 let worker = null, loading = null, telling = null, map = null, faces = null, grid = null, known = null, pixels = null, away = false, lastAsk = 0, took = 300, tookKinds = 150, lastKinds = -1e9, strips = [], nextId = 1;
 const parts = {}, wait = {};      // wait: who waits for the room model (`look` in what fails) and for the one that knows materials
 function open() {
-  if (worker) return; worker = new Worker(new URL('surveyor.js?v=13', document.baseURI)); worker.onerror = e => { worker = null; away = false; shape.ready = matter.on = false; const why = new Error(e.message); wait.room?.no(why); wait.kinds?.no(why); };
+  if (worker) return; worker = new Worker(new URL('surveyor.js?v=14', document.baseURI)); worker.onerror = e => { worker = null; away = false; shape.ready = matter.on = false; const why = new Error(e.message); wait.room?.no(why); wait.kinds?.no(why); };
   worker.onmessage = ({ data: m }) => {
     if (m.type === 'loading') { parts[m.file] = m.part; wait.room?.say(Math.min(99, Math.round(Object.values(parts).reduce((a, b) => a + b, 0) * 100))); }
     if (m.type === 'ready') { pixels ??= away ? null : new Uint8Array(COPY.w * COPY.h * 4); map = target(MW, MH, { type: THREE.HalfFloatType, format: THREE.RedFormat, wrapS: THREE.RepeatWrapping }); faces = target(GW, GH, { type: THREE.UnsignedByteType, wrapS: THREE.RepeatWrapping }); for (const t of [map, faces]) renderer.initRenderTarget(t); uniforms.uShape.value = map.texture; uniforms.uFacing.value = faces.texture; worker.postMessage({ type: 'blank' }); }
@@ -30,13 +30,14 @@ function open() {
   };
 }
 const asked = (name, message, say) => new Promise((ok, no) => { wait[name] = { ok, no, say }; try { open(); worker.postMessage(message); } catch (e) { no(e); } });
-// The program that measures the room, for level 2.
+// The program that measures the room.
 export const load = (onProgress = () => {}) => loading ??= asked('room', { type: 'load' }, onProgress).catch(e => { loading = null; throw e; });
-// The one that tells what things are made of, for both levels.
+// The one that tells what things are made of.
 export const loadKinds = () => telling ??= asked('kinds', { type: 'load', what: 'kinds' }).catch(e => { telling = null; throw e; });
 const drawn = new Uint16Array(MW * MH);      // the large picture of the distances, as the graphics chip has it
 function arrived(m) {
-  grid = m.grid; known = m.seen; for (let y = 0; y < m.h; y++) { const to = (m.y + y) * MW, from = y * m.w, n = Math.min(m.w, MW - m.x); drawn.set(m.data.subarray(from, from + n), to + m.x); if (n < m.w) drawn.set(m.data.subarray(from + n, from + m.w), to); } if (!m.fresh) { if (m.id !== away) return; shape.looks++; took += (m.ms[0] + m.ms[1] - took) * .4; shape.ms = took; }
+  if (!m.fresh && m.id !== away) return;      // a look at a room that has been forgotten since
+  grid = m.grid; known = m.seen; for (let y = 0; y < m.h; y++) { const to = (m.y + y) * MW, from = y * m.w, n = Math.min(m.w, MW - m.x); drawn.set(m.data.subarray(from, from + n), to + m.x); if (n < m.w) drawn.set(m.data.subarray(from + n, from + m.w), to); } if (!m.fresh) { shape.looks++; took += (m.ms[0] + m.ms[1] - took) * .4; shape.ms = took; }
   if (m.fresh) { strips.length = 0; floorAt = -1; } let n = 0; for (let i = GW * 80; i < GW * 180; i++) if (known[i]) n++; shape.seen = n / (GW * 100);
   const rows = Math.max(24, Math.floor(150000 / m.w)); for (let y = 0; y < m.h; y += rows) strips.push({ to: map, x: m.x, y: m.y + y, w: m.w, h: Math.min(rows, m.h - y), wide: MW, data: m.data, from: y * m.w, form: gl => gl.RED, type: gl => gl.HALF_FLOAT, n: 1 }); if (m.small) strips.push({ to: faces, ...m.small, wide: GW, data: m.faces, from: 0, form: gl => gl.RGBA, type: gl => gl.UNSIGNED_BYTE, n: 4 });      // handed to the graphics chip a bit at a time, one bit per drawn picture
 }
@@ -47,10 +48,10 @@ export function step() {
   gl.texSubImage2D(gl.TEXTURE_2D, 0, p.x, p.y, first, p.h, p.form(gl), p.type(gl), p.data, p.from * p.n); if (first < p.w) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, p.y, p.w - first, p.h, p.form(gl), p.type(gl), p.data, (p.from + first) * p.n); st.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); st.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
 }
 // Forget the room, for a new round that may be played somewhere else.
-export function forget() { forgetMade(); lastKinds = -1e9; views.length = 0; if (!worker) return; if (away) away = -1; if (!shape.ready) { worker.postMessage({ type: 'blank' }); return; } closer.fill(0); strips.length = 0; shape.looks = shape.seen = 0; lastAsk = 0; shape.scale = uniforms.uScale.value = 2; worker.postMessage({ type: 'blank' }); }
+export function forget() { forgetMade(); lastKinds = -1e9; views.length = 0; if (!worker) return; if (away) away = -1; if (!shape.ready) { worker.postMessage({ type: 'blank' }); return; } closer.fill(0); known.fill(0); strips.length = 0; shape.looks = shape.seen = 0; lastAsk = 0; shape.scale = uniforms.uScale.value = 2; worker.postMessage({ type: 'blank' }); }
 
-// ---- asking for the next look. Often while much of what is in view is new, seldom after that: measuring takes a lot of work. On level 1
-// only what things are made of is asked for.
+// ---- asking for the next look. Often while much of what is in view is new, seldom after that: measuring takes a lot of work. Outside a
+// round only what things are made of is asked for.
 const m3 = new THREE.Matrix4(), ray = new V3();
 const fresh = () => { let n = 0; for (let j = -2; j <= 2; j++) for (let i = -3; i <= 3; i++) { ray.set(i / 3.6 * cam.half, j / 2.6 * cam.half * cam.h / cam.w, -1).applyQuaternion(cam.q).normalize(); if (!known[cell(ray)]) n++; } return n / 35; };
 // A closer look measures a part of the picture, enlarged. It shows single shelves and the edges of a table. `closer` keeps when each
@@ -79,7 +80,7 @@ export function settle() {
   shape.far = list[Math.floor(list.length * .85)]; shape.scale = Math.max(2.6, Math.min(7, DEEP / shape.far)); uniforms.uScale.value = shape.scale;
 }
 
-// How much further apart things are here than on level 1, where there are no walls. Loudness and the like go by that.
+// How much further apart things are in the measured room than without one. Loudness and the like go by that.
 export const span = () => shape.on ? 1.65 : 1;
 
 // ---- questions the rules ask. Directions have length 1; distances are the game's, in stretched metres.

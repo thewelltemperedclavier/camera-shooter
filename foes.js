@@ -1,4 +1,4 @@
-// The machines of level 2. They live in the real room: scouts hide behind its furniture and lean out to shoot, darts swarm and dive,
+// The machines. They live in the real room: scouts hide behind its furniture and lean out to shoot, darts swarm and dive,
 // crawlers run over its walls and jump, and a gunship breaks in at the end. Distances are in stretched metres, see shape.js.
 import * as THREE from './vendor/three.module.js';
 import { stage, painted, picture, model, light, calm } from './scene.js';
@@ -49,7 +49,7 @@ const angle = (x, y) => Math.abs(Math.atan2(Math.sin(x - y), Math.cos(x - y)));
 // ---- scouts, from world.js, with a mind of their own here
 // door: the hole they come through, { from, pos, n }. i: how many go before this one.
 export function scout(door, i, fireEvery, hp) {
-  const s = spawn(1, fireEvery, hp); if (!s) return null; s.pos.copy(door.from).addScaledVector(door.n, -i * 2.2); s.mind = { mode: 'enter', door, left: 4 + i * .5, v: door.n.clone().multiplyScalar(1.5), goal: inFront(door, BODY + 1.1, BODY + .08, FLAT, V()), hide: V(), peek: V(), free: false }; s.lean = { x: 0, y: 0 }; s.brain = think; s.fireIn = rand(2.2, 3.4); return s;
+  const s = spawn(fireEvery, hp); if (!s) return null; s.pos.copy(door.from).addScaledVector(door.n, -i * 2.2); s.mind = { mode: 'enter', door, left: 4 + i * .5, v: door.n.clone().multiplyScalar(1.5), goal: inFront(door, BODY + 1.1, BODY + .08, FLAT, V()), hide: V(), peek: V(), free: false }; s.lean = { x: 0, y: 0 }; s.brain = think; s.fireIn = rand(2.2, 3.4); return s;
 }
 function think(s, dt, t) {
   const k = s.mind, inside = k.mode !== 'enter'; k.left -= dt;

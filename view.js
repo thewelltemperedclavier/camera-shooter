@@ -95,12 +95,13 @@ export function step(now, dt, room) {      // room: how far the view may run ahe
 export const restart = () => { first = true; back = slip = 0; };
 
 // ---- in front or all round. In front, everything stays within 140 degrees, so nobody has to twist to reach it. Angles are turned to
-// the right, in radians. WIDE: how far that goes to each side of the middle.
-export const field = { half: false, front: 0 }, WIDE = 70 * D;
+// the right, in radians. WIDE: how far that goes to each side of the middle. Without motion access the view can't turn, so then it is
+// only what the camera sees.
+export const field = { half: false, front: 0 }, WIDE = 70 * D; const FIXED = 32 * D;
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), facing = new V3();
 // The way the phone points now becomes the middle of that.
 export function face() { lookAt(performance.now(), tmp); facing.set(0, 0, -1).applyQuaternion(tmp); if (Math.abs(facing.y) > .8) facing.set(0, facing.y < 0 ? 1 : -1, 0).applyQuaternion(tmp); field.front = Math.atan2(facing.x, -facing.z); }
 // This direction if something may be there, otherwise the one it gives when folded back in. edge: how far from the sides to stay.
-export function fold(turn, edge = .3) { if (!field.half) return turn; const most = WIDE - edge, k = ((wrap(turn - field.front) + most) % (4 * most) + 4 * most) % (4 * most); return field.front + (k <= 2 * most ? k - most : 3 * most - k); }
-export const inField = (turn, edge = 0) => !field.half || Math.abs(wrap(turn - field.front)) < WIDE - edge;
+export function fold(turn, edge = .3) { if (hasMotion && !field.half) return turn; const most = Math.max(.02, (hasMotion ? WIDE : FIXED) - edge), k = ((wrap(turn - field.front) + most) % (4 * most) + 4 * most) % (4 * most); return field.front + (k <= 2 * most ? k - most : 3 * most - k); }
+export const inField = (turn, edge = 0) => hasMotion && !field.half || Math.abs(wrap(turn - field.front)) < (hasMotion ? WIDE : FIXED) - edge;
 export const pace = () => speed;

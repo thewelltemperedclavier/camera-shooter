@@ -63,7 +63,8 @@ void main() {
 const BROKEN = `bool broken(vec3 d, float far) {
   for (int i = 0; i < 3; i++) { if (i >= uHoleN) break; vec4 h = uHole[i], n = uHoleFace[i]; float on = dot(d, n.xyz); if (on > -.06) continue; on = dot(h.xyz, n.xyz) / on; if (far < on * .74) continue; vec3 q = d * on - h.xyz, side = normalize(cross(abs(n.y) > .8 ? vec3(1., 0., 0.) : vec3(0., 1., 0.), n.xyz)), high = cross(n.xyz, side); if (length(q) < h.w * uHoleForm[i].x * edgeOf(atan(dot(q, high), dot(q, side)), n.w)) return true; }
   return false; }\n`;
-// Level 1 has only the picture; level 2 also knows where the wall ends, so that a mark never hangs in the air beside a cupboard. Asked six times
+// Until the room is measured there is only the picture to go by. After that a mark ends where the wall does, so that it never hangs in the
+// air beside a cupboard. Asked six times
 // round each dot, because what is measured has steps in it.
 const FLAT_LOOK = fragment({ pars: 'varying vec3 vRay; uniform vec2 uDots;\n' + FLAT, last: 'c = lamped(c, gl_FragCoord.xy / uDots);' }), DEEP_LOOK = fragment({ pars: SOLID + BROKEN, first: 'vec3 d = normalize(vRay); if (broken(d, 1e3)) { gl_FragColor = vec4(0.); return; } vec2 on = round_(d); float cut = 0., len = length(vRay), slope = dot(d, vFace), away = dot(vRay, vFace); for (int i = 0; i < 6; i++) { float a = float(i) * 1.047 + .3, far = uScale / max(texture2D(uShape, on + vec2(cos(a), sin(a)) * (i % 2 == 0 ? 3.6 : 1.8) / vec2(2048., 1024.)).r, .02); cut += vMore.z > .5 ? smoothstep(.5, .9, len - far) : smoothstep(.2, .55, abs(slope * far - away) / max(1., abs(vForm.x) * .8)); } mask *= 1. - cut / 6.;', last: 'c = shine(c, vRay, N, d, length(vRay));' });
 const more = { ...sheets, uSoft: light.uSoft, uGain: light.uGain, uAir: air, uCalm: { value: calm ? 1 : 0 }, uDots: { value: new THREE.Vector2(1, 1) } };
@@ -96,7 +97,7 @@ const write = (o, at, n) => {
   const { l, t } = o, pop = l.art === 'soft' ? 1 - Math.exp(-t * 13) * Math.cos(t * 19) * .7 : Math.min(1, .7 + t * 6), [h, cool] = o.heat ? [2.2 * o.heat, 1.5] : HOT[l.art] ?? [0, 1]; put3(at[0], n, o.pos.x, o.pos.y, o.pos.z); put4(at[1], n, o.size * pop, o.turn, l.how ?? 0, t); put3(at[2], n, o.face.x, o.face.y, o.face.z); put3(at[3], n, ...o.tile); put4(at[4], n, ...l.inside, l.usual); put3(at[5], n, h * Math.exp(-t * cool), Math.min(1, o.left / .8), l.loose ? 1 : 0);
 };
 let dt = 0;
-// Soot from a grenade lies on everything near it, round corners too, so each dot of it goes by where in the room that dot is. Level 2 only.
+// Soot from a grenade lies on everything near it, round corners too, so each dot of it goes by where in the room that dot is.
 const soot = new Pool(14, [['iPos', 3], ['iForm', 3], ['iFace', 3]], `
 varying vec3 vRay, vMid, vSide, vHigh; varying vec2 vForm;
 void main() {
