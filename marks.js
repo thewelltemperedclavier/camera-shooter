@@ -109,14 +109,36 @@ void main() {
   vec2 p = clamp(vec2(dot(o, vSide), dot(o, vHigh)) * .5 + .5, .004, .996); float a = textureLod(uOne, vec2((4. + p.x * 2.) / 8., (2. + p.y * 2.) / 4.), max(fine, 0.)).b * smoothstep(1., .8, r) * (1. - smoothstep(.12, .8, abs(off) / vForm.x)) * vForm.y; if (a < .01) return;
   gl_FragColor = vec4(vec3(.010, .009, .008) * (1. - uDark * .9) * a, a); gl_FragDepth = deep(far * .985 / (long_ * gl_FragCoord.w)); }`, { ...solid, ...more }, OVER, false, 4);
 export const blacken = (pos, face, size) => soot.add({ t: 0, left: 1e9, pos: pos.clone(), face: face.clone().normalize(), size, turn: rand(0, 6.28) });
+// Ice from the freeze gun lies on real things the same way: needles that shoot out from where it hit, over a thin white frost. It melts
+// from its rim inwards.
+const rimes = new Pool(12, [['iPos', 3], ['iForm', 4], ['iFace', 3]], `
+varying vec3 vRay, vMid, vSide, vHigh; varying vec4 vForm;
+void main() {
+  vec3 f = iFace, r = normalize(cross(abs(f.y) > .9 ? vec3(1., 0., 0.) : vec3(0., 1., 0.), f)), u = cross(f, r), e = normalize(iPos), s = normalize(cross(e, vec3(.001, 1., 0.))); vSide = r; vHigh = u; vMid = iPos; vForm = iForm;
+  vRay = iPos + (s * position.x + cross(s, e) * position.y) * iForm.x * 1.1; gl_Position = projectionMatrix * modelViewMatrix * vec4(vRay, 1.); }`, SOLID + BROKEN + `varying vec3 vMid, vSide, vHigh; varying vec4 vForm; uniform vec3 uAir;
+float r1(float x) { return fract(sin(x * 91.7 + 3.1) * 4375.5); }
+float r2(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5); }
+float noise2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(r2(i), r2(i + vec2(1., 0.)), f.x), mix(r2(i + vec2(0., 1.)), r2(i + 1.), f.x), f.y); }
+void main() {
+  gl_FragColor = vec4(0.); gl_FragDepth = 1.; float long_ = length(vRay); vec3 d = vRay / long_; float far = uScale / max(texture2D(uShape, round_(d)).r, .02); vec3 o = d * far - vMid, f = cross(vSide, vHigh); if (length(o) > vForm.x || broken(d, far)) return;
+  float off = dot(o, f), flat_ = dot(d, f), on = dot(vMid, f) / min(flat_, -.05); o = mix(o, d * on - vMid, flat_ < -.12 ? smoothstep(1.3, .5, abs(on - far)) : 0.) / vForm.x; vec2 p = vec2(dot(o, vSide), dot(o, vHigh)); float r = length(p), turn = atan(p.y, p.x) * .15915494 + .5, grown = vForm.y, s = vForm.w, k = 0., line = 0.;
+  for (int i = 0; i < 3; i++) { float n = 9. + float(i) * 7., c = mod(floor(turn * n), n), h = r1(c + s + float(i) * 17.3), l = (.42 + .56 * h) * grown * (i == 2 ? .62 : 1.), w = max(0., 1. - r / l), x = abs(fract(turn * n) - .5 + (h - .5) * .4) * r * 6.2832 / n; k = max(k, smoothstep(w * .055 + .002, w * .03, x) * step(r, l) * (.55 + .45 * h)); line = max(line, smoothstep(.007, .0, x) * step(r, l * .96)); }
+  float g = noise2(p * 9. + s) * .6 + noise2(p * 23. + s) * .4, thin = smoothstep(.62, .08, r / grown + (g - .5) * .55), a = clamp(max(k * .92, thin * (.42 + .5 * g)), 0., 1.) * smoothstep(1., .84, r) * (1. - smoothstep(.15, .8, abs(off) / vForm.x)) * vForm.z; if (a < .012) return;
+  vec3 N = normalize(f + (vSide * (g - .5) + vHigh * (noise2(p * 13. - s) - .5)) * .9), c = shine(uAir * vec3(.40, .485, .55) * (.72 + .5 * g + line * .7), d * far, N, d, far); gl_FragColor = vec4(c * a, a); gl_FragDepth = deep(far * .984 / (long_ * gl_FragCoord.w)); }`, { ...solid, ...more }, OVER, false, 5);
+const rimeOn = o => { o.t += dt; return (o.left -= dt) > 0; }, rimeWrite = (o, at, n) => { const melt = Math.min(1, o.left / 2.5); put3(at[0], n, o.pos.x, o.pos.y, o.pos.z); put4(at[1], n, o.size, Math.max(.05, (1 - Math.exp(-o.t * 9)) * (.45 + .55 * melt)), melt ** .7, o.seed); put3(at[2], n, o.face.x, o.face.y, o.face.z); };
+// Shots close together make one patch larger instead of many.
+export function rime(pos, face, size) {
+  const near = rimes.live.find(o => o.pos.distanceTo(pos) < o.size * .55); if (near) { const was = near.size; near.size = Math.min(size * 2, near.size * 1.16); near.t = Math.min(near.t, -Math.log(1 - .98 * was / near.size) / 9); near.left = 11; return near; }
+  return rimes.add({ t: 0, left: 11, pos: pos.clone(), face: face.clone().normalize(), size, seed: rand(0, 60) });
+}
 const sootOn = o => { o.left -= dt; return o.left > 0; }, sootWrite = (o, at, n) => { put3(at[0], n, o.pos.x, o.pos.y, o.pos.z); put3(at[1], n, o.size, o.turn, Math.min(1, o.left / .8)); put3(at[2], n, o.face.x, o.face.y, o.face.z); };
-export function stepMarks(time) { dt = time; if (soot.live.length) soot.update(sootOn, sootWrite); pool.mesh.material = shape.on ? deep : flat; renderer.getDrawingBufferSize(more.uDots.value); pool.update(on, write); bits.update(bitOn, bitWrite); }
-export const clearMarks = () => { pool.clear(); bits.clear(); soot.clear(); };
+export function stepMarks(time) { dt = time; if (soot.live.length) soot.update(sootOn, sootWrite); if (rimes.live.length) rimes.update(rimeOn, rimeWrite); pool.mesh.material = shape.on ? deep : flat; renderer.getDrawingBufferSize(more.uDots.value); pool.update(on, write); bits.update(bitOn, bitWrite); }
+export const clearMarks = () => { pool.clear(); bits.clear(); soot.clear(); rimes.clear(); };
 // A wall broke open here: the marks on that part of it are gone.
-export function breakAway(pos, r) { for (const o of [...pool.live, ...soot.live]) if (o.pos.distanceToSquared(pos) < r * r) o.left = 0; }
+export function breakAway(pos, r) { for (const o of [...pool.live, ...soot.live, ...rimes.live]) if (o.pos.distanceToSquared(pos) < r * r) o.left = 0; }
 // Is there a mark behind this part of the screen (0 to 1, y up), further away than `dist`?
-const q = new THREE.Vector3(); export const marksBehind = (x0, y0, x1, y1, dist) => pool.live.some(o => { onScreen(o.pos, q); return q.z > dist && q.x > x0 && q.x < x1 && q.y > y0 && q.y < y1; }) || soot.live.some(o => { onScreen(o.pos, q); const m = o.size / q.z / view.y / 2; return q.z > dist - o.size && q.x > x0 - m && q.x < x1 + m && q.y > y0 - m && q.y < y1 + m; });
-export const peek = () => [...pool.live, ...soot.live];     // for tests
+const q = new THREE.Vector3(); export const marksBehind = (x0, y0, x1, y1, dist) => pool.live.some(o => { onScreen(o.pos, q); return q.z > dist && q.x > x0 && q.x < x1 && q.y > y0 && q.y < y1; }) || [soot, rimes].some(l => l.live.some(o => { onScreen(o.pos, q); const m = o.size / q.z / view.y / 2; return q.z > dist - o.size && q.x > x0 - m && q.x < x1 + m && q.y > y0 - m && q.y < y1 + m; }));
+export const peek = () => [...pool.live, ...soot.live, ...rimes.live];     // for tests
 
 // ---- what flies off: chips, splinters, tufts of stuffing, shards, threads and leaves, tumbling as they fall
 const bits = new Pool(170, [['iPos', 3], ['iForm', 4], ['iTint', 4]], `

@@ -5,6 +5,7 @@ import { stage, painted, picture, model, light, calm } from './scene.js';
 import { Foe, foes, addPieces, fling, explode, smack, bolt, spawn, yaw, yawTo, r3, shineAt } from './world.js';
 import { shape, reach, facing, cover, toward, isKnown, space, perch } from './shape.js';
 import { Walker, HIPS, SIZE, RISE, frame } from './crawl.js';
+import * as cold from './cold.js';
 import { shade, wave } from './film.js';
 import { look, fold, inField } from './view.js';
 import { flare, puff, spark, sparks, rand } from './effects.js';
@@ -12,16 +13,16 @@ import { flare, puff, spark, sparks, rand } from './effects.js';
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0), M4 = THREE.Matrix4, Q4 = THREE.Quaternion;
 const a = V(), b = V(), c = V(), d = V(), e = V(), m = new M4(), q = new Q4(), dir = V();
 const smooth = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); }, clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
-export let ready = false; let G = null, skin = null;
+export let ready = false; let G = null, maps = null;
 
 const lit = u => new THREE.ShaderMaterial({ uniforms: { c: u }, vertexShader: 'varying vec3 vN, vP; void main() { vec4 p = modelViewMatrix * vec4(position, 1.); vP = p.xyz; vN = normalMatrix * normal; gl_Position = projectionMatrix * p; }', fragmentShader: 'varying vec3 vN, vP; uniform vec3 c; void main() { float f = max(0., dot(normalize(vN), normalize(-vP))); gl_FragColor = vec4(c * (.35 + .9 * f * f), 1.); }' });
 export async function load() {
-  const [g, base, orm, normal] = await Promise.all([model('foes.bin'), picture('foes_base', { color: true }), picture('foes_orm'), picture('foes_normal')]); G = g.parts; const maps = { base, orm, normal }; skin = painted(maps, {});
+  const [g, base, orm, normal] = await Promise.all([model('foes.bin'), picture('foes_base', { color: true }), picture('foes_orm'), picture('foes_normal')]); G = g.parts; maps = { base, orm, normal };
   for (const x of darts) x.build(); for (const x of crawlers) x.build(); for (const x of rockets) x.build(); heavy.build();
-  for (const [name, geo] of [['femurs', G.femur], ['tibias', G.tibia]]) { const i = legs[name] = new THREE.InstancedMesh(geo, skin, crawlers.length * 6); i.frustumCulled = false; i.count = 0; i.instanceMatrix.setUsage(THREE.DynamicDrawUsage); stage.add(i); }
+  for (const [name, geo] of [['femurs', G.femur], ['tibias', G.tibia]]) { const n = crawlers.length * 6, i = legs[name] = new THREE.InstancedMesh(geo, painted(maps, cold.frostedMany), n); geo.setAttribute('cold', i.cold = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4)); i.cold.setUsage(THREE.DynamicDrawUsage); i.frustumCulled = false; i.count = 0; i.instanceMatrix.setUsage(THREE.DynamicDrawUsage); stage.add(i); }
   addPieces(10, o => painted(maps, o), G.crawler); ready = true;
 }
-const part = (name, material) => new THREE.Mesh(G[name], material), hide = x => { x.visible = false; stage.add(x); return x; };
+const DARK = [.02, .07, .11], skin = f => painted(maps, cold.frosted(f.chill)), part = (name, material) => new THREE.Mesh(G[name], material), hide = x => { x.visible = false; stage.add(x); return x; };
 
 // ---- finding a way through the room
 const BODY = 1.03, FLAT = .42, NEAR = 4.4, FAR = 10;      // a scout: half as wide as it is with its arms, how high as part of that, how close they come and how far off they stay
@@ -78,7 +79,8 @@ function shelter(k, here) {
 // ---- darts: small, quick, one hit each. They circle for a moment, then dive one after the other.
 class Dart extends Foe {
   constructor() { super(); Object.assign(this, { kind: 'dart', name: 'Dart', r: .62, size: .5, skin: .15, v: V(), glow: { value: new THREE.Color() } }); }
-  build() { this.mesh = hide(new THREE.Group()); this.mesh.add(part('dart', skin), part('dartlit', lit(this.glow))); this.mesh.scale.setScalar(1.5); }
+  build() { this.mesh = hide(new THREE.Group()); this.mesh.add(part('dart', skin(this)), part('dartlit', lit(this.glow))); this.mesh.scale.setScalar(1.5); }
+  frozen(down, dt) { super.frozen(down, dt); this.glow.value.setRGB(...DARK); shade(this.pos, .3); }
   start(door, i, n, home) { const from = door.from; Object.assign(this, { door, inside: false, alive: true, doomed: 0, hp: 25, full: 25, sore: 0, t: 0, dive: 2.8 + i * .75 + rand(0, .3), diving: false, hot: false, at: i / n * 6.283, turn: rand(1.8, 2.6) * (Math.random() < .5 ? -1 : 1), home }); this.pos.copy(from).add(r3(.25)); this.v.copy(door.n).multiplyScalar(3.5); this.mesh.visible = true; }
   die(big) { this.gone(); explode(this.pos, .5 * big); }
   step(dt, t, events) {
@@ -98,7 +100,11 @@ export function swarm(door, n) { const home = freeSpot(-yawTo(door.pos), .35, NE
 const legs = {}, FEMUR = .30 * SIZE, TIBIA = .43 * SIZE;
 class Crawler extends Foe {
   constructor() { super(); Object.assign(this, { kind: 'crawler', name: 'Crawler', r: .62, size: .8, skin: .25, walker: new Walker(), from: V(), to: V(), arc: V(), goal: V(), glow: { value: new THREE.Color() } }); }
-  build() { this.mesh = hide(new THREE.Group()); this.mesh.add(part('crawler', skin), part('crawlerlit', lit(this.glow))); this.mesh.matrixAutoUpdate = false; }
+  build() { this.mesh = hide(new THREE.Group()); this.mesh.add(part('crawler', skin(this)), part('crawlerlit', lit(this.glow))); this.mesh.matrixAutoUpdate = false; }
+  // On something level it stays where it is. It falls off a wall.
+  get held() { return this.mode !== 'leap' && this.mode !== 'pounce' && this.walker.up.y > .6; }
+  frozen(down) { const w = this.walker, x = this.mesh; if (down) { w.at.y += down; for (const f of w.feet) f.at.y += down; } x.matrix.setPosition(w.at); x.updateMatrixWorld(true); this.glow.value.setRGB(...DARK); if (this.held) shade(w.at, .5, 0); this.limbs(); }
+  limbs() { HIPS.forEach((h, i) => leg(a.copy(h.at).applyMatrix4(this.mesh.matrixWorld), this.walker.feet[i].at, c.copy(this.walker.up), this.chill.value)); }
   // door: where it comes from. late: how long it waits before that
   start(door, hp, late = 0) { Object.assign(this, { alive: true, doomed: 0, hp, full: hp, sore: 0, t: 0, runs: 0, hot: false, place: '', door, mode: 'wait', left: late }); this.pos.copy(door.from); }
   // Through a hole it climbs round the broken edge of the wall and on to the wall; if there is none, it drops into the room.
@@ -138,13 +144,13 @@ class Crawler extends Foe {
     const worn = 1 - this.hp / this.full, heat = low + (this.mode === 'pounce' ? 1 : 0), pulse = .8 + .2 * Math.sin(this.t * (6 + heat * 26)); this.glow.value.setRGB(5 + heat * 9 + this.sore * 8, .6 + heat * 2.2 + this.sore * 5, .08 + heat * .5).multiplyScalar(pulse); e.set(0, .005, .37).applyMatrix4(x.matrixWorld); flare({ pos: e, size: .3 + heat * .55, once: true, hold: true, color: [1.1 + heat * 2, .12 + heat * .35, .02] }); if (heat > .1) shineAt(e, .4, heat * .7, 1, .2, .05, 1.4);
     if (worn > .4 && Math.random() < dt * 9) { a.copy(w.at).add(r3(.12)); puff(a, .28, { life: .7, alpha: .5, tint: [.12, .11, .1], v: V(0, .4, 0) }); }
     if (flying) HIPS.forEach((h, i) => { const f = w.feet[i], pounce = this.mode === 'pounce'; a.set(h.rest.x * (pounce ? 1.1 : .9), .06, h.rest.z * 1.3 + (pounce && h.rest.z > .1 ? .22 : 0)).applyMatrix4(x.matrixWorld); f.at.lerp(a, 1 - Math.exp(-dt * 22)); f.t = 1; f.held = false; }); else w.walk(dt, x.matrixWorld, this.mode === 'run');
-    HIPS.forEach((h, i) => leg(a.copy(h.at).applyMatrix4(x.matrixWorld), w.feet[i].at, c.copy(w.up)));
+    this.limbs();
   }
 }
 // One leg from the hip to the foot, bent upwards at the knee. Adds it to what is drawn this time.
 const u = V(), w = V(), knee = V(), sideways = V(), one = V(SIZE, SIZE, SIZE); let legN = 0;
-function leg(hip, foot, up) {
-  if (!legs.femurs) return; u.copy(foot).sub(hip); let l = u.length(); u.divideScalar(l || 1); l = clamp(l, Math.abs(FEMUR - TIBIA) + .02, FEMUR + TIBIA - .005); w.copy(up).addScaledVector(u, -up.dot(u)); if (w.lengthSq() < 1e-4) w.set(0, 1, 0); w.normalize(); const k = Math.acos(clamp((FEMUR * FEMUR + l * l - TIBIA * TIBIA) / (2 * FEMUR * l), -1, 1));
+function leg(hip, foot, up, chill = null) {
+  if (!legs.femurs) return; for (const i of [legs.femurs, legs.tibias]) chill ? i.cold.setXYZW(legN, chill.x, chill.y, chill.z, chill.w) : i.cold.setXYZW(legN, 0, 0, 6, 0); u.copy(foot).sub(hip); let l = u.length(); u.divideScalar(l || 1); l = clamp(l, Math.abs(FEMUR - TIBIA) + .02, FEMUR + TIBIA - .005); w.copy(up).addScaledVector(u, -up.dot(u)); if (w.lengthSq() < 1e-4) w.set(0, 1, 0); w.normalize(); const k = Math.acos(clamp((FEMUR * FEMUR + l * l - TIBIA * TIBIA) / (2 * FEMUR * l), -1, 1));
   knee.copy(hip).addScaledVector(u, Math.cos(k) * FEMUR).addScaledVector(w, Math.sin(k) * FEMUR); sideways.crossVectors(w, u).normalize(); bone(legs.femurs, hip, knee); bone(legs.tibias, knee, foot); legN++;
 }
 const Y = V(), Z = V(); function bone(mesh, from, to) { Y.copy(to).sub(from).normalize(); Z.crossVectors(sideways, Y); m.makeBasis(sideways, Y, Z).scale(one).setPosition(from); mesh.setMatrixAt(legN, m); }
@@ -152,12 +158,12 @@ export const crawlers = Array.from({ length: 5 }, () => new Crawler());
 export function crawl(door, hp = 60, late = 0) { const x = crawlers.find(f => !f.alive); if (x) x.start(door, hp, late); return x; }
 // Before the machines move, and after: the legs are gathered afresh for every picture.
 export function before() { legN = 0; turned(); }
-export function after() { if (!legs.femurs) return; for (const i of [legs.femurs, legs.tibias]) { i.count = legN; i.visible = legN > 0; if (legN) i.instanceMatrix.needsUpdate = true; } }
+export function after() { if (!legs.femurs) return; for (const i of [legs.femurs, legs.tibias]) { i.count = legN; i.visible = legN > 0; if (legN) i.instanceMatrix.needsUpdate = i.cold.needsUpdate = true; } }
 
 // ---- rockets the gunship sends. Slow enough to shoot down.
 class Rocket extends Foe {
   constructor() { super(); Object.assign(this, { kind: 'rocket', name: 'Rocket', r: .42, size: .3, skin: 0, v: V(), glow: { value: new THREE.Color(9, 2.4, .4) } }); }
-  build() { this.mesh = hide(new THREE.Group()); this.mesh.add(part('dart', skin), part('dartlit', lit(this.glow))); this.mesh.scale.set(.42, .42, .8); }
+  build() { this.mesh = hide(new THREE.Group()); this.mesh.add(part('dart', skin(this)), part('dartlit', lit(this.glow))); this.mesh.scale.set(.42, .42, .8); }
   start(from, out) { Object.assign(this, { alive: true, doomed: 0, hp: 1, full: 1, t: 0, hot: true }); this.pos.copy(from); this.v.copy(out); this.mesh.visible = true; }
   die(big) { this.gone(); explode(this.pos, .42 * big); }
   step(dt, t, events) {
@@ -170,10 +176,10 @@ export const rockets = Array.from({ length: 8 }, () => new Rocket());
 // ---- the gunship
 const WIDE = 1.75, LOW = .35, CORE = V(0, -.01, .585), GUNS = [V(.33, -.34, .12), V(-.33, -.34, .12)], FANS = [V(.98, .14, -.06), V(-.98, .14, -.06)], HINGE = .30;
 class Heavy extends Foe {
-  constructor() { super(); Object.assign(this, { kind: 'heavy', name: 'Gunship', r: 1.3, size: 2, skin: .7, strong: true, v: V(), goal: V(), glow: { value: new THREE.Color() }, hotCore: { value: new THREE.Color() }, lean: { x: 0, y: 0 }, inverse: new M4(), local: new THREE.Ray() }); }
+  constructor() { super(); Object.assign(this, { kind: 'heavy', name: 'Gunship', r: 1.3, size: 2, skin: .7, grain: 3.4, strong: true, v: V(), goal: V(), glow: { value: new THREE.Color() }, hotCore: { value: new THREE.Color() }, lean: { x: 0, y: 0 }, inverse: new M4(), local: new THREE.Ray() }); }
   build() {
-    const x = this.mesh = hide(new THREE.Group()), S = this.scale = 1.18; x.scale.setScalar(S); x.add(part('heavy', skin), part('heavylit', lit(this.glow)), this.core = part('core', lit(this.hotCore)));
-    this.shields = [1, -1].map(s => { const p = new THREE.Group(), g = part(s > 0 ? 'shieldr' : 'shieldl', skin); p.position.set(s * HINGE, 0, .7); g.position.set(-s * HINGE, 0, -.7); p.add(g); x.add(p); return p; }); this.guns = GUNS.map(at => { const g = part('gun', skin); g.position.copy(at); x.add(g); return g; });
+    const x = this.mesh = hide(new THREE.Group()), S = this.scale = 1.18, own = skin(this); x.scale.setScalar(S); x.add(part('heavy', own), part('heavylit', lit(this.glow)), this.core = part('core', lit(this.hotCore)));
+    this.shields = [1, -1].map(s => { const p = new THREE.Group(), g = part(s > 0 ? 'shieldr' : 'shieldl', own); p.position.set(s * HINGE, 0, .7); g.position.set(-s * HINGE, 0, -.7); p.add(g); x.add(p); return p; }); this.guns = GUNS.map(at => { const g = part('gun', own); g.position.copy(at); x.add(g); return g; });
   }
   start(door, hp) { Object.assign(this, { door, inside: false, alive: true, doomed: 0, hp, full: hp, sore: 0, t: 0, open: 0, act: 'enter', left: 1.6, turnOf: 0, shots: 0, dying: 0, hot: false, coreHurt: 0, stun: 0, spin: 0, lost: false }); this.pos.copy(door.from); this.v.copy(door.n); inFront(door, WIDE + 1, WIDE, LOW, this.goal); this.mesh.visible = true; for (const s of this.shields) s.visible = true; }
   coreAt(out) { return out.copy(CORE).applyMatrix4(this.mesh.matrixWorld); }

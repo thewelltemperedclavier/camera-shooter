@@ -72,16 +72,18 @@ export function shot(i = 0) {
   if (i === 1) { play(any('shotgun', 4), { gain: rand(.94, 1.06), rate: rand(.97, 1.03) }); play('rack', { wait: .165, rate: rand(.98, 1.03) }); play(any('case', 5), { wait: rand(.72, .95), pan: rand(.2, .5), gain: .8, rate: .62 }); return; }
   if (i === 2) { play(any('rail', 3), { rate: rand(.98, 1.03) }); play('railup', { wait: .05 }); return; }
   if (i === 3) { play(any('lob', 3), { gain: rand(.94, 1.06), rate: rand(.97, 1.03) }); play('drum', { wait: .06 }); return; }
+  if (i === 4) { play(any('arc', 4), { gain: rand(.94, 1.06), rate: rand(.96, 1.04) }); return; }
+  if (i === 5) { play(any('frost', 4), { gain: rand(.9, 1.06), rate: rand(.95, 1.05) }); return; }
   play(any('rifle', 6), { gain: rand(.9, 1.08), rate: rand(.975, 1.025) }); ring = play('tail', { wait: .112 });      // the echo is only heard after the last shot
   play(any('case', 5), { wait: rand(.45, .7), pan: rand(.15, .5), gain: rand(.5, 1) });
 }
 export const begin = () => { play('raise', { wait: .25 }); };
 // Reloading and changing guns: what is heard when, in parts of the time the reload takes. rate: heavier things sound lower.
-const LOADS = [[['mag_out', .184, 1], ['mag_in', .6, 1], ['bolt', .721, 1], ['raise', .82, 1]], [['mag_out', .184, .9], ['mag_in', .6, .9], ['rack', .826, 1], ['raise', .84, 1]], [['mag_out', .184, 1.14], ['mag_in', .6, 1.12], ['railup', .64, 1.25], ['raise', .82, 1]], [['mag_out', .184, .76], ['mag_in', .6, .76], ['drum', .76, .92], ['raise', .84, .92]]];
+const LOADS = [[['mag_out', .184, 1], ['mag_in', .6, 1], ['bolt', .721, 1], ['raise', .82, 1]], [['mag_out', .184, .9], ['mag_in', .6, .9], ['rack', .826, 1], ['raise', .84, 1]], [['mag_out', .184, 1.14], ['mag_in', .6, 1.12], ['railup', .64, 1.25], ['raise', .82, 1]], [['mag_out', .184, .76], ['mag_in', .6, .76], ['drum', .76, .92], ['raise', .84, .92]], [['mag_out', .184, 1.08], ['mag_in', .6, 1.06], ['arcup', .63, 1], ['raise', .84, 1]], [['mag_out', .184, .96], ['vent', .2, 1], ['mag_in', .6, .94], ['vent', .63, 1.25], ['raise', .84, 1]]];
 export function reload(i = 0, time = 1.9) { quiet(); change_ = [play('lower'), ...LOADS[i].map(([name, at, rate]) => play(name, { wait: Math.max(0, at * time - (name === 'mag_in' ? .32 / rate : 0)), rate }))]; }
 const quiet = () => { for (const v of change_) cut(v); change_ = []; };
 export const change = () => { quiet(); play('lower', { rate: 1.12 }); };
-export const raise = (i = 0) => { play('raise', { rate: [1, .94, 1.06, .88][i] }); if (i === 1) play('rack', { wait: .1, gain: .7 }); if (i === 2) play('railup', { wait: .05, gain: .7, rate: 1.3 }); if (i === 3) play('drum', { wait: .14, gain: .8 }); };
+export const raise = (i = 0) => { play('raise', { rate: [1, .94, 1.06, .88, 1.02, .94][i] }); if (i === 1) play('rack', { wait: .1, gain: .7 }); if (i === 2) play('railup', { wait: .05, gain: .7, rate: 1.3 }); if (i === 3) play('drum', { wait: .14, gain: .8 }); if (i === 4) play('arcup', { wait: .06, gain: .8, rate: 1.1 }); if (i === 5) play('vent', { wait: .1, gain: .6, rate: 1.15 }); };
 export const clank = (at, hard) => { play(any('clank', 3), { at, gain: Math.min(1.2, .35 + hard * .12), rate: rand(.92, 1.1) }); };
 export function dry() { if (!ac || ac.currentTime - clickAt < .15) return; clickAt = ac.currentTime; play('dry'); }
 export const mark = kind => { play(kind === 'kill' ? 'kill' : kind === 'head' ? 'head' : 'tick', { rate: rand(.97, 1.03) }); };
@@ -116,12 +118,15 @@ function tread(z, dt) {
   if (z.strong) at2('body', z.pos, { gain: .5, rate: rand(.7, .8), near: 6 }); else if (!fast && Math.random() < .4) at2('drag', z.pos, { gain: .9, near: 4 }); else at2('foot', z.pos, { gain: fast ? 1.5 : .9, near: fast ? 6 : 4, rate: rand(.9, 1.1) });
 }
 // ---- walls that burst, and the machines that come through
-const at2 = (name, at, more) => { const n = counts[name] ||= Object.keys(clips).filter(k => k.replace(/\d+$/, '') === name && /\d$/.test(k)).length; return play(n ? any(name, n) : name, { at, rate: rand(.95, 1.05), ...more }); }, counts = {}; let bricksAt = 0, burstAt = 0, moanAt = 0, wind = null;
+const at2 = (name, at, more) => { const n = counts[name] ||= Object.keys(clips).filter(k => k.replace(/\d+$/, '') === name && /\d$/.test(k)).length; return play(n ? any(name, n) : name, { at, rate: rand(.95, 1.05), ...more }); }, counts = {}; let clinkAt = 0, bricksAt = 0, burstAt = 0, moanAt = 0, wind = null;
 export const more = {
   thump: (at, n) => at2('thump', at, { gain: .7 + n * .15, near: 7, fade: .4 }), breach: (at, big) => { at2('breach', at, { near: 8, fade: .4, rate: big ? rand(.8, .86) : rand(.95, 1.05) }); }, brick: (at, hard) => { if (!ac || ac.currentTime - bricksAt < .05) return; bricksAt = ac.currentTime; at2('brick', at, { gain: Math.min(1, .3 + hard * .1), rate: rand(.85, 1.2) }); },
   whine: at => at2('whine', at, { follow: true, near: 7 }), land: at => at2('land', at), jump: at => at2('jump', at), hiss: at => at2('hiss', at, { follow: true, near: 7 }), scurry: at => at2('scurry', at, { follow: true }),
   burst: at => { if (!ac || ac.currentTime - burstAt < .06) return; burstAt = ac.currentTime; at2('gunburst', at, { near: 7 }); }, rocket: at => at2('launch', at, { near: 7 }), blast: at => at2('blast', at, { near: 8, fade: .4 }),
   power: on => { play(on ? 'powerdown' : 'powerup'); if (on) play('switch', { wait: .55, pan: .2 }); }, scanned: () => play('scan', { rate: rand(.97, 1.03) }), mapped: () => play('mapped'), bossDown: () => play('cleared', { wait: 1.9 }),
+  // lightning and ice
+  zapped: (at, i) => at2('shock', at, { near: 7, gain: [1, .7, .5][i], wait: i * .035 }), singe: at => at2('shock', at, { near: 5, gain: .6, rate: rand(.8, .95) }), ice(at, hard) { at2('icehit', at, { near: 5, gain: hard ? .8 : 1 }); }, froze: at => at2('freeze', at, { near: 8 }), thawed: at => at2('icehit', at, { near: 6, gain: .7, rate: rand(.7, .8) }),
+  shatter: (at, big) => at2('shatter', at, { near: 9, fade: .5, rate: rand(.95, 1.05) * (big < .6 ? 1.18 : 1) }), clink(at, hard) { if (!ac || ac.currentTime - clinkAt < .045) return; clinkAt = ac.currentTime; at2('clink', at, { gain: Math.min(.9, .12 + hard * .1), rate: rand(.85, 1.25) }); },
   // the night with the dead
   nightfall() { play('dusk'); wind = play('night', { loop: true, wait: 1.2, gain: .001 }); if (wind) { wind.loud.a = wind.loud.b = .001; set(wind.loud, .75, ac.currentTime + 1.2, 3); } },
   sunrise() { cut(wind, 2.5); wind = null; play('dawn', { wait: .25 }); }, wave: last => { play(last ? 'wavelast' : 'wave', { wait: .1 }); }, thunder: wait => { play(any('thunder', 2), { wait, pan: rand(-.5, .5), gain: rand(.6, 1), rate: rand(.9, 1.05) }); },

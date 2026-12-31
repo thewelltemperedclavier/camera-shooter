@@ -3,7 +3,7 @@ import * as THREE from './vendor/three.module.js';
 import { near, gunLens, lens, stage, painted, bendingShadow, picture, model, room, calm, gunView, NEAR_GLSL, ROOM_GLSL, light, renderer } from './scene.js';
 import { UNIT, gunSmoke, gunFlare, rand } from './effects.js';
 import { lamp, view } from './film.js';
-import { ARMS, RIFLE, SHOTGUN, RAILGUN, LAUNCHER } from './arms.js';
+import { ARMS, RIFLE, SHOTGUN, RAILGUN, LAUNCHER, ARCGUN, FREEZER } from './arms.js';
 import * as set from './wall.js';
 
 const V3 = THREE.Vector3, Q4 = THREE.Quaternion;
@@ -18,6 +18,8 @@ const FEEL = [
   { back: 17, up: 3.1, roll: [.9, 1.9], side: [.3, .8], heat: .3, lit: .07, bright: [1.3, 1.8], glare: [.5, .65], color: [1, .6, .26], clicks: [[.215, -1.8], [.60, 3.8], [.85, 1.3], [.93, -1.6]], cal: '12 GA', ink: '#ffb070', dim: '#1f0f06' },
   { back: 14, up: 1.9, roll: [.3, .9], side: [.1, .4], heat: 0, lit: .13, bright: [.9, 1.1], glare: [.3, .36], color: [.4, .92, 1], clicks: [[.215, -1.5], [.60, 3.2]], cal: 'CELL', ink: '#8ff2e4', dim: '#06201d' },
   { back: 13, up: 2.3, roll: [.6, 1.4], side: [.2, .6], heat: .12, lit: .05, bright: [.5, .8], glare: [.25, .35], color: [1, .68, .36], clicks: [[.215, -2], [.60, 4.6], [.76, .9]], cal: '40 MM', ink: '#ffc27a', dim: '#1b1407' },
+  { back: 8.4, up: 1.15, roll: [.4, 1.1], side: [.15, .5], heat: 0, lit: .10, bright: [.8, 1], glare: [.08, .12], color: [.58, .52, 1], clicks: [[.215, -1.5], [.60, 3.2]], cal: 'VOLT', ink: '#bdb6ff', dim: '#0e0b24' },
+  { back: 4.4, up: .5, roll: [.2, .6], side: [.08, .3], heat: 0, lit: .06, bright: [.3, .42], glare: [.05, .08], color: [.5, .86, 1], clicks: [[.215, -1.7], [.60, 3.4]], cal: 'CRYO', ink: '#a5ecff', dim: '#06202a' },
 ];
 
 // ---- light on the gun: a steady key from over the left shoulder with shadows, and the flash at the muzzle
@@ -48,7 +50,9 @@ const screen = new THREE.Mesh(new THREE.PlaneGeometry(.5, .3), nearShader({ t: {
 screen.position.set(-.44, .33, .98).add(new V3(0, 0, .0325).applyEuler(new THREE.Euler(-.3, 0, 0)).multiplyScalar(.74)); screen.rotation.x = -.3; screen.scale.setScalar(.74); screen.frustumCulled = false; held.add(screen); const screenY = screen.position.y;
 
 // ---- the sight: real glass, with a mark that sits out at the target like a real holographic sight. Each gun has its own mark:
-// 0 a ring, 1 a broken ring as wide as the pellets spread, 2 a fine cross, 3 a chevron with marks for further away, -1 none.
+// 0 a ring, 1 a broken ring as wide as the pellets spread, 2 a fine cross, 3 a chevron with marks for further away, 4 three arcs,
+// 5 six strokes like a snowflake, -1 none.
+const CLEAR = { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor };
 const uSize = { value: .05 }, sightGlass = (kind, ink) => nearShader({ ...light, uRing: { value: 1 }, uKind: { value: kind }, uInk: { value: new V3(...ink) }, uSize }, 'varying vec2 vUv; varying vec3 vRay, vN, vP; void main() { vUv = uv; vec4 p = modelViewMatrix * vec4(position, 1.); vP = p.xyz; vN = normalize(normalMatrix * normal); vec3 eye = (inverse(modelViewMatrix) * vec4(0., 0., 0., 1.)).xyz; vRay = position - eye; gl_Position = throughGunLens(p); }', ROOM_GLSL + `varying vec2 vUv; varying vec3 vRay, vN, vP; uniform float uRing, uSize; uniform int uKind; uniform vec3 uInk;
 void main() {
   vec2 a = vRay.xy / -vRay.z, q = abs(a); float r = length(a), px = fwidth(r) * .9 + .00025, w = .00062 + px * .5, k = 0., halo = exp(-r * 420.) * .12, dot_ = 1. - smoothstep(.0011, .0011 + px, r), m = max(q.x, q.y), l = min(q.x, q.y); vec3 v = normalize(-vP), n = normalize(vN); if (dot(n, v) < 0.) n = -n;
@@ -56,13 +60,35 @@ void main() {
   else if (uKind == 1) { float t = abs(fract(atan(a.y, a.x) / 1.5707963 + .5) - .5); k = max((1. - smoothstep(w * 1.25, w * 1.25 + px, abs(r - uSize))) * step(.075, t), dot_); halo += exp(-abs(r - uSize) * 200.) * .06; }
   else if (uKind == 2) { float cross_ = (1. - smoothstep(w * .8, w * .8 + px, l)) * step(.0045, m) * (1. - step(.034, m)), tick = (1. - smoothstep(w * .7, w * .7 + px, abs(fract(q.x / .0085 + .5) - .5) * .0085)) * step(.004, q.x) * step(q.x, .031) * step(q.y, .0022); k = max(max(cross_, tick), dot_); halo += exp(-l * 700.) * step(m, .034) * .05; }
   else if (uKind == 3) { float up = a.y + q.x * 1.15, y = -a.y - .013, i = clamp(floor(y / .0125 + .5), 0., 2.); k = (1. - smoothstep(w * 1.2, w * 1.2 + px, abs(up))) * step(q.x, .0125); k = max(k, (1. - smoothstep(w, w + px, abs(y - i * .0125))) * step(q.x, .0082 - i * .0019)); halo += exp(-r * 130.) * .06; }
+  else if (uKind == 4) { float t = abs(fract(atan(a.x, a.y) * .4774648) - .5); k = max((1. - smoothstep(w * 1.3, w * 1.3 + px, abs(r - .031))) * step(.17, t), dot_); halo += exp(-abs(r - .031) * 220.) * step(.17, t) * .08; }
+  else if (uKind == 5) { float t = atan(a.x, a.y) * .9549297, c = (fract(t + .5) - .5) / .9549297, off = abs(sin(c)) * r, on = step(.011, r) * (1. - step(.0255, r)); k = max((1. - smoothstep(w, w + px, off)) * on, dot_); float barb = abs(off - (r - .0165) * .8); k = max(k, (1. - smoothstep(w * .8, w * .8 + px, barb)) * step(.0165, r) * (1. - step(.0215, r))); halo += exp(-off * 420.) * on * .06; }
   float f = .035 + .9 * pow(1. - abs(dot(n, v)), 5.); vec2 e = abs(vUv - .5) * 2.; float rim = smoothstep(.86, 1., max(e.x, e.y));
-  vec3 c = roomShine(v, n, .06) * f * vec3(.75, 1., 1.05) + (uKind < 0 ? vec3(0.) : uInk * (k + halo) * uRing) + vec3(.02, .05, .055) * rim; gl_FragColor = vec4(c, .05 + rim * .25); }`, { transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
-const MARKS = [[0, [9, 1.1, .25]], [1, [9, 1.3, .25]], [2, [1.2, 8, 6.6]], [3, [9, 4.4, .6]]];
+  vec3 c = roomShine(v, n, .06) * f * vec3(.75, 1., 1.05) + (uKind < 0 ? vec3(0.) : uInk * (k + halo) * uRing) + vec3(.02, .05, .055) * rim; gl_FragColor = vec4(c, .05 + rim * .25); }`, { ...CLEAR, side: THREE.DoubleSide });
+const MARKS = [[0, [9, 1.1, .25]], [1, [9, 1.3, .25]], [2, [1.2, 8, 6.6]], [3, [9, 4.4, .6]], [4, [4.4, 4, 10]], [5, [1.6, 7, 10]]];
 
-// ---- the rail gun's lights: they run out to the muzzle as it charges, and its battery shows the shots that are left
-const charge = { value: 1 }, cells = { value: 1 }, burst = { value: 0 }, lights = level => nearShader({ uLevel: level, uBurst: burst }, 'varying float vAt; varying vec3 vN, vP; void main() { vAt = uv.x; vec4 p = modelViewMatrix * vec4(position, 1.); vP = p.xyz; vN = normalMatrix * normal; gl_Position = throughGunLens(p); }',
-  'varying float vAt; varying vec3 vN, vP; uniform float uLevel, uBurst; void main() { float f = max(0., dot(normalize(vN), normalize(-vP))), on = smoothstep(vAt - .05, vAt + .03, uLevel), edge = exp(-pow((uLevel - vAt) * 9., 2.)) * step(uLevel, .985); vec3 c = vec3(.012, .05, .046) + vec3(.16, 1.5, 1.25) * on * (1.1 + edge * 1.6) + vec3(1.2, 2.6, 2.6) * uBurst; gl_FragColor = vec4(c * (.45 + .8 * f * f), 1.); }');
+// ---- lights on the rail gun, the arc gun and the freeze gun: they run out to the muzzle as it charges, and what is lit on the magazine shows
+// the shots that are left. Three colours for each: off, on, and as it fires.
+const LIT = { [RAILGUN]: [[.012, .05, .046], [.16, 1.5, 1.25], [1.2, 2.6, 2.6]], [ARCGUN]: [[.016, .013, .05], [.62, .52, 2.4], [1.8, 1.7, 4.2]], [FREEZER]: [[.010, .04, .055], [.2, 1.0, 1.6], [.6, 1.3, 1.8]] };
+const charge = { value: 1 }, cells = { value: 1 }, burst = { value: 0 }, clock = { value: 0 }, power = { value: 1 }, lights = (level, [off, on, fires]) => nearShader({ uLevel: level, uBurst: burst, uOff: { value: new V3(...off) }, uOn: { value: new V3(...on) }, uFires: { value: new V3(...fires) } }, 'varying float vAt; varying vec3 vN, vP; void main() { vAt = uv.x; vec4 p = modelViewMatrix * vec4(position, 1.); vP = p.xyz; vN = normalMatrix * normal; gl_Position = throughGunLens(p); }',
+  'varying float vAt; varying vec3 vN, vP; uniform float uLevel, uBurst; uniform vec3 uOff, uOn, uFires; void main() { float f = max(0., dot(normalize(vN), normalize(-vP))), on = smoothstep(vAt - .05, vAt + .03, uLevel), edge = exp(-pow((uLevel - vAt) * 9., 2.)) * step(uLevel, .985); vec3 c = uOff + uOn * on * (1.1 + edge * 1.6) + uFires * uBurst; gl_FragColor = vec4(c * (.45 + .8 * f * f), 1.); }');
+
+// ---- the arc gun's glass ball: threads of light that wander from the pin in the middle to the glass, and reach forward as it fires
+const BALL = new V3(0, .2, .93), ballLook = () => nearShader({ ...light, uTime: clock, uBurst: burst, uPower: power, uMid: { value: BALL } }, 'varying vec3 vAt, vRay, vN, vP; uniform vec3 uMid; void main() { vec4 p = modelViewMatrix * vec4(position, 1.); vP = p.xyz; vN = normalize(normalMatrix * normal); vAt = (position - uMid) / .285; vRay = position - (inverse(modelViewMatrix) * vec4(0., 0., 0., 1.)).xyz; gl_Position = throughGunLens(p); }', ROOM_GLSL + `varying vec3 vAt, vRay, vN, vP; uniform float uTime, uBurst, uPower;
+float h(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
+float z(float x) { float i = floor(x), f = x - i; f = f * f * (3. - 2. * f); return mix(h(i), h(i + 1.), f) - .5; }
+void main() {
+  vec3 d = normalize(vRay), P = vAt, c = vec3(0.), v = normalize(-vP), N = normalize(vN); if (dot(N, v) < 0.) N = -N; float mid = length(P - d * dot(P, d));
+  for (int i = 0; i < 6; i++) {
+    float k = float(i), y = sin(uTime * (.41 + k * .07) + k * 1.9) * .82, w = k * 2.4 + uTime * (.5 + .16 * k) * (i % 2 == 0 ? 1. : -1.); vec3 E = vec3(cos(w) * sqrt(1. - y * y), y, sin(w) * sqrt(1. - y * y)); E = normalize(mix(E, vec3(E.xy * .5, -1.), min(.85, uBurst))); float b = dot(d, E), s = clamp((dot(E, P) - b * dot(d, P)) / max(.02, 1. - b * b), .1, 1.), far = uTime * 7. + k * 13.;
+    vec3 q = E * s + vec3(z(s * 6. + far), z(s * 6. - far + 31.), z(s * 7. + far + 57.)) * .5 * s * (1.15 - s); float off = length(cross(q - P, d)), beat = .55 + .9 * h(floor(uTime * 13.) + k * 3.7), thin = .0024 / (off * off + .0009) + .010 / (off + .05); c += mix(vec3(2.1, .75, 1.9), vec3(.55, .5, 2.2), smoothstep(.1, .6, s)) * thin * beat * .34; vec3 o = P - E; c += vec3(1.1, 1., 3.) * exp(-dot(o, o) * 45.) * beat * .7; }
+  c = c * uPower * (1. + 2.2 * uBurst) + vec3(1.6, 1.1, 2.8) * exp(-mid * mid * 34.) * (.5 + uBurst * 2.) * uPower + vec3(.05, .04, .16) * uPower; float f = .04 + .96 * pow(1. - abs(dot(N, v)), 4.); c += roomShine(v, N, .05) * f; gl_FragColor = vec4(c, .16 + f * .35); }`, CLEAR);
+// The ice that has grown over the freeze gun's nozzle.
+const iceLook = () => nearShader({ ...light }, 'varying vec3 vN, vP, vAt; void main() { vec4 p = modelViewMatrix * vec4(position, 1.); vP = p.xyz; vN = normalMatrix * normal; vAt = position; gl_Position = throughGunLens(p); }', ROOM_GLSL + `varying vec3 vN, vP, vAt;
+float h(vec3 p) { p = fract(p * .3183099 + .1) * 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float n3(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f); return mix(mix(mix(h(i), h(i + vec3(1., 0., 0.)), f.x), mix(h(i + vec3(0., 1., 0.)), h(i + vec3(1., 1., 0.)), f.x), f.y), mix(mix(h(i + vec3(0., 0., 1.)), h(i + vec3(1., 0., 1.)), f.x), mix(h(i + vec3(0., 1., 1.)), h(i + 1.), f.x), f.y), f.z); }
+void main() {
+  vec3 N = normalize(vN), v = normalize(-vP); if (dot(N, v) < 0.) N = -N; float on = dot(N, v), f = .05 + .95 * pow(1. - on, 4.), cloud = n3(vAt * 14.), crack = smoothstep(.09, .0, abs(n3(vAt * 9. + 5.) - .5)); vec3 here = roomDiffuse(N) * .8 + roomDiffuse(-v) * .35;
+  vec3 c = here * mix(vec3(.42, .66, .82), vec3(.92, .97, 1.), clamp(cloud * .8 + crack * .6, 0., 1.)) + roomShine(v, N, .1) * f * 1.5; float a = clamp(.42 + cloud * .3 + f + crack * .2, 0., 1.); gl_FragColor = vec4(c * a, a); }`, CLEAR);
 
 const muzzle = new THREE.Object3D(); held.add(muzzle); muzzle.add(flashLight); flashLight.position.set(-.5, .9, 1.4);
 export async function load() {
@@ -74,11 +100,11 @@ export async function load() {
     add(r.parts, 'near', g.near, A, r.g); add(r.parts, 'far', g.far, B, r.g); add(r.parts, 'bolt', g.bolt, A, r.g); add(r.parts, 'handle', g.handle, A, r.g); add(r.parts, 'trigger', g.trigger, A, r.g); add(r.parts, 'mag', g.mag, B, r.mag); pane(r, 'glass', g.glass, ...MARKS[RIFLE]);
     add(hands, 'right', g.right, painted(h, { nearby: true, shade: shadeRight, cloth: .9 }), held); add(hands, 'left', g.left, painted(h, { nearby: true, shade: shadeLeft, bend, cloth: .9 }), left).customDepthMaterial = bendingShadow(bend);
     unpack(m.info.hold, hip); unpack(m.info.left, grip.hold); unpack(m.info.leftMag, grip.mag);
-  })(), ...[SHOTGUN, RAILGUN, LAUNCHER].map(async i => {
+  })(), ...[SHOTGUN, RAILGUN, LAUNCHER, ARCGUN, FREEZER].map(async i => {
     const r = rigs[i], [m, maps] = await Promise.all([model(r.arm.id + '.bin'), pic(r.arm.id)]), g = m.parts, skin = own(maps); r.info = m.info;
     for (const n of ['body', 'slide', 'bolt', 'trigger', 'mag', 'drum']) if (g[n]) add(r.parts, n, g[n], skin, n === 'mag' || n === 'drum' ? r.mag : r.g);
     if (r.parts.drum) r.parts.drum.position.y = r.info.drum; pane(r, 'glass', g.glass, ...MARKS[i]); if (g.glass2) pane(r, 'glass2', g.glass2, -1, [0, 0, 0]);
-    if (g.glow) { add(r.parts, 'glow', g.glow, lights(charge), r.g).castShadow = false; add(r.parts, 'magglow', g.magglow, lights(cells), r.mag).castShadow = false; }
+    const bare = (name, mat, parent = r.g, order = 0) => { const q = add(r.parts, name, g[name], mat, parent); q.castShadow = q.receiveShadow = false; q.renderOrder = order; }; if (g.glow) { bare('glow', lights(charge, LIT[i])); bare('magglow', lights(cells, LIT[i]), r.mag); } if (g.gauge) bare('gauge', lights(cells, LIT[i])); if (g.ball) bare('ball', ballLook(), r.g, 28); if (g.ice) bare('ice', iceLook(), r.g, 27);
   })]);
   ready = true; use(RIFLE); showAmmo(30, 30);
 }
@@ -126,6 +152,14 @@ const petals = () => 3 + (Math.random() * 4 | 0), FIRE = [
     gunFlare({ pos: p, size: rand(1.7, 2.3) * s, turn: rand(0, 6.28), kind: petals(), life: .05, hold: true, color: [3, 2.4, 1.9] }); gunFlare({ pos: p, size: rand(2.8, 3.4) * s, life: .07, color: [1, .42, .12] });
     for (let i = 0; i < (calm ? 1 : 5); i++) gunSmoke(p, rand(1.6, 2.8) * s, { v: new V3(rand(-1, 1), rand(.1, 1.2), rand(-6, -1.5)), life: rand(.7, 1.35), alpha: .46, bright: 1.05, tint: [.55, .54, .52] });
   },
+  (p, s) => {
+    gunFlare({ pos: p, size: rand(3, 3.8) * s, kind: 1, turn: rand(-.5, .5), life: .12, color: [1.5, 1.4, 4.4] }); gunFlare({ pos: p, size: 3.4 * s, life: .15, color: [.34, .3, 1.3] }); gunFlare({ pos: p, size: .4 * s, grow: 5, kind: 2, life: .16, ease: 2, color: [.7, .65, 2.2] });
+    if (!calm) gunSmoke(p, rand(.9, 1.4) * s, { v: new V3(rand(-.6, .6), rand(.2, .9), rand(-2, -.5)), life: rand(.35, .6), alpha: .12, bright: 1.5, tint: [.6, .58, .75] });
+  },
+  (p, s) => {
+    gunFlare({ pos: p, size: rand(1.8, 2.3) * s, kind: 1, turn: rand(0, 3), life: .07, color: [.8, 1.9, 2.7] }); gunFlare({ pos: p, size: 2.1 * s, life: .08, color: [.12, .4, .62] });
+    for (let i = 0; i < (calm ? 1 : 2); i++) gunSmoke(p, rand(1, 1.8) * s, { v: new V3(rand(-.7, .7), rand(-.5, .5), rand(-6, -2)), lift: -1.2, life: rand(.4, .8), alpha: .3, bright: 1.35, tint: [.72, .84, .95] });
+  },
 ];
 export function shoot() {
   const f = cur.feel, k = 1 - aimK * .5; back.v += f.back * (1 - aimK * .35); rise.v += f.up * k; shotSide = Math.random() < .62 ? shotSide : -shotSide; rollS.v += shotSide * span(f.roll) * k; sideS.v += shotSide * span(f.side) * k; flashFor = f.lit; boltBack = 1; hot = Math.min(1, hot + f.heat); shotAge = 0; ejected = false; turns++; if (!ready) return;
@@ -137,7 +171,7 @@ const from = new V3(), to = new V3();
 // reload: 0, or progress from 0 to 1. turn: how fast the view is turning {x, y}. aiming: 0 to 1. dry: the magazine is empty.
 // stow: 0 in the hands, 1 lowered out of sight, for changing guns. full: how much of the magazine is left, 0 to 1.
 export function draw(t, dt, { reload = 0, turn = { x: 0, y: 0 }, aiming = 0, dry = false, stow = 0, full = 1 } = {}) {
-  hold.visible = ready; if (!ready) return; const aspect = W / H, P = cur.parts, info = cur.info; near.quaternion.copy(lens.quaternion); shotAge += dt; const busy = reload || stow || shotAge < .6;
+  hold.visible = ready; if (!ready) return; clock.value = t % 1000; const aspect = W / H, P = cur.parts, info = cur.info; near.quaternion.copy(lens.quaternion); shotAge += dt; const busy = reload || stow || shotAge < .6;
   hands.left.visible = hands.right.visible = left.visible = playing; if (every && (++shadowAge >= every || busy)) { shadowAge = 0; renderer.shadowMap.needsUpdate = true; }
   if (!playing) { menuPose(t, dt, aspect); return; }
   gunLens.aspect = aspect; aimK += (aiming - aimK) * (1 - Math.exp(-dt * 13)); if (aiming && aimK > .995) aimK = 1; const k = smooth(aimK), live = calm ? 0 : 1; gunLens.fov = 50 - 9 * k; gunLens.updateProjectionMatrix(); uSize.value = (cur.arm.cone?.[1] ?? .05) / view.y * Math.tan(gunLens.fov * Math.PI / 360);
@@ -165,6 +199,12 @@ export function draw(t, dt, { reload = 0, turn = { x: 0, y: 0 }, aiming = 0, dry
   if (P.slide) {      // the pump, with the left hand on it: back to throw out the shell, forward for the next
     const pump = Math.max(ramp(shotAge, .16, .25) * (1 - ramp(shotAge, .34, .43)), r ? ramp(r, .83, .87) * (1 - ramp(r, .905, .945)) : 0); P.slide.position.z = pump * .45; P.bolt.position.z = pump * .5; left.position.z += pump * .45 * (1 - toMag); held.rotation.x -= pump * .035; held.rotation.z += pump * .03; held.position.z += pump * .06;
     if (!ejected && shotAge > .22) { ejected = true; held.updateWorldMatrix(true, false); eject(spent.red, 5.2, 4.6, .55); }
+  } else if (P.ball) {      // the arc gun: light runs through its coils after every shot, and now and then a spark jumps between its prongs
+    charge.value = r > .2 && r < .64 ? Math.max(0, 1.05 - (r - .2) * 14) : r >= .64 ? (r - .64) / .3 * 1.05 : Math.min(1.05, shotAge / .3); cells.value = (r > .4 ? 1 : full) + .05; burst.value = Math.max(0, 1 - shotAge / .16); power.value += ((r > .2 && r < .62 || dry ? .12 : 1) - power.value) * (1 - Math.exp(-dt * 9));
+    if (!calm && !stow && power.value > .5 && Math.random() < dt * 3.5) { near.worldToLocal(muzzle.getWorldPosition(tmp)); tmp.x += rand(-.02, .02); tmp.y += rand(-.02, .02); gunFlare({ pos: tmp, size: rand(.5, 1) * UNIT, kind: 1, turn: rand(0, 3), life: rand(.05, .1), color: [1.2, 1.1, 3.4] }); }
+  } else if (P.ice) {      // the freeze gun: cold air falls off its nozzle
+    charge.value = 1.05; cells.value = (r > .4 ? 1 : r ? Math.max(0, full - r) : full) + .04; burst.value = Math.max(0, 1 - shotAge / .1) * .6;
+    if (!calm && !stow && (steam += dt * (shotAge < .4 ? 9 : 4)) > 1) { steam = 0; near.worldToLocal(held.localToWorld(tmp.set(rand(-.3, .3), rand(-.34, .1), rand(-5.95, -5.1)))); gunSmoke(tmp, rand(.8, 1.3) * UNIT, { v: new V3(rand(-.12, .12), rand(-.5, -.2), rand(-.1, .2)), lift: -.5, life: rand(.8, 1.4), alpha: .17, drag: .8, bright: 1.35, tint: [.74, .85, .95] }); }
   } else if (P.glow) {      // the rail gun fills up again after every shot, and needs its battery for that
     charge.value = r ? r < .2 ? 1.05 : r < .64 ? Math.max(0, 1.05 - (r - .2) * 14) : (r - .64) / .3 * 1.05 : Math.min(1.05, shotAge / .98); cells.value = (r > .4 ? 1 : full) + .05; burst.value = Math.max(0, 1 - shotAge / .11);
     if (!calm && shotAge < 1 && (steam += dt * 14) > 1) { steam = 0; const i = Math.random() * 5 | 0; near.worldToLocal(held.localToWorld(tmp.set(rand(-.2, .2), .34, -4.12 - i * .55))); gunSmoke(tmp, rand(.7, 1.1) * UNIT, { v: new V3(rand(-.2, .2), rand(.7, 1.2), 0), life: rand(.4, .7), alpha: .2 * (1 - shotAge), drag: .8, bright: 1.4, tint: [.6, .68, .7] }); }
@@ -180,7 +220,7 @@ function menuPose(t, dt, aspect) {
   const s = calm ? 0 : 1, far = 25, P = cur.parts; gunLens.fov = 30; gunLens.aspect = aspect; gunLens.updateProjectionMatrix(); key.color.setRGB(1, .965, .9); key.intensity = 4.4; rim.intensity = 0; light.uGain.value = .62; shownFor += dt; const come = s * Math.exp(-shownFor * 7);      // come: a gun that was just picked swings in
   const h = 2 * far * Math.tan(Math.PI / 12), w = h * aspect; set.setWall(-far, w, h); const off = cur.info.long ? (cur.info.long[0] + cur.info.long[1]) / 2 - 1.26 : 0;
   hold.position.set(.113 * w, .52, -18.5); key.position.x = hold.position.x - 9; key.target.position.x = hold.position.x + 1; hold.rotation.set(0, 0, .36 - come * .5, 'XYZ'); held.position.set(1.15 - .9636 * off, .1 - come * 2.2, .2675 * off); held.rotation.set(.10 + Math.sin(t * .45) * .045 * s + come * .5, -1.30 + Math.sin(t * .33) * .12 * s, Math.sin(t * .27) * .02 * s, 'YXZ'); cur.mag.position.set(0, 0, 0); cur.mag.rotation.set(0, 0, 0); cur.mag.visible = true; shadeGun.value.set(0, 0); flashLight.intensity = 0;
-  if (P.bolt) P.bolt.position.z = 0; if (P.slide) P.slide.position.z = 0; if (P.drum) P.drum.rotation.z = 0; charge.value = Math.min(1.05, shownFor / .8); cells.value = 1.05; burst.value = 0; near.quaternion.identity();
+  if (P.bolt) P.bolt.position.z = 0; if (P.slide) P.slide.position.z = 0; if (P.drum) P.drum.rotation.z = 0; charge.value = Math.min(1.05, shownFor / .8); cells.value = power.value = 1.05; burst.value = 0; near.quaternion.identity();
 }
 export function show(i) { use(i); shownFor = 0; const n = ARMS[i].mag; showAmmo(n, n); }      // another one on the start screen
 // The key light and its shadow, set for the hand-held gun or for the wall.

@@ -1,6 +1,6 @@
 // Fire, smoke, sparks and flashes. Each kind is one instanced mesh, so hundreds cost a handful of draw calls.
 import * as THREE from './vendor/three.module.js';
-import { stage, near, pass, run, target, picture, gunView, NEAR_GLSL, room, renderer } from './scene.js';
+import { stage, near, pass, run, target, picture, gunView, NEAR_GLSL, room, renderer, calm } from './scene.js';
 
 const V3 = THREE.Vector3; const rand = (a, b) => a + Math.random() * (b - a);
 export const UNIT = .08;                                    // the gun is modelled in units of 8 cm
@@ -95,9 +95,29 @@ void main() { float t = vForm.x, s = vForm.y, x = (vUv.x * .5 + .5) * vLong, ben
   float gaps = smoothstep(0., .5, sin(x * 23. + s * 31.) * sin(x * 5.1 + s) * .5 + 1.05 - t * 1.25); vec3 c = vec3(7., 10., 11.) * core + vec3(.22, 1., 1.2) * glow + vec3(.3, 1.7, 1.9) * (one + two) * gaps * (1. - t) * (1. - t) * smoothstep(0., .06, t); gl_FragColor = vec4(c * e, 0.); }`, {}, ADD, false, 22);
 export const beam = (a, b) => beams.add({ t: 0, a: a.clone(), b: b.clone(), seed: Math.random() });
 
-export function clearEffects() { for (const q of [blasts, puffs, gunPuffs, glows, gunGlows, streaks, beams]) q.clear(); }
+// ---- lightning from a to b: straight pieces between random points, with side branches, leaping to another shape many times a second.
+// iForm: which shape it has now, how bright it is, and half the width it may fill at each end, in metres.
+const arcs = new Pool(34, [['iA', 3], ['iB', 3], ['iForm', 4]], `
+varying vec3 vAt; varying vec4 vForm; varying vec2 vLong;
+void main() { vec4 a = modelViewMatrix * vec4(iA, 1.), b = modelViewMatrix * vec4(iB, 1.); float from = 0.; if (a.z > -.12 && b.z < -.12) { from = (-.12 - a.z) / (b.z - a.z); a = mix(a, b, from); } if (b.z > -.12) { gl_Position = vec4(2., 2., 2., 1.); return; }
+  float s = position.x * .5 + .5, wide = mix(iForm.z, iForm.w, s); vec4 p = mix(a, b, s); vec2 d = b.xy / -b.z - a.xy / -a.z; float l = length(d); d = l > 1e-5 ? d / l : vec2(1., 0.); float past = max(.05, -p.z * .006); p.xy += vec2(-d.y, d.x) * position.y * wide + d * position.x * past;
+  vLong = vec2(distance(a, b), iForm.x); vAt = vec3(s + position.x * past / max(vLong.x, .01), position.y * wide, -p.z); vForm = iForm; gl_Position = projectionMatrix * p; }`, `
+varying vec3 vAt; varying vec4 vForm; varying vec2 vLong;
+float h(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
+float z(float x) { float i = floor(x); return mix(h(i), h(i + 1.), x - i) - .5; }
+float way(float x) { float s = vLong.y, n = clamp(vLong.x * 1.3, 3., 9.), k = clamp(x, 0., 1.), room = mix(vForm.z, vForm.w, k) * min(1., min(k, 1. - k) * 5.); return (z(x * n + s) * 1.15 + z(x * n * 2.7 + s * 1.7) * .5 + z(x * n * 7.3 + s * 2.3) * .22) * room; }
+void main() {
+  float x = vAt.x, y = vAt.y, s = vLong.y, px = vAt.z * .0013, wide = mix(vForm.z, vForm.w, clamp(x, 0., 1.)), in_ = smoothstep(1., .72, abs(y) / wide), step_ = .006; if (in_ <= 0.) discard; float here = way(x), lean = (way(x + step_) - here) / (step_ * vLong.x), over = max(0., max(-x, x - 1.)) * vLong.x;
+  float d = length(vec2((y - here) / sqrt(1. + lean * lean), over)), w = .011 + px, k = exp(-d * d / (w * w)), halo = exp(-d / (.05 + px * 2.)) * .42 + exp(-d / .17) * .10;
+  for (int i = 0; i < 3; i++) { float q = float(i) * 7.31 + s, x0 = .08 + .72 * h(q), l = .10 + .22 * h(q + 1.), u = (x - x0) / l; if (u < 0. || u > 1.) continue; float side = h(q + 2.) > .5 ? 1. : -1., b = way(x0) + side * u * wide * (.35 + .5 * h(q + 3.)) + z(x * 31. + q) * wide * .32 * u, e = abs(y - b) * .8, f = (1. - u) * (1. - u); k += exp(-e * e / (w * w * .5)) * f * .55; halo += exp(-e / .045) * f * .16; }
+  gl_FragColor = vec4((vec3(5.2, 5.4, 8.5) * k + vec3(.62, .55, 2.3) * halo) * vForm.y * in_, 0.); }`, {}, ADD, false, 22);
+// life: seconds; wide: half the width at both ends; power: how bright; hold: stays in one shape. a and b may go on moving.
+export const arc = (a, b, o = {}) => arcs.add({ t: 0, life: .2, wide: [.06, .3], power: 1, seed: Math.random() * 90, a: a.clone(), b: b.clone(), ...o });
+
+export function clearEffects() { for (const q of [blasts, puffs, gunPuffs, glows, gunGlows, streaks, beams, arcs]) q.clear(); }
 let dt = 0; const farFirst = (a, b) => b.pos.lengthSq() - a.pos.lengthSq(), flipOn = o => flipStep(dt, o), glowOn = o => glowStep(dt, o), blastWrite = flipWrite(1.55), puffWrite = flipWrite(1.5);
 const beamOn = o => (o.t += dt) < .75, beamWrite = (o, at, n) => { put3(at[0], n, o.a.x, o.a.y, o.a.z); put3(at[1], n, o.b.x, o.b.y, o.b.z); at[2][n * 2] = o.t / .75; at[2][n * 2 + 1] = o.seed; };
+const arcOn = o => (o.t += dt) < o.life, arcWrite = (o, at, n) => { const k = o.t / o.life, beat = calm ? 0 : Math.floor(o.t * 24); put3(at[0], n, o.a.x, o.a.y, o.a.z); put3(at[1], n, o.b.x, o.b.y, o.b.z); put4(at[2], n, o.seed + beat * 5.37, o.t < 0 ? 0 : o.power * (1 - k) ** 1.4 * (calm ? .7 : .8 + .4 * Math.abs(Math.sin(o.seed + beat * 2.1))), o.wide[0], o.wide[1]); };
 const streakOn = o => {
   o.t += dt; if (o.t >= o.life) { o.then?.(o); return false; }
   if (o.tracer) { const l = o.a.distanceTo(o.b); o.pos.copy(o.a).lerp(o.b, Math.min(l, l * o.t / o.life + .2) / l); return true; }
@@ -109,7 +129,7 @@ const streakWrite = (o, at, n) => {
 };
 export function stepEffects(time) {
   dt = time; air.value.setRGB(1.5, 1.44, 1.36).multiply(room.tint).multiplyScalar(room.level * .95 * (.18 + .82 * room.dim)); blasts.live.sort(farFirst); puffs.live.sort(farFirst);
-  blasts.update(flipOn, blastWrite); puffs.update(flipOn, puffWrite); gunPuffs.update(flipOn, puffWrite); glows.update(glowOn, glowWrite); gunGlows.update(glowOn, glowWrite); streaks.update(streakOn, streakWrite); beams.update(beamOn, beamWrite);
+  blasts.update(flipOn, blastWrite); puffs.update(flipOn, puffWrite); gunPuffs.update(flipOn, puffWrite); glows.update(glowOn, glowWrite); gunGlows.update(glowOn, glowWrite); streaks.update(streakOn, streakWrite); beams.update(beamOn, beamWrite); arcs.update(arcOn, arcWrite);
 }
 // Loose things glance off a ball round the player, so nothing fills the whole view on its way down.
 export function keepOff(p, v, r) { const l = p.length(); if (l > r || l < .01) return; const into = p.dot(v) / l; if (into < 0) v.addScaledVector(p, -into * 1.5 / l); p.multiplyScalar(1 + (r - l) / l * .25); }

@@ -22,7 +22,7 @@ import * as THREE from './vendor/three.module.js';
 // ---- Rules for every level, easy to change. What differs from level to level is in levels.js, and the guns are in arms.js
 const DOWN_FOR = 5000;                                       // ms before someone who went down can be hit again
 const HEAL_AFTER = 4, HEAL = 18, HURTS = { bolt: 14, burst: 3, core: 34, dart: 10, crawler: 16, rocket: 14, claw: 16, maul: 30 };
-const PTS = { person: 100, head: 150, drone: 75, bolt: 15, dart: 50, crawler: 100, rocket: 25, core: 20, heavy: 1500, zombie: 75, skull: 125, brute: 900, limb: 10 }, SKULL = 1.3;      // SKULL: how much more a hit in the head does to a zombie than to a person
+const PTS = { person: 100, head: 150, drone: 75, bolt: 15, dart: 50, crawler: 100, rocket: 25, core: 20, heavy: 1500, zombie: 75, skull: 125, brute: 900, limb: 10, ice: 35 }, SKULL = 1.3;      // SKULL: how much more a hit in the head does to a zombie than to a person
 const CHAIN = 4, MAX_CHAIN = 5;                              // kills within 4 s of each other multiply, up to x5
 const STRIKE_EVERY = 8;                                      // kills that earn an airstrike
 const MEDALS = [['Bronze', '#e59a62'], ['Silver', '#dfe5ea'], ['Gold', '#ffcf4a']];
@@ -146,9 +146,9 @@ const pop = (el, ms, from) => el.animate([{ opacity: 1, transform: from }, { opa
 const say = (words, ms = 1200, pts = '') => { $('feedpts').textContent = pts; $('feedtext').textContent = words; pop(feed, ms, calm ? 'none' : pts ? 'scale(1.35)' : 'translateY(10px)'); };
 const chain = () => { $('chain').classList.toggle('on', g.chain > 1); text($('chain').firstElementChild, '×' + g.chain); if (g.chain > 1) $('chain').lastElementChild.animate([{ transform: 'none' }, { transform: 'scaleX(0)' }], { duration: CHAIN * 1000, fill: 'forwards' }); };
 
-function killed(kind, words) {
+function killed(kind, words, more = 0) {
   g.chain = g.t - g.chainAt < CHAIN ? Math.min(MAX_CHAIN, g.chain + 1) : 1; g.chainAt = g.t; g.bestChain = Math.max(g.bestChain, g.chain);
-  const pts = PTS[kind] * g.chain; g.kills++; g.score += pts; score(); chain(); say(g.chain > 1 ? `${words} ×${g.chain}` : words, 1200, '+' + pts);
+  const pts = (PTS[kind] + more) * g.chain; g.kills++; g.score += pts; score(); chain(); say(g.chain > 1 ? `${words} ×${g.chain}` : words, 1200, '+' + pts);
   if (!g.strike && --g.toStrike <= 0) { g.strike = true; g.toStrike = STRIKE_EVERY; sfx.ready(); } strikeGauge();
 }
 
@@ -184,7 +184,7 @@ function fell(p, now, head) { p.hp = 0; p.downUntil = now + DOWN_FOR; if (head) 
 const MARK = ['', 'weak', '', 'head', 'kill'], tell = best => { if (!best) return; g.hits++; hud.hitMark(MARK[best]); if (best > 1) sfx.mark(best === 2 ? '' : MARK[best]); };
 function shoot(now) {
   const a = arm(); g.shotAt = now; g.nextShot = now + a.gap; g.ammo[g.arm]--; g.shots++; ammo(); gun.shoot(); sfx.shot(g.arm); g.spread = Math.min(16, g.spread + a.open[aiming ? 1 : 0]); shake = Math.min(Math.max(1, a.shake), shake + a.shake); gun.muzzleAt(from);
-  if (a.pellets) scatter(now, a); else if (a.pierces) pierce(now, a); else if (a.speed) lob(now, a); else {
+  if (a.pellets) scatter(now, a); else if (a.pierces) pierce(now, a); else if (a.speed) lob(now, a); else if (a.jumps) zap(now, a); else if (a.cold) freeze(now, a); else {
     const u = under(now); world.shotFrom(from, u.far, u.out?.dir); if (u.open) board(u.far); if (u.out || u.body) tell(wound(now, u, a.body, a.head)); else if (!u.open && !u.mine && !eyes.downAt(now)) land(world.impact(false, u.far));
   }
 }
@@ -204,9 +204,22 @@ function pierce(now, a) {
   for (const out of list) { const how = wound(now, { out, far: out.dist }, a.body, a.head, dir, marks.length > 3); best = Math.max(best, how); if (how < 4) marks.push(out.dist); end = Math.max(end, out.dist); } if (body) best = Math.max(best, wound(now, { body, far: film.cutout.dist }, a.body, a.head, dir));
   if (!open && !eyes.downAt(now) && (walls.shape.on || !best)) { land(world.impact(false, stop, dir, 1.35, 1)); marks.push(stop); if (!walls.shape.on) end = stop; } if (u.open) board(60, dir); world.rail(from, end, dir, marks, aiming ? .55 : 1); tell(best);
 }
+// The arc gun: lightning to whoever is nearest to the crosshair, and on from one to the next.
+function zap(now, a) {
+  const u = under(now), far = u.far, { open, mine, body } = u, list = body ? [] : world.reachOut(u.out && { ...u.out }, a.near, a.jumps, a.leap); let best = 0; world.lightning(from, list, open ? 14 : far);
+  if (body) best = wound(now, u, a.body, a.head); else if (!list.length) { if (!open && !mine && !eyes.downAt(now)) sfx.more.singe(world.singe(far), world.landed); return; }
+  for (const [i, out] of list.entries()) { const k = a.fades ** i, f = out.foe; best = Math.max(best, wound(now, { out, far: out.dist }, a.body * k, a.head * k, null, true)); if (f?.alive) world.shock(f, k); if (i < 3) sfx.more.zapped(out.at, i); } tell(best);
+}
+// The freeze gun: everything it hits gets colder, until it is frozen solid. The next hit breaks that, whoever it comes from.
+function freeze(now, a) {
+  const u = under(now), { out, body, open, mine } = u, at = world.iceShot(from, u.far, out?.dir);
+  if (out || body) { const f = out?.foe, solid = f?.iced > 0; tell(wound(now, u, a.body, a.head, null, !!f)); if (f && !solid) { world.splinter(at, at.clone().normalize().negate(), Math.sqrt(at.length() / 4.2)); sfx.more.ice(at); if (f.alive) world.chill(f, a.cold); } }
+  else if (!open && !mine && !eyes.downAt(now)) { world.freezeOver(at); sfx.more.ice(at, true); }
+}
 function lob(now, a) { const u = under(now); world.lob(from, u.out || u.body || walls.shape.on ? Math.min(24, u.far) : 7, a, u.body ? film.cutout.dist : 0); }
 // One of them has been destroyed. skull: by a shot in the head
 function down(f, skull = false) {
+  if (f.broken) { f.broken = false; g.drones++; if (f.kind === 'rocket') { g.score += PTS.rocket; score(); } else killed(f.kind, 'Shattered', PTS.ice); sfx.gone(f.pos); sfx.more.shatter(f.pos, f.size); return; }
   if (f.kind === 'zombie') { g.drones++; if (skull) g.heads++; sfx.gone(f.pos); if (f.strong) { killed('brute', 'Brute down'); shake = Math.min(3, shake + 2); } else killed(skull ? 'skull' : 'zombie', skull ? 'Headshot' : 'Zombie'); return; }
   if (f.kind === 'heavy') return; if (f.kind === 'rocket') { g.score += PTS.rocket; score(); sfx.boom(f.pos); return; } g.drones++; killed(f.kind, f.name); sfx.gone(f.pos); sfx.boom(f.pos); shake = Math.min(3, shake + (f.kind === 'dart' ? .9 : 1.6));
 }
@@ -214,7 +227,7 @@ function airstrike() {
   if (!playing || !g.strike) return; g.strike = false; sfx.strike(); let first = true; const hit = world.foes.filter(f => f.alive && !f.doomed && !f.strong), pts = hit.reduce((s, f) => s + PTS[f.kind], 0); world.airstrike(d => { shake = 3; if (d && !d.strong) sfx.gone(d.pos); sfx.boom(d?.pos, first); first = false; }); g.drones += hit.length; g.kills += hit.length; g.score += pts; score(); strikeGauge(); say('Airstrike', 1400, pts ? '+' + pts : '');
 }
 const events = {
-  clank: sfx.clank,
+  clank: sfx.clank, broke(f) { down(f); },
   grenade(at, dead, a) {
     sfx.boom(at, true); shake = Math.min(4, shake + 3.2 / (1 + at.length() * .3)); const now = performance.now(); let best = dead.length ? 4 : dead.touched ? 2 : 0; for (const f of dead) down(f);
     for (const p of eyes.people) if (p.hp > 0 && eyes.visible(p, now) && eyes.whereIs(p, way).multiplyScalar(howFar(p)).distanceTo(at) < a.wide) { p.hp -= 100; best = Math.max(best, 2); if (p.hp <= 0) { fell(p, now, false); best = 4; } } tell(best);
@@ -256,7 +269,7 @@ function overlay(now, t) {
     const f = frames[list.length] ??= {}, d = howFar(p), x = .5 + spot.x / film.view.x / 2, y = .5 + spot.y / film.view.y / 2, w = spot.z / film.view.x / 2, h = spot.w / film.view.y / 2; if (world.behind(x - w, y - h, x + w, y + h, d) || breach.behind(x - w, y - h, x + w, y + h, d)) hiding = true;
     f.x = x * W; f.y = (1 - y) * H; f.w = w * W; f.h = h * H; f.hp = Math.max(0, p.hp / 100); f.down = p.hp <= 0; f.dist = d; f.angle = Math.atan(spot.x); list.push(f);
   }
-  Object.assign(display, { t, yaw: world.yaw(), front: view.field.half ? view.field.front + world.yaw() : null, sees: Math.atan(film.view.x), reach: walls.shape.on ? walls.DEEP : 9, aiming, on: !!(under(now).out || aimed.body), scan: battle.state.phase === 'scan' ? battle.state.around : null, boss: battle.state.boss?.alive ? battle.state.boss : null, left: battle.state.phase === 'play' && !battle.state.over ? battle.state.left : 0, size: battle.state.size, last: battle.state.wave === battle.state.level?.waves?.length, words: !!$('status').textContent, spread: g.spread, firing, arm: g.arm, mag: arm().mag, low: arm().low, cone: arm().cone ? coneOf(arm()) : 0, wait: Math.max(0, Math.min(1, (g.nextShot - now) / arm().gap)), away: g.stow, rounds: g.ammo[g.arm], reloading: g.reloadAt ? Math.min(1, (now - g.reloadAt) / arm().reload) : 0, need: g.ammo[g.arm] <= arm().low && !g.reloadAt, strike: g.strike, strikeAt: STRIKE_EVERY - g.toStrike, health: Math.max(0, g.health) });
+  Object.assign(display, { t, yaw: world.yaw(), front: view.field.half ? view.field.front + world.yaw() : null, sees: Math.atan(film.view.x), reach: walls.shape.on ? walls.DEEP : 9, aiming, on: !!(under(now).out || aimed.body || arm().jumps && world.reachOut(null, arm().near, 0, 0).length), scan: battle.state.phase === 'scan' ? battle.state.around : null, boss: battle.state.boss?.alive ? battle.state.boss : null, left: battle.state.phase === 'play' && !battle.state.over ? battle.state.left : 0, size: battle.state.size, last: battle.state.wave === battle.state.level?.waves?.length, words: !!$('status').textContent, spread: g.spread, firing, arm: g.arm, mag: arm().mag, low: arm().low, cone: arm().cone ? coneOf(arm()) : arm().near ?? 0, wait: Math.max(0, Math.min(1, (g.nextShot - now) / arm().gap)), away: g.stow, rounds: g.ammo[g.arm], reloading: g.reloadAt ? Math.min(1, (now - g.reloadAt) / arm().reload) : 0, need: g.ammo[g.arm] <= arm().low && !g.reloadAt, strike: g.strike, strikeAt: STRIKE_EVERY - g.toStrike, health: Math.max(0, g.health) });
 }
 
 // ---- how much detail to draw: dots per point of the screen, smoothing, sizes of glow, and how often shadows are drawn again.
@@ -319,7 +332,7 @@ press('reload', () => { g.want = true; }); press('aim', () => aim(!aiming)); pre
 press('fire', e => { try { $('fire').setPointerCapture(e.pointerId); } catch { /* pointer already gone */ } trigger(true); const now = performance.now(); if (g.reloadAt) sfx.dry(); else if (ready_(now)) shoot(now); });
 for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) $('fire').addEventListener(ev, () => trigger(false));
 addEventListener('blur', () => trigger(false));
-addEventListener('keydown', e => { if (!playing || e.repeat) return; const k = e.code; if (k === 'Space') { e.preventDefault(); trigger(true); } if (k === 'KeyR') g.want = true; if (k === 'KeyE') aim(!aiming); if (k === 'KeyF') airstrike(); if (/^Digit[1-4]$/.test(k)) change(+k[5] - 1); });
+addEventListener('keydown', e => { if (!playing || e.repeat) return; const k = e.code; if (k === 'Space') { e.preventDefault(); trigger(true); } if (k === 'KeyR') g.want = true; if (k === 'KeyE') aim(!aiming); if (k === 'KeyF') airstrike(); if (/^Digit[1-6]$/.test(k)) change(+k[5] - 1); });
 addEventListener('keyup', e => { if (e.code === 'Space') trigger(false); });
 for (const ev of ['contextmenu', 'dblclick', 'gesturestart']) document.addEventListener(ev, e => e.preventDefault());
 document.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
