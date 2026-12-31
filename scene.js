@@ -89,10 +89,11 @@ export async function model(name) {
     const four = (T, k, w) => { const q = arr(T, k), p = new T(n * 4); for (let i = 0; i < n; i++) for (let j = 0; j < w; j++) p[i * 4 + j] = q[i * w + j]; return new THREE.BufferAttribute(p, 4, true); };
     g.setAttribute('position', place('p', m.lo, m.hi)); g.setAttribute('normal', four(Int8Array, 'n', 3)); g.setAttribute('uv', new THREE.BufferAttribute(arr(Uint16Array, 'uv').slice(), 2, true));
     if (m.at.ao) g.setAttribute('shade', four(Uint8Array, 'ao', 2));
+    if (m.at.bi) { g.setAttribute('bones', new THREE.BufferAttribute(arr(Uint8Array, 'bi').slice(), 4)); g.setAttribute('shares', new THREE.BufferAttribute(arr(Uint8Array, 'bw').slice(), 4, true)); }
     if (m.at.mp) { g.setAttribute('position2', place('mp', m.mlo, m.mhi)); g.setAttribute('normal2', four(Int8Array, 'mn', 3)); }
     g.setIndex(new THREE.BufferAttribute(arr(n < 65536 ? Uint16Array : Uint32Array, 'i').slice(), 1)); parts[m.name] = g;
   }
-  return { info, parts };
+  return { info, parts, list: (T, [at, n]) => new T(b, base + at, n) };
 }
 
 // ---- drawing through the gun's own lens, squeezed into the front of the depth range so the room never cuts into the gun
@@ -103,16 +104,17 @@ const NOISE = `float h3(vec3 p) { p = fract(p * .3183099 + .1) * 17.; return fra
 float n3(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f); return mix(mix(mix(h3(i), h3(i + vec3(1., 0., 0.)), f.x), mix(h3(i + vec3(0., 1., 0.)), h3(i + vec3(1., 1., 0.)), f.x), f.y), mix(mix(h3(i + vec3(0., 0., 1.)), h3(i + vec3(1., 0., 1.)), f.x), mix(h3(i + vec3(0., 1., 1.)), h3(i + 1.), f.x), f.y), f.z); }\n`;
 
 // Painted material: colour, a picture with shade/roughness/metal in its three channels, and bumps, lit by the room.
-// `nearby`: part of the gun. `shade`: has contact shadows from the hands. `bend`: moves between two hand poses. `cloth`: soft edge light.
-export function painted({ base = null, orm = null, normal = null }, { nearby = false, shade = null, bend = null, cloth = 0, heat = null, look = null, bumps = 1, ...more } = {}) {
+// `skin`: moves with bones, three rows for each in uBones, and its bump picture holds roughness in its third channel. `nearby`: part of the gun. `shade`: has contact shadows from the hands. `bend`: moves between two hand poses. `cloth`: soft edge light.
+export function painted({ base = null, orm = null, normal = null }, { nearby = false, shade = null, bend = null, cloth = 0, heat = null, look = null, skin = null, bumps = 1, ...more } = {}) {
   const m = new THREE.MeshStandardMaterial({ map: base, roughnessMap: orm, metalnessMap: orm, aoMap: orm, normalMap: normal, roughness: 1, metalness: 1, ...more }); m.normalScale.setScalar(bumps);
   m.onBeforeCompile = s => {
-    Object.assign(s.uniforms, light, nearby ? gunView : {}, shade ? { uShade: shade } : {}, bend ? { uBend: bend } : {}, heat ? { uHeat: heat } : {}, look?.uniforms);
-    s.vertexShader = (look ? 'varying vec3 vWall;\n' : '') + (nearby ? NEAR_GLSL : '') + (shade ? 'attribute vec4 shade; varying vec2 vShade;\n' : '') + (bend ? 'attribute vec3 position2, normal2; uniform float uBend;\n' : '') + (heat ? 'varying vec3 vSpot;\n' : '') + s.vertexShader
-      .replace('#include <beginnormal_vertex>', bend ? 'vec3 objectNormal = normalize(mix(normal, normal2, uBend));' : '#include <beginnormal_vertex>')
-      .replace('#include <begin_vertex>', (bend ? 'vec3 transformed = mix(position, position2, uBend);' : '#include <begin_vertex>') + (shade ? '\nvShade = shade.xy;' : '') + (heat ? '\nvSpot = position;' : '') + (look ? '\nvWall = position;' : ''))
+    Object.assign(s.uniforms, light, nearby ? gunView : {}, shade ? { uShade: shade } : {}, bend ? { uBend: bend } : {}, heat ? { uHeat: heat } : {}, skin, look?.uniforms);
+    s.vertexShader = (skin ? 'attribute vec4 bones, shares; uniform vec4 uBones[69];\n' : '') + (look ? 'varying vec3 vWall;\n' : '') + (nearby ? NEAR_GLSL : '') + (shade ? 'attribute vec4 shade; varying vec2 vShade;\n' : '') + (bend ? 'attribute vec3 position2, normal2; uniform float uBend;\n' : '') + (heat ? 'varying vec3 vSpot;\n' : '') + s.vertexShader
+      .replace('#include <beginnormal_vertex>', bend ? 'vec3 objectNormal = normalize(mix(normal, normal2, uBend));' : skin ? 'ivec4 bone = ivec4(bones + .5) * 3; vec4 r0 = uBones[bone.x] * shares.x + uBones[bone.y] * shares.y + uBones[bone.z] * shares.z + uBones[bone.w] * shares.w, r1 = uBones[bone.x + 1] * shares.x + uBones[bone.y + 1] * shares.y + uBones[bone.z + 1] * shares.z + uBones[bone.w + 1] * shares.w, r2 = uBones[bone.x + 2] * shares.x + uBones[bone.y + 2] * shares.y + uBones[bone.z + 2] * shares.z + uBones[bone.w + 2] * shares.w; vec3 objectNormal = vec3(dot(r0.xyz, normal), dot(r1.xyz, normal), dot(r2.xyz, normal));' : '#include <beginnormal_vertex>')
+      .replace('#include <begin_vertex>', (bend ? 'vec3 transformed = mix(position, position2, uBend);' : skin ? 'vec4 rest = vec4(position, 1.); vec3 transformed = vec3(dot(r0, rest), dot(r1, rest), dot(r2, rest));' : '#include <begin_vertex>') + (shade ? '\nvShade = shade.xy;' : '') + (heat ? '\nvSpot = position;' : '') + (look ? '\nvWall = position;' : ''))
       .replace('#include <project_vertex>', nearby ? 'vec4 mvPosition = modelViewMatrix * vec4(transformed, 1.); gl_Position = throughGunLens(mvPosition);' : '#include <project_vertex>');
     s.fragmentShader = (look ? look.pars + '\n' : '') + (shade ? 'varying vec2 vShade; uniform vec2 uShade;\n' : '') + (heat ? 'varying vec3 vSpot; uniform float uHeat;\n' + NOISE : '') + s.fragmentShader
+      .replace('#include <roughnessmap_fragment>', skin ? 'float roughnessFactor = texture2D(normalMap, vNormalMapUv).b;' : '#include <roughnessmap_fragment>').replace('#include <normal_fragment_maps>', skin ? 'vec3 mapN = texture2D(normalMap, vNormalMapUv).xyz * 2. - 1.; mapN.z = sqrt(max(.05, 1. - dot(mapN.xy, mapN.xy))); mapN.xy *= normalScale; normal = normalize(tbn * mapN);' : '#include <normal_fragment_maps>')
       .replace('#include <map_fragment>', '#include <map_fragment>' + (look ? look.code : '')).replace('#include <envmap_physical_pars_fragment>', ROOM_GLSL)
       .replace('#include <lights_fragment_maps>', 'iblIrradiance += PI * roomDiffuse(geometryNormal); radiance += roomShine(geometryViewDir, geometryNormal, material.roughness);' + (nearby ? '' : ' if (uTorchOn > 0.) { float m = -normalize(geometryPosition).z, d = dot(geometryPosition, geometryPosition); vec3 beam = vec3(1., .95, .86) * uTorchOn * (smoothstep(.915, .985, m) * .75 + smoothstep(.975, .998, m) * .7) / (.55 + d * .011); float f = max(0., dot(geometryNormal, geometryViewDir)); irradiance += PI * beam * f; radiance += beam * pow(f, 24.) * 3.; }'))
       .replace('#include <opaque_fragment>', (nearby ? '' : 'outgoingLight = mix(outgoingLight, roomDiffuse(-geometryViewDir), .3 * smoothstep(5., 32., length(geometryPosition)));      /* further away: less contrast */') + '\n#include <opaque_fragment>')
@@ -122,7 +124,7 @@ export function painted({ base = null, orm = null, normal = null }, { nearby = f
         ${cloth ? `reflectedLight.indirectDiffuse += roomDiffuse(normalize(geometryNormal + geometryViewDir * .2)) * material.diffuseColor * pow(1. - nv, 2.5) * ${cloth.toFixed(2)} * occ;` : ''}
         ${heat ? `float cr = n3(vSpot * 16.) * .6 + n3(vSpot * 41.) * .4, tear = exp(-pow((length(vSpot.xz) - .27) / .17, 2.)), ember = smoothstep(.62, .2, cr + (1. - uHeat) * .75 - tear * .34) * min(1., uHeat * 1.6); reflectedLight.indirectDiffuse *= mix(1., .16 + .5 * cr, min(1., .35 + uHeat)); reflectedLight.directDiffuse *= mix(1., .2 + .5 * cr, min(1., .35 + uHeat)); totalEmissiveRadiance += vec3(5.5, 1.0, .09) * ember * ember;` : ''}`);
   };
-  m.customProgramCacheKey = () => [!!orm, nearby, !!shade, !!bend, cloth, !!heat, !!look].join(); return m;
+  m.customProgramCacheKey = () => [!!orm, nearby, !!shade, !!bend, cloth, !!heat, look ? look.id ?? 1 : 0, !!skin].join(); return m;
 }
 // Shadow shape for the hand that changes pose.
 export function bendingShadow(bend) {

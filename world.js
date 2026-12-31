@@ -12,8 +12,9 @@ import { through as opening } from './breach.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
-// Everyone who is out to get the player, of any kind. Each kind has its own class; this is what they share.
-export const foes = []; const here = new THREE.Matrix4(), from_ = V(), into = V(), k3 = V();
+// Everyone who is out to get the player, of any kind. Each kind has its own class; this is what they share. others: called at every step
+// for kinds that go on moving when they are dead.
+export const foes = [], others = []; const here = new THREE.Matrix4(), from_ = V(), into = V(), k3 = V();
 export class Foe {
   constructor() { Object.assign(this, { alive: false, doomed: 0, hp: 0, full: 1, pos: V(), r: .62, kind: 'drone', name: 'Drone', hot: false, size: .8 }); foes.push(this); }
   get dist() { return this.pos.length(); }
@@ -183,7 +184,7 @@ const eye = V();
 // events, with where they happen: { charge(place), fire(place), near(place), struck(yaw) }
 export function step(dt, t, events) {
   discMat.uniforms.uTime.value = t % 100;
-  for (const f of foes) if (f.alive && f.step) f.step(dt, t, events);
+  for (const f of foes) if (f.alive && f.step) f.step(dt, t, events); for (const move of others) move(dt, t, events);
   for (const d of drones) if (d.alive && d.mesh) {
     const m = d.mesh, worn = 1 - d.hp / d.full; d.kickX *= Math.exp(-dt * 6); d.kickZ *= Math.exp(-dt * 6); d.sore = Math.max(0, d.sore - dt * 7); const calmDown = !d.brain(d, dt, t); m.position.copy(d.pos); m.position.y += Math.sin(t * 2.3 + d.phase) * .06; m.lookAt(0, -.1, 0); m.rotateX(.14 + Math.sin(t * 1.7 + d.phase) * .05 + d.kickX + d.lean.y); m.rotateZ(d.lean.x + d.kickZ + worn * Math.sin(t * 13 + d.phase) * .05); shade(m.position, .62);
     m.rotors.forEach((r, i) => { r.rotation.y = (i % 3 ? 1 : -1) * t * (31 + i * 2.3); });

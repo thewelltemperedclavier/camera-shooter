@@ -62,7 +62,13 @@ export function way(x, z, out) {
   for (let i = 0; i < 16; i++) { const a = i * PI / 8, s = Math.sin(a), c = Math.cos(a), v = here - Math.min(between(x + s * .3, z + c * .3), between(x + s * .55, z + c * .55) + .12); if (v > 0) { const w = v * v * v; X += s * w; Z += c * w; } }
   const m = Math.hypot(X, Z); if (m > 1e-6) { out[0] = X / m; out[1] = Z / m; } return out;
 }
-// How high the real floor is right here, in the game's metres: where it can be seen it is measured, elsewhere it is taken to be level.
-const d = new THREE.Vector3(), n = new THREE.Vector3();
-export function floorAt(x, z) { const u = ground.unit; d.set(x * u, ground.y, z * u); const l = d.length(), r = reach(d.divideScalar(l)); if (Math.abs(r / l - 1) > .16 || facing(d, n).y < .85) return null; const y = d.y * r; return Math.abs(y - ground.y) < .2 * u ? y : null; }
+// How high the real floor is right here, in the game's metres, or null where it can't be seen. The measured floor is not quite even, and
+// somebody has to stand on it as it was measured, or their shadow would lie beside them. So it is looked for along a line from the player's
+// feet outwards: the first place that is this far away.
+const d = new THREE.Vector3(), n = new THREE.Vector3(), SPAN = 15 * PI / 180, TICK = PI / 180;
+export function floorAt(x, z) {
+  const D = Math.hypot(x, z) * ground.unit, turn = Math.atan2(x, -z), e0 = Math.atan2(ground.y, D); let out = 0, y = 0, was = 0, wasY = 0; if (D < .4 * ground.unit) return null;
+  for (let e = Math.max(-1.45, e0 - SPAN); e < Math.min(-.06, e0 + SPAN); e += TICK) { const r = reach(toward(turn, e, d)); out = r * Math.cos(e); y = r * Math.sin(e); if (out >= D) { if (!was) return null; const k = (D - was) / Math.max(1e-3, out - was); y = wasY + (y - wasY) * k; return Math.abs(y - ground.y) < .42 * ground.unit && facing(d, n).y > .7 ? y : null; } was = out; wasY = y; }
+  return null;
+}
 export const peekFloor = () => ({ top, seen, far, cost, toll });      // for tests
