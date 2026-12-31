@@ -6,7 +6,7 @@ import * as THREE from './vendor/three.module.js';
 import { renderer, target, light } from './scene.js';
 import { cam } from './view.js';
 
-const V3 = THREE.Vector3, V4 = THREE.Vector4, MW = 2048, MH = 1024, GW = 256, GH = 128;
+const V3 = THREE.Vector3, V4 = THREE.Vector4, MW = 2048, MH = 1024, GW = 512, GH = 256;
 export const COPY = { w: 350, h: 196 };                     // dots of the small copy of the camera picture that gets measured
 export const shape = { ready: false, on: false, scale: 2, looks: 0, seen: 0, ms: 0 };
 export const uniforms = { uShape: { value: null }, uScale: { value: 2 }, uLook: light.uLook };
@@ -16,7 +16,7 @@ vec2 round_(vec3 d) { return vec2(atan(d.x, -d.z) * .15915494 + .5, asin(clamp(d
 let worker = null, loading = null, map = null, grid = null, known = null, pixels = null, away = false, lastAsk = 0, took = 300, strips = [], nextId = 1;
 export function load(onProgress = () => {}) {
   return loading ??= new Promise((ok, no) => {
-    const parts = {}, give = why => { worker?.terminate(); worker = null; loading = null; no(new Error(why)); }; try { worker = new Worker(new URL('surveyor.js?v=8', document.baseURI)); } catch (e) { give(String(e)); return; }
+    const parts = {}, give = why => { worker?.terminate(); worker = null; loading = null; no(new Error(why)); }; try { worker = new Worker(new URL('surveyor.js?v=9', document.baseURI)); } catch (e) { give(String(e)); return; }
     worker.onerror = e => give(e.message); let up = false;
     worker.onmessage = ({ data: m }) => {
       if (m.type === 'loading') { parts[m.file] = m.part; onProgress(Math.min(99, Math.round(Object.values(parts).reduce((a, b) => a + b, 0) * 100))); }
@@ -29,7 +29,7 @@ export function load(onProgress = () => {}) {
 }
 function arrived(m) {
   grid = m.grid; known = m.seen; if (m.pixels) { pixels = m.pixels; if (m.id !== away) { away = false; return; } away = false; shape.looks++; took += (m.ms[0] + m.ms[1] - took) * .4; shape.ms = took; }
-  if (m.fresh) strips.length = 0; let n = 0; for (let i = GW * 40; i < GW * 90; i++) if (known[i]) n++; shape.seen = n / (GW * 50);
+  if (m.fresh) strips.length = 0; let n = 0; for (let i = GW * 80; i < GW * 180; i++) if (known[i]) n++; shape.seen = n / (GW * 100);
   const rows = Math.max(24, Math.floor(60000 / m.w)); for (let y = 0; y < m.h; y += rows) strips.push({ m, y, h: Math.min(rows, m.h - y) });      // handed to the graphics chip a bit at a time, one bit per drawn picture
 }
 // Call once per drawn picture.
@@ -52,23 +52,34 @@ export function ask(now, copy, people) {
 }
 // Stretch the room so that its far side is about 8 m away. Done once, when the round starts.
 export function settle() {
-  const list = []; for (let y = 50; y < 84; y++) for (let x = 0; x < GW; x += 2) { const i = y * GW + x; if (known[i] >= 100) list.push(1 / grid[i * 4]); } if (list.length < 40) return; list.sort((a, b) => a - b);
+  const list = []; for (let y = 100; y < 168; y += 2) for (let x = 0; x < GW; x += 4) { const i = y * GW + x; if (known[i] >= 100) list.push(1 / grid[i * 4]); } if (list.length < 40) return; list.sort((a, b) => a - b);
   shape.far = list[Math.floor(list.length * .85)]; shape.scale = Math.max(1.35, Math.min(3.6, 8.2 / shape.far)); uniforms.uScale.value = shape.scale;
 }
 
 // ---- questions the rules ask. Directions have length 1; distances are the game's, in stretched metres.
 const cell = d => Math.min(GH - 1, Math.max(0, Math.floor((Math.asin(Math.max(-1, Math.min(1, d.y))) / Math.PI + .5) * GH))) * GW + ((Math.floor((Math.atan2(d.x, -d.z) / 2 / Math.PI + .5) * GW) % GW + GW) % GW);
 // Which of the 24 parts of the way round have been measured. Fills `out` with 1 or 0 and returns how many.
-export function sectors(out) { let n = 0; for (let k = 0; k < 24; k++) { let seen = 0, all = 0; for (let x = Math.floor(k * GW / 24); x < (k + 1) * GW / 24; x += 2) for (let y = 58; y < 71; y += 2) { all++; if (known && known[y * GW + x] >= 60) seen++; } out[k] = seen > all * .5 ? 1 : 0; n += out[k]; } return n; }
+export function sectors(out) { let n = 0; for (let k = 0; k < 24; k++) { let seen = 0, all = 0; for (let x = Math.floor(k * GW / 24); x < (k + 1) * GW / 24; x += 4) for (let y = 116; y < 142; y += 4) { all++; if (known && known[y * GW + x] >= 60) seen++; } out[k] = seen > all * .5 ? 1 : 0; n += out[k]; } return n; }
 export const isKnown = d => !!known && known[cell(d)] >= 60;
 const four = [0, 0, 0, 0];
 function at(d, out) {
   const u = (Math.atan2(d.x, -d.z) / 2 / Math.PI + .5) * GW - .5, v = Math.max(0, Math.min(GH - 1.001, (Math.asin(Math.max(-1, Math.min(1, d.y))) / Math.PI + .5) * GH - .5)), x = Math.floor(u), y = Math.floor(v), f = u - x, g = v - y, a = (x + GW) % GW, b = (x + 1 + GW) % GW, p = (y * GW + a) * 4, q = (y * GW + b) * 4, r = p + GW * 4, s = q + GW * 4;
-  for (let i = 0; i < 4; i++) out[i] = (grid[p + i] * (1 - f) + grid[q + i] * f) * (1 - g) + (grid[r + i] * (1 - f) + grid[s + i] * f) * g; return out;
+  const A = grid[p], B = grid[q], C = grid[r], D = grid[s]; let k = (1 - f) * (1 - g), l = f * (1 - g), m = (1 - f) * g, n = f * g;
+  if (Math.max(A, B, C, D) > Math.min(A, B, C, D) * 1.14) {      // at the edge of something: only the places on this side of it count, or there would be a slope where there is a step
+    const most = Math.max(k, l, m, n), here = k === most ? A : l === most ? B : m === most ? C : D, off = here * .09; if (Math.abs(A - here) > off) k = 0; if (Math.abs(B - here) > off) l = 0; if (Math.abs(C - here) > off) m = 0; if (Math.abs(D - here) > off) n = 0; const all = 1 / (k + l + m + n); k *= all; l *= all; m *= all; n *= all; }
+  for (let i = 0; i < 4; i++) out[i] = grid[p + i] * k + grid[q + i] * l + grid[r + i] * m + grid[s + i] * n; return out;
 }
 // How far the room is in this direction, and which way the surface there faces.
 export const reach = d => grid ? shape.scale / Math.max(.02, at(d, four)[0]) : 9;
 export function facing(d, out) { if (!grid) return out.copy(d).negate(); at(d, four); out.set(four[1], four[2], four[3]); return out.lengthSq() < .04 ? out.copy(d).negate() : out.normalize(); }
+// How far away the middle of something can be in this direction with all of it in front of the room, so that nothing real cuts into it.
+// r: half as wide as it is; tall: how high it is, as part of how wide.
+const across = new V3(), above = new V3(), edge = new V3();
+export function space(d, r, tall = 1) {
+  if (!grid) return 9; across.set(-d.z, 0, d.x); if (across.lengthSq() < 1e-4) across.set(1, 0, 0); across.normalize(); above.crossVectors(across, d); let l = reach(d) - r;
+  for (let pass = 0; pass < 3 && l > .8; pass++) { let cut = 0; for (let i = 0; i < 18; i++) { const k = i < 6 ? .55 : 1, a = i < 6 ? i * Math.PI / 3 : (i - 6) * Math.PI / 6; edge.copy(d).multiplyScalar(l).addScaledVector(across, Math.cos(a) * r * k).addScaledVector(above, Math.sin(a) * r * k * tall); const L = edge.length(); cut = Math.max(cut, L + (i < 6 ? r * .7 : .05) - reach(edge.divideScalar(L))); } if (cut < .02) break; l -= cut; }
+  return l;
+}
 // Keeps something with radius r inside the room. Returns true, with the surface in `n`, when it ran into something.
 export function bounce(pos, r, n) { const l = pos.length(); if (l < .05) return false; ray.copy(pos).multiplyScalar(1 / l); const far = reach(ray); if (l < far - r) return false; facing(ray, n); pos.setLength(Math.max(.2, far - r)); return true; }
 // How flat the room is round a direction: 0 to 1. Looks at a ring of places `wide` (stretched metres) from the middle.
@@ -83,12 +94,16 @@ export function flatness(d, wide) {
 const covers = []; let coverAt = -1e9;
 export function cover(now) {
   if (now - coverAt < 900 || !grid) return covers; coverAt = now; covers.length = 0;
-  for (let y = 46; y < 86; y++) for (let x = Math.random() < .5 ? 0 : 1; x < GW; x += 2) {
-    const i = y * GW + x, a = grid[i * 4]; if (known[i] < 60) continue;
-    for (const [dx, dy] of WAYS) { const j = (y + dy) * GW + (x + dx + GW) % GW, k = (y - dy) * GW + (x - dx * 2 + GW) % GW, b = grid[j * 4]; if (known[j] < 60 || a < b * 1.3 || grid[k * 4] < b * 1.25) continue; const near = shape.scale / a, far = shape.scale / b; if (near < 1.6 || far - near < 1.5) continue;
-      covers.push({ turn: ((x + dx / 2 + .5) / GW - .5) * 2 * Math.PI, rise: ((y + dy / 2 + .5) / GH - .5) * Math.PI, dx: Math.sign(dx), dy: Math.sign(dy), near, far }); } }
+  for (let y = 92 + (Math.random() * 3 | 0); y < 172; y += 3) for (let x = Math.random() * 3 | 0; x < GW; x += 3) {
+    const i = y * GW + x, a = grid[i * 4]; if (known[i] < 60 || shape.scale / a < 1.8) continue;
+    for (const [dx, dy] of WAYS) {
+      // Behind it there has to be real space for a machine. A cupboard against a wall has none, and flying into it would look wrong.
+      // Over something low the far side can be seen, so less is asked there. The edge also has to go on a bit to both sides.
+      if (dy && y > GH / 2 - 3) continue; const room = dy ? 2 : Math.max(2.7, shape.scale * 1.15); let ok = true, far = 99; const near = shape.scale / a;
+      for (const o of [0, -7, 7]) { const X = dy ? x + o : x, Y = dy ? y : y + o, i1 = Y * GW + (X + GW) % GW, i2 = (Y + dy) * GW + (X + dx + GW) % GW, i3 = (Y - dy) * GW + (X - dx + GW) % GW, n1 = shape.scale / grid[i1 * 4], n2 = shape.scale / grid[i2 * 4], n3 = shape.scale / grid[i3 * 4]; if (known[i1] < 60 || known[i2] < 60 || Math.abs(n1 - near) > near * .16 || Math.abs(n3 - n1) > near * .16 || n2 - n1 < room) { ok = false; break; } far = Math.min(far, n2); }
+      if (!ok) continue; covers.push({ turn: ((x + dx / 2 + .5) / GW - .5) * 2 * Math.PI, rise: ((y + dy / 2 + .5) / GH - .5) * Math.PI, dx: Math.sign(dx), dy: Math.sign(dy), near, far }); } }
   for (let i = covers.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)), t = covers[i]; covers[i] = covers[j]; covers[j] = t; } covers.length = Math.min(covers.length, 60); return covers;
 }
-const WAYS = [[3, 0], [-3, 0], [0, 3]];
+const WAYS = [[5, 0], [-5, 0], [0, 5]];
 export const toward = (turn, rise, out) => out.set(Math.sin(turn) * Math.cos(rise), Math.sin(rise), -Math.cos(turn) * Math.cos(rise));
 export const peek = () => ({ grid, known });                // for tests

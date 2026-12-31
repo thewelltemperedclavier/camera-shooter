@@ -56,6 +56,10 @@ function pick(i, quiet) {
 }
 row(document.querySelector('#pick .guns'), (b, i) => b.addEventListener('click', () => { if (i !== chosen) pick(i); })); row($('guns'), (b, i) => b.addEventListener('pointerdown', e => { e.preventDefault(); if (playing) change(i); })); pick(chosen, true);
 
+// ---- 180 or 360: whether they come from the half in front of the player only, or from all round
+function around(half, quiet) { view.field.half = half; document.querySelectorAll('#field button').forEach(b => b.setAttribute('aria-pressed', !!b.dataset.half === half)); if (!quiet) try { localStorage.setItem('camera-shooter-half', half ? '1' : ''); } catch { /* private mode */ } }
+document.querySelectorAll('#field button').forEach(b => b.addEventListener('click', () => { sfx.unlock(); sfx.dry(); around(!!b.dataset.half); })); { let half = false; try { half = !!localStorage.getItem('camera-shooter-half'); } catch { /* private mode */ } around(half, true); }
+
 // ---- starting and stopping
 const ownPage = window.top === window;      // hosted on its own, not inside Claude's viewer
 $('install').hidden = !ownPage || view.installed || !/iPhone|iPod/.test(navigator.userAgent);
@@ -83,7 +87,7 @@ let awake = null; async function stayAwake() { try { awake ??= await navigator.w
 document.addEventListener('visibilitychange', () => { if (!document.hidden && playing) stayAwake(); });
 // again: another round in the same room
 function begin(level = 1, again = false) {
-  two.end(); g = fresh(level); eyes.clear(); world.reset(); film.forgetVideo(); hud.clear(); view.restart(); room.known = false; firing = false; aim(false); hurt = 0; playing = true; gun.use(g.arm); gun.setPlaying(true); show('play'); view.fit(); hud.layout();
+  two.end(); g = fresh(level); eyes.clear(); world.reset(); film.forgetVideo(); hud.clear(); view.restart(); if (level === 1) view.face(); room.known = false; firing = false; aim(false); hurt = 0; playing = true; gun.use(g.arm); gun.setPlaying(true); show('play'); view.fit(); hud.layout();
   score(); ammo(); guns(); health(); strikeGauge(); ran.time = ran.count = 0; sfx.begin();
   if (level === 2) { toTwo(again); return; } say('Survive 60 seconds', 1800);
   setTimeout(() => { if (playing && !view.hasMotion) say('Motion is off, so drones stay in front', 3500); }, 2200);
@@ -213,7 +217,7 @@ function run(dt) {
   if (!told && !g.hinted && g.t > (second ? 9.5 : 5) && !g.reloadAt) { g.hinted = true; say('Change guns on the left', 2800); $('guns').classList.add('hint'); setTimeout(() => $('guns').classList.remove('hint'), 2800); }
   if (left < g.beep) { g.beep--; sfx.beep(); }
   if (left <= 0) { finish(true); return; }
-  if (!second && (g.spawnIn -= dt) <= 0) { g.spawnIn = 5 - 2.7 * k; if (world.count() < 2 + Math.floor(k * 3.99)) world.spawn(.45 + k * 1.9, 3.4 - 1.5 * k, DRONE_HP); }
+  if (!second && (g.spawnIn -= dt) <= 0) { if (!g.faced) { g.faced = true; view.face(); } g.spawnIn = 5 - 2.7 * k; if (world.count() < 2 + Math.floor(k * 3.99)) world.spawn(.45 + k * 1.9, 3.4 - 1.5 * k, DRONE_HP); }
   if (g.t - g.hurtAt > HEAL_AFTER && g.health < 100) { g.health = Math.min(100, g.health + HEAL * dt); health(); }
   if (g.chain > 1 && g.t - g.chainAt >= CHAIN) { g.chain = 0; chain(); }
 }
@@ -229,7 +233,7 @@ function overlay(now, t) {
     const f = frames[list.length] ??= {}, d = howFar(p), x = .5 + spot.x / film.view.x / 2, y = .5 + spot.y / film.view.y / 2, w = spot.z / film.view.x / 2, h = spot.w / film.view.y / 2; if (world.behind(x - w, y - h, x + w, y + h, d) || breach.behind(x - w, y - h, x + w, y + h, d)) hiding = true;
     f.x = x * W; f.y = (1 - y) * H; f.w = w * W; f.h = h * H; f.hp = Math.max(0, p.hp / 100); f.down = p.hp <= 0; f.dist = d; f.angle = Math.atan(spot.x); list.push(f);
   }
-  Object.assign(display, { t, yaw: world.yaw(), sees: Math.atan(film.view.x), aiming, on: !!(under(now).out || aimed.body), scan: g.level === 2 && two.state.phase === 'scan' ? two.state.around : null, boss: g.level === 2 && two.state.boss && two.state.boss.alive ? two.state.boss : null,  spread: g.spread, firing, arm: g.arm, mag: arm().mag, low: arm().low, cone: arm().cone?.[aiming ? 1 : 0] ?? 0, wait: Math.max(0, Math.min(1, (g.nextShot - now) / arm().gap)), away: g.stow, rounds: g.ammo[g.arm], reloading: g.reloadAt ? Math.min(1, (now - g.reloadAt) / arm().reload) : 0, need: g.ammo[g.arm] <= arm().low && !g.reloadAt, strike: g.strike, strikeAt: STRIKE_EVERY - g.toStrike, health: Math.max(0, g.health) });
+  Object.assign(display, { t, yaw: world.yaw(), front: view.field.half ? view.field.front + world.yaw() : null, sees: Math.atan(film.view.x), aiming, on: !!(under(now).out || aimed.body), scan: g.level === 2 && two.state.phase === 'scan' ? two.state.around : null, boss: g.level === 2 && two.state.boss && two.state.boss.alive ? two.state.boss : null,  spread: g.spread, firing, arm: g.arm, mag: arm().mag, low: arm().low, cone: arm().cone?.[aiming ? 1 : 0] ?? 0, wait: Math.max(0, Math.min(1, (g.nextShot - now) / arm().gap)), away: g.stow, rounds: g.ammo[g.arm], reloading: g.reloadAt ? Math.min(1, (now - g.reloadAt) / arm().reload) : 0, need: g.ammo[g.arm] <= arm().low && !g.reloadAt, strike: g.strike, strikeAt: STRIKE_EVERY - g.toStrike, health: Math.max(0, g.health) });
 }
 
 // ---- how much detail to draw: dots per point of the screen, smoothing, sizes of glow, and how often shadows are drawn again.
@@ -252,7 +256,7 @@ function resize() { const { w, h } = view.size; if (!w || (w === W && h === H &&
 function rehearse() {
   const scene = () => { film.aim(MARGIN); gun.shoot(); gun.draw(0, .016, { reload: .3 }); film.present(true, 0, .016, { rehearse: true }); };
   resize(); gun.setPlaying(true); world.rehearse(true); gun.rehearse(true); scene(); gun.rehearse(false); if (!fixed) for (; level < LEVELS.length - 1; level++) { resize(); const ms = film.timing(scene); if (ms < 11) break; if (ms > 40) { level = LEVELS.length - 1; break; } } resize(); scene();
-  Object.assign(display, { t: 0, yaw: 0, sees: .5, cone: 0, wait: 0, away: 0, aiming: false, on: false, spread: 0, firing: false, rounds: 30, reloading: 0, need: false, strike: false, strikeAt: 0, health: 100 }); hud.layout(); hud.draw(display, .016);
+  Object.assign(display, { t: 0, yaw: 0, front: 0, sees: .5, cone: 0, wait: 0, away: 0, aiming: false, on: false, spread: 0, firing: false, rounds: 30, reloading: 0, need: false, strike: false, strikeAt: 0, health: 100 }); hud.layout(); hud.draw(display, .016);
   world.rehearse(false); film.forgetVideo(); gun.setPlaying(false); gun.show(chosen); still(); gun.draw(0, .016); const kind = film.trial(); if (kind) console.warn('simpler drawing in use, kind', kind); drawn = null; resize();
 }
 const still = () => { lens.quaternion.identity(); lens.updateMatrixWorld(); };
@@ -268,7 +272,7 @@ function frame(now) {
   const w = arm(); if (g.reloadAt && now - g.reloadAt >= w.reload) { g.reloadAt = 0; g.dry = false; g.ammo[g.arm] = w.mag; ammo(); guns(); }
   handle(dt); if (firing && ready_(now)) shoot(now);
   if ((g.want || !g.ammo[g.arm]) && now - g.shotAt >= Math.min(w.gap, 450)) reload();      // a pump gun is pumped first
-  g.spread *= Math.exp(-dt * 9); text($('status'), fetching ? `Loading level 2, ${fetching}%` : two.state.phase === 'scan' ? 'Turn around slowly to scan your room' : display.boss ? 'Gunship' : loadText); overlay(now, t); const a = arm(), r = g.reloadAt ? Math.max(.001, (now - g.reloadAt) / a.reload) : 0; if (r) gun.showAmmo(r > .62 ? a.mag : 0, a.mag, r < .62 ? r / .62 : 0);
+  g.spread *= Math.exp(-dt * 9); text($('status'), fetching ? `Loading level 2, ${fetching}%` : two.state.phase === 'scan' ? view.field.half ? 'Turn slowly left and right to scan the room' : 'Turn around slowly to scan your room' : display.boss ? 'Gunship' : loadText); overlay(now, t); const a = arm(), r = g.reloadAt ? Math.max(.001, (now - g.reloadAt) / a.reload) : 0; if (r) gun.showAmmo(r > .62 ? a.mag : 0, a.mag, r < .62 ? r / .62 : 0);
   gun.draw(t, dt, { reload: r, turn: view.turning, aiming: aiming ? 1 : 0, dry: g.dry || !g.ammo[g.arm], stow: g.stow, full: g.ammo[g.arm] / a.mag });
   const target = eyes.people.find(p => p.id === film.cutout.id); if (film.cutout.on && now - film.cutout.at > Math.max(500, eyes.pace() * 5)) film.cutout.on = false;
   film.mood.hurt = hurt; film.mood.low = Math.max(0, 1 - g.health / 45) * .9; film.mood.flash = calm ? 0 : Math.min(1, world.blastGlow());

@@ -35,6 +35,7 @@ h1{margin:0;font-size:calc(22*var(--vh));line-height:.8;font-weight:700;max-widt
 .big:focus-visible{outline-offset:-6px;outline-color:#1a0b02}
 #levels{display:flex;gap:10px}#levels .big{flex:1}#levels .big[hidden],#levels small[hidden]{display:none}#levels .big{padding:7px 14px 8px 16px;text-align:left;line-height:1.05}#levels b{display:block;font-weight:700}#levels small{display:block;font-size:16px;font-weight:600;margin-top:1px}#levels #play2{background-color:var(--paint)}#levels #play2:active{background-color:#fff}
 #best{font-weight:600;min-height:1.320em}
+#field{display:flex;align-items:center;gap:5px}#field span{margin-right:7px}#field button{min-height:44px;padding:0 13px;color:#fff;background:#0b0f0e73;font-size:18px;font-weight:600;clip-path:polygon(9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%,0 9px)}#field button[aria-pressed=true]{background:#efece0e6;color:#1a1d18}#field button:focus-visible{outline-offset:-4px}
 /* the four guns: a row on the start screen, a column under the left thumb while playing */
 .guns{display:flex;gap:5px}
 .guns button{position:relative;flex:1;min-width:0;padding:0;color:#fff;background:#0b0f0e73;clip-path:polygon(9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%,0 9px)}

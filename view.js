@@ -93,4 +93,13 @@ export function step(now, dt, room) {      // room: how far the view may run ahe
   if (first) { was.copy(look); first = false; } tmp.copy(was).invert().multiply(look); was.copy(look); turning.x = 2 * tmp.y / Math.max(dt, .004); turning.y = -2 * tmp.x / Math.max(dt, .004);
 }
 export const restart = () => { first = true; back = slip = 0; };
+
+// ---- 180 or 360. In 180 everything stays in the half in front of the player. Angles are turned to the right, in radians.
+export const field = { half: false, front: 0 };
+const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), facing = new V3();
+// The way the phone points now becomes the middle of that half.
+export function face() { lookAt(performance.now(), tmp); facing.set(0, 0, -1).applyQuaternion(tmp); if (Math.abs(facing.y) > .8) facing.set(0, facing.y < 0 ? 1 : -1, 0).applyQuaternion(tmp); field.front = Math.atan2(facing.x, -facing.z); }
+// This direction if something may be there, otherwise the one it gives when folded back in. edge: how far from the sides to stay.
+export function fold(turn, edge = .2) { if (!field.half) return turn; const most = Math.PI / 2 - edge, d = wrap(turn - field.front), a = Math.abs(d); return field.front + (a <= most ? d : Math.sign(d) * Math.max(-most, 2 * most - a)); }
+export const inField = (turn, edge = 0) => !field.half || Math.abs(wrap(turn - field.front)) < Math.PI / 2 - edge;
 export const pace = () => speed;

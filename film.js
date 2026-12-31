@@ -61,7 +61,7 @@ void main() {
     if (r < e * f.x) discard; vec2 at = p / R * .2 + .5; vec2 t = texture2D(uCrack, at).rg; float shown = smoothstep(f.y * 2.4, f.y * 1.5, r + (1. - t.g) * .5), k = t.r * shown; cracked = max(cracked, k); chipped = max(chipped, (texture2D(uCrack, at + vec2(-.0022, .003)).r * shown - k)); heat = max(heat, k * f.z * .3 * smoothstep(1.9, .6, r));
     if (f.x > 0.) { float x = r - e * f.x; c *= mix(vec3(.16, .13, .11), vec3(1.), smoothstep(-.02, .5, x)) ; heat = max(heat, f.z * exp(-x * 13.) * .3); } }
   c *= (1. - cracked * .84) * (1. + max(0., chipped) * .3); c = shine(c, P, N, d, far) + vec3(3.2, .75, .1) * heat; if (uScan >= 0.) c = scanned(c, P, N, far);
-  gl_FragColor = vec4(c, 1.); gl_FragDepth = deep(far / length(vRay)); }` });
+  gl_FragColor = vec4(c, 1.); gl_FragDepth = deep((far * 1.012 + .1) / length(vRay)); }` });      // measured surfaces are a little rough, so something resting on one isn't cut into
 export const holes = solid;                                 // breach.js fills in the holes
 const picture = new THREE.Mesh(wideTriangle, flatLook);
 picture.frustumCulled = false; picture.renderOrder = 900; picture.visible = false; stage.add(picture);

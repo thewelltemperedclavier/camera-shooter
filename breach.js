@@ -5,6 +5,7 @@ import * as THREE from './vendor/three.module.js';
 import { stage, painted, picture, light, calm, room, ROOM_GLSL } from './scene.js';
 import { holes, glow, wave, spot as wallColor, onScreen, view } from './film.js';
 import { shape, toward, reach, facing, flatness, isKnown, bounce } from './shape.js';
+import { fold } from './view.js';
 import { puff, spark, sparks, flare, fireball, rand, keepOff } from './effects.js';
 
 const V3 = THREE.Vector3, V = (x = 0, y = 0, z = 0) => new V3(x, y, z), UP = V(0, 1, 0), X = V(1, 0, 0), MAX = 3;
@@ -61,7 +62,7 @@ export function clear() { for (const q of breaches) { if (q.rim) { stage.remove(
 // ---- where a wall can break: somewhere flat, upright and near where it is wanted. There is always an answer, the best there is.
 export function find(turn, spread, R, rise = [-.1, .13]) {
   let best = null, top = -9; for (let i = 0; i < 46; i++) {
-    const to = turn + rand(-spread, spread) * (.4 + i / 46 * .9), up = rand(rise[0], rise[1]); toward(to, up, dir); const far = reach(dir); facing(dir, n0); if (breaches.some(q => q.pos.angleTo(dir) < Math.atan((q.R + R) * 1.15 / far))) continue;
+    const to = fold(turn + rand(-spread, spread) * (.4 + i / 46 * .9), .28 + R * .08), up = rand(rise[0], rise[1]); toward(to, up, dir); const far = reach(dir); facing(dir, n0); if (breaches.some(q => q.pos.angleTo(dir) < Math.atan((q.R + R) * 1.15 / far))) continue;
     const s = flatness(dir, R * .95) + (isKnown(dir) ? .4 : 0) - Math.abs(n0.y) * .9 - (far < 2.6 || far > 15 ? .6 : 0) - Math.max(0, .55 + n0.dot(dir)) * 1.2 - Math.abs(to - turn) / Math.max(.3, spread) * .12; if (s > top) { top = s; best = { d: dir.clone(), far, n: n0.clone(), R, good: s }; } if (s > 1.3 && i > 8) break; }
   return best;
 }
