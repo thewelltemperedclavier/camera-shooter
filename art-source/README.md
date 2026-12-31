@@ -3,10 +3,12 @@
 Scripts that make the models and textures in `art/`. They run in Blender as a Python module (`pip install bpy numpy scipy numba opencv-python-headless pillow`) and are not needed to run the game. Paths at the top of `kit.py` point at the machine they were written on; change them before running.
 
 - `rifle.py`, `shotgun.py`, `railgun.py`, `launcher.py`, `drone.py`: build the shapes. The three newer guns share `parts.py` and are painted by `paint_guns.py` and `marks_guns.py`; `silhouette.py` draws the button shapes. `paint*.py`, `marks.py`: worn paint and markings, baked to textures
+- `bullet_marks.py`: what bullets leave on a wall, a couch, wood, glass and so on: `python bullet_marks.py out`, then `python bullet_marks.py out pack ../art`. It needs only numpy and opencv
+- `surfaces_build.py`: makes `vendor/surfaces.tflite.gz`, which tells what things are made of: `python surfaces_build.py 196 350 16 surfaces.tflite dyn`. It needs tensorflow, and the DeepLab model `deeplabv3_mnv2_ade20k_train_2018_12_03` unpacked where `CKPT` says
 - `foes.py`, `paint_foes.py`: the dart, the crawler, the gunship and its rocket. `city.py`: the burning city behind the broken walls
 - `handrig.py`, `grip_left.py`, `hands.py`, `pose_all.py`: gloves and sleeves, fitted round the rifle. `clothsim.py`, `folds.py`: sleeve folds from a cloth simulation
 - `bake_hands.py`, `export.py`: textures and the packed `.bin` files the game reads
 
 The hand shape under the gloves is the WebXR generic hand model, MIT licence, © 2019 Amazon.
 
-`sounds/` mixes the sounds: `python pack.py ../../art` makes every clip and packs them into two files, the second for level 2. It needs numpy, scipy, soundfile and ffmpeg, and the recordings named in the main readme, unpacked where `kit.py` says.
+`sounds/` mixes the sounds: `python pack.py ../../art` makes every clip and packs them into three files: one for both levels, one for level 2, and one with bullets on different things (that one alone with `python pack.py ../../art hits`). It needs numpy, scipy, soundfile and ffmpeg, and the recordings named in the main readme, unpacked where `kit.py` says.

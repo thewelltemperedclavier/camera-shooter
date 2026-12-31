@@ -18,7 +18,7 @@ vec2 round_(vec3 d) { return vec2(atan(d.x, -d.z) * .15915494 + .5, asin(clamp(d
 let worker = null, loading = null, telling = null, map = null, faces = null, grid = null, known = null, pixels = null, away = false, lastAsk = 0, took = 300, tookKinds = 150, lastKinds = -1e9, strips = [], nextId = 1;
 const parts = {}, wait = {};      // wait: who waits for the room model (`look` in what fails) and for the one that knows materials
 function open() {
-  if (worker) return; worker = new Worker(new URL('surveyor.js?v=11', document.baseURI)); worker.onerror = e => { worker = null; away = false; shape.ready = matter.on = false; const why = new Error(e.message); wait.room?.no(why); wait.kinds?.no(why); };
+  if (worker) return; worker = new Worker(new URL('surveyor.js?v=12', document.baseURI)); worker.onerror = e => { worker = null; away = false; shape.ready = matter.on = false; const why = new Error(e.message); wait.room?.no(why); wait.kinds?.no(why); };
   worker.onmessage = ({ data: m }) => {
     if (m.type === 'loading') { parts[m.file] = m.part; wait.room?.say(Math.min(99, Math.round(Object.values(parts).reduce((a, b) => a + b, 0) * 100))); }
     if (m.type === 'ready') { pixels ??= away ? null : new Uint8Array(COPY.w * COPY.h * 4); map = target(MW, MH, { type: THREE.HalfFloatType, format: THREE.RedFormat, wrapS: THREE.RepeatWrapping }); faces = target(GW, GH, { type: THREE.UnsignedByteType, wrapS: THREE.RepeatWrapping }); for (const t of [map, faces]) renderer.initRenderTarget(t); uniforms.uShape.value = map.texture; uniforms.uFacing.value = faces.texture; worker.postMessage({ type: 'blank' }); }

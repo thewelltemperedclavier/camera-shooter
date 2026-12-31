@@ -8,8 +8,9 @@ const V3 = THREE.Vector3, Q = THREE.Quaternion, GW = 512, GH = 256;
 const SORTS = ['plain', 'wall', 'ceiling', 'floor', 'wood', 'soft', 'cloth', 'glass', 'screen', 'metal', 'stone', 'leaves', 'alive', 'boards', 'wood'];      // in the order surveyor.js counts them
 export const matter = { on: false, looks: 0 };
 let codes = null;                                           // for every direction, 512 x 256: which kind, and how sure (0 to 15) times 16. 255: not seen yet
-export const arrived = list => { codes = list; matter.looks++; };
-export const forget = () => { codes = null; things.length = 0; };
+let outdoors = false;                                       // trees, houses and sky are seen through a window, unless they are all round
+export const arrived = list => { codes = list; matter.looks++; let seen = 0, panes = 0; for (let i = 0; i < list.length; i += 7) if (list[i] !== 255) { seen++; if ((list[i] & 15) === 7) panes++; } outdoors = seen * 7 > list.length * .12 && panes > seen * .5; };
+export const forget = () => { codes = null; things.length = 0; outdoors = false; };
 const cell = d => Math.min(GH - 1, Math.max(0, Math.floor((Math.asin(Math.max(-1, Math.min(1, d.y))) / Math.PI + .5) * GH))) * GW + (Math.floor((Math.atan2(d.x, -d.z) / 2 / Math.PI + .5) * GW) & GW - 1);
 
 // How much of what is in view has not been looked at yet: 0 to 1.
@@ -33,6 +34,6 @@ export function notice(list, { q, f, fy }) {      // list: { kind, x, y, w, h, s
 // What is hit in this direction (length 1). `madeOf.lying` tells whether its grain runs from side to side.
 export function madeOf(d) {
   for (const o of things) if (o.sure > .75 && seenBy(o.q, d)) { const x = at.x / -at.z, y = at.y / -at.z, w = (o.r - o.l) * .02, h = (o.t - o.b) * .02; if (x > o.l + w && x < o.r - w && y > o.b + h && y < o.t - h) return o.kind; }
-  const c = codes ? codes[cell(d)] : 255; madeOf.lying = (c & 15) === 14; return c === 255 || c >> 4 < 6 ? 'plain' : SORTS[c & 15];
+  const c = codes ? codes[cell(d)] : 255; madeOf.lying = (c & 15) === 14; return c === 255 || c >> 4 < 6 || outdoors && (c & 15) === 7 ? 'plain' : SORTS[c & 15];
 }
 export const peek = () => ({ codes, things, SORTS });       // for tests
