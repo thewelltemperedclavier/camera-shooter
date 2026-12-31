@@ -1,37 +1,110 @@
-// All sounds are made in code, so there is nothing to download.
-let ac, noise, out;
+// The sounds: real recordings and made-up ones, mixed by art-source/sounds/ and kept end to end in art/sounds.mp3.
+// art/sounds.json says where each one starts and how long it is. What happens in the room is heard from its place:
+// from the left or the right, duller behind the player, softer far away, and it moves as the player turns.
+import * as THREE from './vendor/three.module.js';
+import { look } from './view.js';
+
+const clips = {}, voices = new Set(), rand = (a, b) => a + Math.random() * (b - a);
+let ac = null, all, hands, around, daze;      // hands: the gun and what the player feels. around: the room, which steps back while the gun fires.
+
+export async function load() {
+  const file = name => fetch(new URL('art/' + name + '?v=6', document.baseURI)).then(r => { if (!r.ok) throw new Error(name + ' ' + r.status); return r; });
+  const [map, data] = await Promise.all([file('sounds.json').then(r => r.json()), file('sounds.mp3').then(r => r.arrayBuffer())]);
+  const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext, desk = new Offline(2, 1, 48000), tape = await new Promise((ok, no) => { desk.decodeAudioData(data, ok, no)?.catch?.(no); });
+  const rate = tape.sampleRate, left = tape.getChannelData(0); let pip = 0; while (pip < rate * .19 && Math.abs(left[pip]) < .2) pip++;      // a pip at .05 s shows how far this phone's decoder is off
+  const late = pip < rate * .19 ? pip - rate * .05 : 0;
+  for (const [name, [at, long]] of Object.entries(map)) {
+    const a = Math.max(0, Math.round(at * rate + late)), n = Math.round(long * rate), b = desk.createBuffer(2, n, rate);
+    for (const c of [0, 1]) b.copyToChannel(tape.getChannelData(Math.min(c, tape.numberOfChannels - 1)).subarray(a, a + n), c); clips[name] = b;
+  }
+}
+// Must be called from a tap, or the phone stays silent.
 export function unlock() {
   if (!ac) {
     try { navigator.audioSession.type = 'playback'; } catch { /* only Safari has it */ }      // be heard with the iPhone's silent switch on, as games with sound are
-    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-    ac = new AC(); out = ac.createDynamicsCompressor(); out.connect(ac.destination);
-    noise = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
-    const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const Context = window.AudioContext || window.webkitAudioContext; if (!Context) return; ac = new Context();
+    all = ac.createDynamicsCompressor(); all.threshold.value = -12; all.knee.value = 8; all.ratio.value = 3; all.attack.value = .006; all.release.value = .06;
+    const half = ac.createGain(), top = ac.createWaveShaper(); half.gain.value = .5; top.curve = Float32Array.from({ length: 1025 }, (_, i) => { const x = (i / 512 - 1) * 2, y = Math.abs(x); return Math.sign(x) * (y < .6 ? y : .6 + .38 * Math.tanh((y - .6) / .38)); });      // rounds off the peaks, so loud moments never crackle
+    all.connect(half).connect(top).connect(ac.destination); hands = ac.createGain(); around = ac.createGain(); daze = ac.createBiquadFilter(); daze.type = 'lowpass'; daze.frequency.value = 20000; hands.connect(all); around.connect(daze).connect(all); room = knob(around.gain); ears = knob(daze.frequency);
   }
-  ac.resume();
+  wake();
 }
-function burst(at, len, freq, type, vol) {
-  const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
-  s.buffer = noise; f.type = type; f.frequency.value = freq;
-  g.gain.setValueAtTime(vol, at); g.gain.exponentialRampToValueAtTime(.001, at + len);
-  s.connect(f).connect(g).connect(out); s.start(at, Math.random() * .5, len);
+const wake = () => { if (ac && ac.state !== 'running') ac.resume()?.catch?.(() => {}); };      // iPhones pause the sound after a call or a look at another app
+document.addEventListener('visibilitychange', () => { if (document.hidden) ac?.suspend()?.catch?.(() => {}); else wake(); }); addEventListener('pointerdown', wake, true);
+
+// ---- one sound
+const GLIDE = .05;      // seconds a setting takes to move, so nothing clicks. Only two steps ever wait in it.
+const knob = q => ({ q, a: q.value, b: q.value, t: -1 });
+const reads = (k, t) => k.a + (k.b - k.a) * Math.min(1, Math.max(0, (t - k.t) / GLIDE));
+function set(k, v, t, over = GLIDE) {
+  if (Math.abs(v - k.b) < .001 * (1 + Math.abs(k.b))) return;
+  const now = reads(k, t); k.a = now; k.b = v; k.t = t; k.q.cancelScheduledValues(0); k.q.setValueAtTime(now, t); k.q.linearRampToValueAtTime(v, t + over);
 }
-function tone(at, len, from, to, vol, type = 'sine') {
-  const o = ac.createOscillator(), g = ac.createGain(); o.type = type;
-  o.frequency.setValueAtTime(from, at); o.frequency.exponentialRampToValueAtTime(to, at + len);
-  g.gain.setValueAtTime(vol, at); g.gain.exponentialRampToValueAtTime(.001, at + len);
-  o.connect(g).connect(out); o.start(at); o.stop(at + len);
+const right = new THREE.Vector3(), ahead = new THREE.Vector3(); let room = null, ears = null, soft = 1, shotAt = -9, hurtAt = -9;
+function heard(v, t, first) {      // where it is, seen from the player
+  const d = v.at.length() || .001, side = v.at.dot(right) / d, behind = Math.max(0, -v.at.dot(ahead) / d);
+  const pan = side * .74, cut = 17000 * .16 ** behind / (1 + Math.max(0, d - 5) * .07), gain = v.gain * (v.near / Math.max(v.near, d)) ** v.fade * (1 - .22 * behind);
+  if (first) { v.pan.q.value = v.pan.a = v.pan.b = pan; v.dull.q.value = v.dull.a = v.dull.b = cut; v.loud.q.value = v.loud.a = v.loud.b = gain; } else { set(v.pan, pan, t); set(v.dull, cut, t); set(v.loud, gain, t); }
 }
-const at = (f) => { if (ac && ac.state === 'running') f(ac.currentTime); };
-export const shot = () => at(t => { burst(t, .05, 2500, 'highpass', .7); burst(t, .22, 900, 'lowpass', 1); tone(t, .14, 170, 45, .9); });
-export const hit = () => at(t => tone(t + .02, .05, 1900, 1500, .35, 'square'));
-export const kill = () => at(t => { tone(t + .02, .07, 1500, 1200, .4, 'square'); tone(t + .1, .16, 900, 600, .4, 'square'); });
-export const reload = len => at(t => { for (const k of [.15, .62, .86]) { burst(t + len * k, .05, 1800, 'bandpass', 1); tone(t + len * k, .04, 420, 180, .3, 'square'); } });
-export const boom = (wait = 0) => at(t => { t += wait; burst(t, .9, 420, 'lowpass', 1.6); burst(t, .12, 1800, 'highpass', .5); tone(t, .5, 110, 28, 1.2); });
-export const charge = () => at(t => tone(t, .8, 320, 1300, .1, 'sawtooth'));
-export const zap = () => at(t => { tone(t, .22, 1500, 240, .3, 'sawtooth'); burst(t, .1, 3000, 'highpass', .2); });
-export const hurt = () => at(t => { tone(t, .2, 160, 60, 1, 'triangle'); burst(t, .15, 700, 'lowpass', .9); });
-export const tick = () => at(t => tone(t, .08, 1000, 990, .25, 'square'));
-export const ready = () => at(t => { tone(t, .1, 700, 700, .25, 'square'); tone(t + .12, .2, 1050, 1050, .25, 'square'); });
-export const win = () => at(t => [523, 659, 784, 1047].forEach((f, i) => tone(t + i * .12, .35, f, f, .35, 'triangle')));
-export const lose = () => at(t => [392, 330, 262].forEach((f, i) => tone(t + i * .2, .45, f, f * .97, .4, 'triangle')));
+// at: its place in the room (with `follow`, the thing it stays with), or nothing when it is right here. pan: for sounds without a place.
+function play(name, { at = null, follow = false, gain = 1, rate = 1, pan = 0, wait = 0, from = 0, loop = false, near = 5, fade = .7 } = {}) {
+  const b = clips[name]; if (!b || !ac || ac.state !== 'running') return null;
+  const t = ac.currentTime, s = ac.createBufferSource(), g = ac.createGain(), v = { s, g, gain, near, fade, loop, at: at && (follow ? at : at.clone()), starts: t + wait, ends: loop ? Infinity : t + wait + (b.duration - from) / rate };
+  s.buffer = b; s.loop = loop; s.playbackRate.value = rate; g.gain.value = gain; v.loud = knob(g.gain); v.rate = knob(s.playbackRate); let end = s;
+  if (at) { const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = -3; end = end.connect(f); v.dull = knob(f.frequency); }
+  if (at || pan) { const p = ac.createStereoPanner(); p.pan.value = pan; end = end.connect(p); v.pan = knob(p.pan); }
+  end.connect(g).connect(at ? around : hands); if (at) { facing(); heard(v, t, true); } s.start(t + wait, from); voices.add(v); return v;
+}
+function cut(v, over = .04) {      // fades it out, or calls it off when it hasn't started
+  if (!v || !voices.delete(v)) return; const t = ac.currentTime; v.loud.b = 9; set(v.loud, 0, t, over); try { v.s.stop(t + over + .01); } catch { /* already over */ }
+}
+const facing = () => { right.set(1, 0, 0).applyQuaternion(look); ahead.set(0, 0, -1).applyQuaternion(look); };
+const lastOf = {}; const any = (name, n) => { let i; do i = Math.random() * n | 0; while (n > 1 && i === lastOf[name]); lastOf[name] = i; return name + i; };      // never the same one twice in a row
+
+// ---- the rifle
+let ring = null, clickAt = -9;
+export function shot() {
+  if (!ac) return; const t = shotAt = ac.currentTime; play(any('rifle', 6), { gain: rand(.9, 1.08), rate: rand(.975, 1.025) });
+  cut(ring, .02); ring = play('tail', { wait: .112 });      // the echo is only heard after the last shot
+  play(any('case', 5), { wait: rand(.45, .7), pan: rand(.15, .5), gain: rand(.5, 1) });
+}
+export const begin = () => { play('raise', { wait: .25 }); };
+export function reload() { play('lower'); play('mag_out', { wait: .35 }); play('mag_in', { wait: .82 }); play('bolt', { wait: 1.37 }); play('raise', { wait: 1.56 }); }
+export function dry() { if (!ac || ac.currentTime - clickAt < .15) return; clickAt = ac.currentTime; play('dry'); }
+export const mark = kind => { play(kind === 'kill' ? 'kill' : kind === 'head' ? 'head' : 'tick', { rate: rand(.97, 1.03) }); };
+export const wall = at => { play(any('wall', 5), { at, rate: rand(.92, 1.08) }); };
+export const metal = at => { play(any('metal', 5), { at, rate: rand(.93, 1.07) }); };
+
+// ---- the drones
+export const charge = at => { play('charge', { at, follow: true }); };
+export const fire = at => { play(any('cannon', 3), { at, gain: 1.35, rate: rand(.96, 1.04) }); };
+export const pass = at => { play(any('flyby', 3), { at, near: 9, rate: rand(.95, 1.05) }); };      // a shot coming in, just before it lands
+export const fizz = at => { play(any('fizz', 2), { at, rate: rand(.94, 1.06) }); };
+export const hurt = angle => { if (ac) hurtAt = ac.currentTime; play(any('hurt', 2), { pan: Math.sin(angle) * .5 + .001, rate: rand(.96, 1.04) }); };
+export function boom(at, big = false) { play(big ? any('big', 2) : any('boom', 4), { at, near: 6, fade: .5, rate: rand(.94, 1.06) }); }
+export function gone(at) { for (const v of voices) if (v.at === at) cut(v); }      // stops what stayed with something that is no more
+
+// Every drone has its own rotors: higher when it comes closer or winds up, uneven when it is badly hit.
+function engine(d, dt, t, share) {
+  let e = d.engine; if (e && !voices.has(e.fans)) e = d.engine = null; if (!d.alive) { if (e) { cut(e.fans); cut(e.sparks); d.engine = null; } return; }
+  const at = d.mesh.position, far = at.length(); if (!e) { const fans = play('rotor', { at, follow: true, loop: true, near: 4.5, fade: 1.15, gain: .001, from: rand(0, 3.5) }); if (!fans) return; e = d.engine = { fans, sparks: null, pace: rand(.93, 1.08), far, coming: 0, up: 0 }; }
+  e.coming += ((dt ? (e.far - far) / dt : 0) - e.coming) * .3; e.far = far; e.up = Math.min(1, e.up + dt * 3); const worn = 1 - d.hp / d.full;
+  e.fans.gain = e.up * share * (1 - .2 * worn); set(e.fans.rate, e.pace * (1 + Math.max(-.08, Math.min(.2, e.coming * .007)) + (d.charge ? .05 : 0) - worn * .07 + (worn > .5 ? .05 * Math.sin(t * 23) + .03 * Math.sin(t * 9.1) : 0)), t);
+  if (worn > .3 && !e.sparks) e.sparks = play('strain', { at, follow: true, loop: true, from: rand(0, 1.8), gain: .5 }); if (e.sparks) e.sparks.gain = worn * .8;
+}
+let skip = 0, since = 0;
+export function step(drones, dt) {
+  since += dt; if (!ac || ac.state !== 'running' || (skip = !skip)) return; const t = ac.currentTime; facing(); let n = 0; for (const d of drones) if (d.alive) n++; for (const d of drones) engine(d, since, t, .8 / Math.max(1, n) ** .42); since = 0;      // many together are not much louder than one
+  for (const v of voices) if (v.ends < t) voices.delete(v); else if (v.at) heard(v, t);
+  const blow = t - hurtAt, want = blow < .3 ? .4 : t - shotAt < .13 ? .6 : 1; set(ears, blow < .15 ? 700 : Math.min(20000, 700 * 30 ** ((blow - .15) / .55)), t);      // a hit takes the breath away: the room goes dull for a moment
+  soft += (want - soft) * (want < soft ? .8 : .09); set(room, soft, t);
+}
+// The round is over: nothing goes on by itself. What has just been set off may ring out, unless `now`.
+export function hush(now = false) { if (!ac) return; for (const v of [...voices]) if (now || v.loop || v.starts > ac.currentTime) cut(v, .25); ring = null; }
+
+// ---- the airstrike, the last seconds, and the end of the round
+export const ready = () => { play('radio'); };
+export function strike() { const v = play('jet', { from: .9 }); if (v) { v.loud.a = v.loud.b = v.g.gain.value = 0; set(v.loud, 1, ac.currentTime, .12); } }
+export const beep = () => { play('beep'); };
+export const win = () => { play('win'); };
+export const lose = () => { play('lose'); };

@@ -10,7 +10,7 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
 // ---- the drone: painted hull, four fans, a sensor eye and lit emitters. Its pieces fly apart when it is destroyed.
 const MAX = 6, DRONE_R = .62, SIZE = 1.18, PARTS = ['body', 'arm0', 'arm1', 'arm2', 'arm3'];
-const drones = Array.from({ length: MAX }, () => ({ alive: false, mesh: null }));
+export const drones = Array.from({ length: MAX }, () => ({ alive: false, mesh: null }));
 const discMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uTime: { value: 0 } }, vertexShader: 'varying vec2 v; void main() { v = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
   fragmentShader: 'varying vec2 v; uniform float uTime; void main() { float r = length(v), a = atan(v.y, v.x); if (r > 1.) discard; float b = pow(.5 + .5 * cos(a * 5. + uTime * 47. + r * 1.3), 5.) * .5 + .32; gl_FragColor = vec4(vec3(.02, .022, .025) + .05 * smoothstep(.8, 1., r), b * smoothstep(.12, .3, r) * .62); }' });
 const glowShader = u => new THREE.ShaderMaterial({ uniforms: u, vertexShader: 'varying vec3 vN, vP; void main() { vec4 p = modelViewMatrix * vec4(position, 1.); vP = p.xyz; vN = normalMatrix * normal; gl_Position = projectionMatrix * p; }', fragmentShader: 'varying vec3 vN, vP; uniform vec3 c; void main() { float f = max(0., dot(normalize(vN), normalize(-vP))); gl_FragColor = vec4(c * (.35 + .9 * f * f), 1.); }' });
@@ -84,13 +84,14 @@ export function airstrike(landed) {
 }
 // Where a shot lands when it hits no drone: a hole in the wall with dust, or light running over a person.
 export function impact(onPerson, dist = 4.2) {
-  setRay(); aimRay.at(dist, p); if (onPerson) { flare({ pos: p, size: .16 * dist, life: .12, kind: 1, turn: rand(0, 3), color: [7, 2.4, .5] }); flare({ pos: p, size: .018 * dist, grow: 4, kind: 2, life: .22, color: [4, 1.1, .15] }); sparks(p, 9, 3, { life: rand(.2, .45), fall: 3, color: [7, 2, .3], push: p.clone().normalize().multiplyScalar(-1.2) }); return; }
+  setRay(); aimRay.at(dist, p); if (onPerson) { flare({ pos: p, size: .16 * dist, life: .12, kind: 1, turn: rand(0, 3), color: [7, 2.4, .5] }); flare({ pos: p, size: .018 * dist, grow: 4, kind: 2, life: .22, color: [4, 1.1, .15] }); sparks(p, 9, 3, { life: rand(.2, .45), fall: 3, color: [7, 2, .3], push: p.clone().normalize().multiplyScalar(-1.2) }); return p; }
   s.copy(p).normalize().multiplyScalar(-1); hole(p); flare({ pos: p, size: .4, life: .07, color: [6, 4, 2] }); sparks(p, 7, 3.4, { life: rand(.2, .4), color: [8, 4.4, 1.6], push: s.clone().multiplyScalar(1.6) });
   puff(p, rand(.42, .6), { v: s.clone().multiplyScalar(.5).add(V(0, .12, 0)), life: rand(.8, 1.3), alpha: .75, tint: [.62, .58, .52] }); for (let i = 0; i < 4; i++) spark({ pos: p, v: s.clone().multiplyScalar(rand(.6, 1.8)).add(r3(1)), life: rand(.4, .7), fall: 8, drag: .4, long: .006, wide: .007, color: [.5, .46, .4] });
+  return p;
 }
 
 const eye = V();
-// events: { charge(), fire(), struck(yaw) }
+// events, with where they happen: { charge(place), fire(place), near(place), struck(yaw) }
 export function step(dt, t, events) {
   discMat.uniforms.uTime.value = t % 100;
   for (const d of drones) if (d.alive && d.mesh) {
@@ -99,20 +100,20 @@ export function step(dt, t, events) {
     m.rotateX(.16 + Math.sin(t * 1.7 + d.phase) * .05 + d.kickX + Math.min(.5, (d.dist - d.goalDist) * .06)); m.rotateZ(Math.cos(t * d.speed + d.phase) * -.26 * (1 + d.sway * 3) + d.kickZ + worn * Math.sin(t * 13 + d.phase) * .05); d.hurt = Math.max(0, d.hurt - dt * 7);
     m.rotors.forEach((r, i) => { r.rotation.y = (i % 3 ? 1 : -1) * t * (31 + i * 2.3); });
     if (d.dist < d.goalDist + 2 && !d.doomed) d.fireIn -= dt;
-    if (d.fireIn < 1 && !d.charge) { d.charge = 1; events.charge(); }      // the eye flares for a second: time to shoot it first
+    if (d.fireIn < 1 && !d.charge) { d.charge = 1; events.charge(m.position); }      // the eye flares for a second: time to shoot it first
     const c = d.charge ? 1 - Math.max(0, d.fireIn) : 0, pulse = .75 + .25 * Math.sin(t * 5 + d.phase) + c * Math.random() * .4;
     m.eye.c.value.setRGB(5 + c * 7, .5 + c * 1.9, .08 + c * .6).multiplyScalar(pulse); m.glow.c.value.setRGB(3.6 + c * 5 + d.hurt * 8, .7 + c * 1.5 + d.hurt * 5, .08 + c * .4 + d.hurt * 2.5).multiplyScalar(worn > .5 && Math.random() < .12 ? .1 : 1);
     m.updateMatrixWorld(); eye.set(0, -.035, .6).applyMatrix4(m.matrixWorld); flare({ pos: eye, size: .3 + c * c * .5, once: true, hold: true, color: [.7 + c * 1.5, .07 + c * .24, .01 + c * .04] }); if (c > .1) flare({ pos: eye, size: .6 + c * 1.3, kind: 1, once: true, hold: true, turn: t * .7, color: [2.2 * c, .42 * c, .08 * c] });
     if (worn > .3) { d.leak -= dt; if (d.leak < 0) { d.leak = worn > .6 ? .055 : .11; q.copy(m.position).add(r3(.12)); puff(q, rand(.3, .46), { v: V(rand(-.15, .15), rand(.3, .6), rand(-.1, .1)), life: rand(.7, 1.1), alpha: .55, ember: worn > .6 ? .8 : 0, tint: [.11, .105, .1], from: .4 }); if (worn > .6 && Math.random() < .4) sparks(q, 3, 2.4, { color: [6, 5, 4.4], life: .3 }); } }
     if (d.fireIn <= 0) {
       d.fireIn = d.fireEvery * rand(.8, 1.2) + 1; d.charge = 0; d.kickX -= .3;
-      const b = bolts.find(q => !q.visible); if (b) { b.position.copy(m.position); b.yaw = d.yaw; b.lookAt(0, 0, 0); b.visible = true; b.dot = 0; events.fire(); flare({ pos: eye, size: 1.5, life: .13, color: [9, 2.6, .7] }); flare({ pos: eye, size: 2.4, kind: 1, life: .1, color: [6, 1.8, .5] }); }
+      const b = bolts.find(q => !q.visible); if (b) { b.position.copy(m.position); b.yaw = d.yaw; b.lookAt(0, 0, 0); b.visible = true; b.dot = 0; b.near = false; events.fire(m.position); flare({ pos: eye, size: 1.5, life: .13, color: [9, 2.6, .7] }); flare({ pos: eye, size: 2.4, kind: 1, life: .1, color: [6, 1.8, .5] }); }
     }
   }
   // incoming shots: a hot core with a glow, a tail, and light that grows on the room as they close in
   let nearest = 99; boltLight.intensity = 0;
   for (const b of bolts) if (b.visible) {
-    const l = b.position.length() - dt * 6.5; if (l < .7) { b.visible = false; events.struck(b.yaw); flare({ pos: b.position, size: 1.6, life: .16, color: [8, 2, .5] }); continue; } b.position.setLength(l); const f = .85 + Math.random() * .3;
+    const l = b.position.length() - dt * 6.5; if (!b.near && l < 2.3) { b.near = true; events.near(b.position); } if (l < .7) { b.visible = false; events.struck(b.yaw); flare({ pos: b.position, size: 1.6, life: .16, color: [8, 2, .5] }); continue; } b.position.setLength(l); const f = .85 + Math.random() * .3;
     flare({ pos: b.position, size: .5 * f, once: true, hold: true, color: [5.5, 1.15, .22] }); q.copy(b.position).normalize(); s.copy(q).multiplyScalar(.75).add(b.position); flare({ pos: s, size: .3 * f, once: true, hold: true, color: [2.6, .5, .08] });
     b.dot -= dt; if (b.dot < 0) { b.dot = .03; s.copy(q).multiplyScalar(rand(.2, .7)).add(b.position); spark({ pos: s, v: r3(.5).addScaledVector(q, 1), life: rand(.2, .4), fall: 1, long: .05, wide: .008, color: [6, 1.4, .25] }); }
     onScreen(b.position, s); if (s.z > 0) lamp(s.x, s.y, .5 + 1.2 / l, .5 * Math.min(1, 2.4 / l), 1, .26, .09); if (l < nearest) { nearest = l; boltLight.position.copy(b.position); boltLight.intensity = 2.6 * f; }
@@ -120,7 +121,7 @@ export function step(dt, t, events) {
   for (let i = missiles.length; i--;) {
     const m = missiles[i]; m.t += dt; if (m.t < 0) continue; const k = m.t / m.life, d = m.d; if (d.alive) place(d, m.b); q.copy(m.a).lerp(m.b, Math.min(1, k * k * .35 + k * .65)); flare({ pos: q, size: 1.1, once: true, hold: true, color: [9, 5, 2] }); if (!m.was) m.was = q.clone();
     for (let j = 0; j < 3; j++) { s.copy(m.was).lerp(q, j / 3); puff(s, .5, { life: rand(.6, 1), alpha: .55, ember: 1.2, tint: [.4, .38, .36], from: .35 }); } spark({ pos: q, v: q.clone().sub(m.was).divideScalar(Math.max(dt, .004)).multiplyScalar(.3), life: .12, fall: 0, long: .09, wide: .03, color: [12, 7, 3] }); m.was.copy(q);
-    if (k >= 1) { missiles.splice(i, 1); if (d.alive) kill(d, 1.3); m.landed?.(); }
+    if (k >= 1) { missiles.splice(i, 1); if (d.alive) kill(d, 1.3); m.landed?.(d.mesh.position); }
   }
   for (const w of pieces) if (w.visible) {
     w.v.y -= 6.5 * dt; w.v.multiplyScalar(Math.exp(-dt * .35)); w.position.addScaledVector(w.v, dt); w.rotateX(w.spin.x * dt); w.rotateY(w.spin.y * dt); w.rotateZ(w.spin.z * dt); w.left -= dt; const k = w.left / w.life; w.heat.value = Math.max(0, k * 1.5 - .55); w.smoke -= dt;

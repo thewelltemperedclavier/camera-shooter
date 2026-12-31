@@ -28,7 +28,7 @@ const fresh = () => ({ t: 0, score: 0, health: 100, hurtAt: -99, rounds: MAG, ne
 // ---- pictures and models load first, people detection while the start screen is up
 let ready = false, loadText = 'Loading people detection';
 const HOME = $('msg').textContent;
-const jobs = [loadRooms(), document.fonts.load('700 40px "Barlow Condensed"').catch(() => {}), gun.load(), world.load(), loadEffects()]; let done = 0;
+const jobs = [loadRooms(), document.fonts.load('700 40px "Barlow Condensed"').catch(() => {}), gun.load(), world.load(), loadEffects(), sfx.load().catch(e => console.warn('the sounds could not load', e))]; let done = 0;
 for (const j of jobs) j.then(() => { $('play').style.setProperty('--v', ++done / jobs.length); }, () => {});
 Promise.all(jobs).then(() => { view.fit(); setRoom('studio'); rehearse(); ready = true; document.body.classList.add('art'); $('playtext').textContent = 'Start'; $('play').disabled = false; })
   .catch(e => { console.error('graphics failed', e); $('playtext').textContent = 'Could not load'; $('msg').textContent = 'The graphics could not load. Check your connection, then open the game again.'; });
@@ -69,13 +69,13 @@ let awake = null; async function stayAwake() { try { awake ??= await navigator.w
 document.addEventListener('visibilitychange', () => { if (!document.hidden && playing) stayAwake(); });
 function begin() {
   g = fresh(); eyes.clear(); world.reset(); film.forgetVideo(); hud.clear(); view.restart(); room.known = false; firing = false; aim(false); hurt = 0; playing = true; gun.setPlaying(true); show('play'); view.fit(); hud.layout();
-  score(); ammo(); health(); strikeGauge(); ran.time = ran.count = 0;
+  score(); ammo(); health(); strikeGauge(); ran.time = ran.count = 0; sfx.begin();
   say('Survive 60 seconds', 1800);
   setTimeout(() => { if (playing && !view.hasMotion) say('Motion is off, so drones stay in front', 3500); }, 2200);
 }
 function stop(text = HOME) {
   stream?.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null;
-  playing = firing = false; film.forgetVideo(); view.keepLens(); awake?.release(); show('menu'); gun.setPlaying(false); world.reset(); setRoom('studio'); $('msg').textContent = text; showBest(); if (W) gun.resize(W, H);
+  playing = firing = false; sfx.hush(true); film.forgetVideo(); view.keepLens(); awake?.release(); show('menu'); gun.setPlaying(false); world.reset(); setRoom('studio'); $('msg').textContent = text; showBest(); if (W) gun.resize(W, H);
 }
 function finish(alive) {
   playing = firing = false; aim(false); view.keepLens(); if (alive) g.score += SURVIVE;
@@ -90,7 +90,7 @@ function finish(alive) {
   $('stats').replaceChildren(...[['People', g.kills - g.drones], ['Headshots', g.heads], ['Drones', g.drones], ['Accuracy', (g.shots ? Math.round(g.hits / g.shots * 100) : 0) + '%'], ['Best streak', '×' + g.bestChain], ['Survival', alive ? '+' + SURVIVE : '0']].map(([k, v]) => { const d = document.createElement('div'), a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = v; d.append(a, b); return d; }));
   $('again').disabled = true; setTimeout(() => { $('again').disabled = false; }, 700);    // so a finger still on Fire doesn't skip the result
   $('ran').textContent = ran.time > 5 ? `Ran at ${Math.round(ran.count / ran.time)} pictures a second.${low ? ' Your phone is holding it to 30, which Low Power Mode does. Turn that off for smooth play.' : ''}${view.size.gap ? ` Your phone leaves ${view.size.gap} of ${view.size.w + view.size.gap} points empty at one end.` : ''}` : '';
-  show('over'); count(); alive ? sfx.win() : sfx.lose();
+  show('over'); count(); sfx.hush(); alive ? sfx.win() : sfx.lose();
 }
 
 // ---- on-screen numbers. These change now and then; what moves all the time is in hud.js.
@@ -111,29 +111,29 @@ function killed(kind, words) {
 
 // ---- shooting
 const from = new THREE.Vector3();
-function reload() { if (g.reloadAt || g.rounds === MAG) return; g.dry = !g.rounds; g.reloadAt = last; aim(false); ammo(); sfx.reload(RELOAD / 1000); }
+function reload() { if (g.reloadAt || g.rounds === MAG) return; g.dry = !g.rounds; g.reloadAt = last; aim(false); ammo(); sfx.reload(); }
 function shoot(now) {
   g.nextShot = now + SHOT_GAP; g.rounds--; g.shots++; ammo(); gun.shoot(); sfx.shot(); g.spread = Math.min(16, g.spread + (aiming ? 2 : 6)); shake = Math.min(1, shake + .42);
   const out = world.strike(), body = out ? null : eyes.strike(now), far = out ? out.dist : body ? film.cutout.dist : 4.2; world.shotFrom(gun.muzzleAt(from), far);
-  if (!out && !body) { if (!eyes.downAt(now)) world.impact(false); return; }
+  if (!out && !body) { if (!eyes.downAt(now)) sfx.wall(world.impact(false)); return; }
   g.hits++; let dead = false, head = false;
   if (out) {
-    dead = world.hit(out, BODY);
-    if (dead && out.drone) { g.drones++; killed('drone', 'Drone'); sfx.boom(); shake = Math.min(3, shake + 1.6); } else if (dead) { g.score += PTS.bolt; score(); }
+    const at = out.drone ? out.drone.mesh.position : out.bolt.position; dead = world.hit(out, BODY); out.drone ? sfx.metal(at) : sfx.fizz(at);
+    if (dead && out.drone) { g.drones++; killed('drone', 'Drone'); sfx.gone(at); sfx.boom(at); shake = Math.min(3, shake + 1.6); } else if (dead) { g.score += PTS.bolt; score(); }
   } else {
     const { p } = body; head = body.head; p.hp -= head ? HEAD : BODY; dead = p.hp <= 0; world.impact(true, far); film.hitPerson(.5, .5, head);
     if (dead) { p.hp = 0; p.downUntil = now + DOWN_FOR; if (head) g.heads++; killed(head ? 'head' : 'person', head ? 'Headshot' : 'Down'); }
   }
   hud.hitMark(dead ? 'kill' : head ? 'head' : '');
-  dead ? sfx.kill() : sfx.hit();
+  sfx.mark(dead ? 'kill' : head ? 'head' : '');
 }
 function airstrike() {
-  if (!playing || !g.strike) return; g.strike = false; const n = world.airstrike(() => { shake = 3; sfx.boom(); }); g.drones += n; g.kills += n; g.score += n * PTS.drone; score(); strikeGauge(); say('Airstrike', 1400, n ? `+${n * PTS.drone}` : '');
+  if (!playing || !g.strike) return; g.strike = false; sfx.strike(); let first = true; const n = world.airstrike(at => { shake = 3; if (at) sfx.gone(at); sfx.boom(at, first); first = false; }); g.drones += n; g.kills += n; g.score += n * PTS.drone; score(); strikeGauge(); say('Airstrike', 1400, n ? `+${n * PTS.drone}` : '');
 }
 const events = {
-  charge: () => sfx.charge(), fire: () => sfx.zap(),
+  charge: sfx.charge, fire: sfx.fire, near: sfx.pass,
   struck(yaw) {
-    if (!playing) return; g.health -= BOLT_DAMAGE; g.hurtAt = g.t; health(); shake = 2.4; hurt = 1; sfx.hurt();
+    if (!playing) return; g.health -= BOLT_DAMAGE; g.hurtAt = g.t; health(); shake = 2.4; hurt = 1; sfx.hurt(world.bearing(yaw));
     hud.struck(world.bearing(yaw));
     if (g.health <= 0) finish(false);
   },
@@ -143,7 +143,7 @@ const events = {
 function run(dt) {
   g.t += dt; const left = ROUND - g.t, k = Math.min(1, g.t / ROUND);
   text($('time'), `${Math.floor(Math.ceil(Math.max(0, left)) / 60)}:${String(Math.ceil(Math.max(0, left)) % 60).padStart(2, '0')}`); $('time').classList.toggle('low', left < 10);
-  if (left < g.beep) { g.beep--; sfx.tick(); }
+  if (left < g.beep) { g.beep--; sfx.beep(); }
   if (left <= 0) { finish(true); return; }
   if ((g.spawnIn -= dt) <= 0) { g.spawnIn = 5 - 2.7 * k; if (world.count() < 2 + Math.floor(k * 3.99)) world.spawn(.45 + k * 1.9, 3.4 - 1.5 * k, DRONE_HP); }
   if (g.t - g.hurtAt > HEAL_AFTER && g.health < 100) { g.health = Math.min(100, g.health + HEAL * dt); health(); }
@@ -195,7 +195,7 @@ function frame(now) {
   if (!playing) { if (document.body.classList.contains('menu')) { resize(); still(); gun.draw(t, dt); film.mood.hurt = film.mood.low = film.mood.flash = 0; film.present(false, now, dt); } return; }      // the result keeps the last picture of the round
   film.collect(); pace(real, now); resize(); film.takePicture(video, now); view.step(now, dt, AHEAD); stepRoom(dt);
   zoom += ((aiming ? 1.7 : 1) - zoom) * (1 - Math.exp(-dt * 14)); shake *= Math.exp(-dt * 8); hurt *= Math.exp(-dt * 3.2); const s = calm ? 0 : shake * 3; shakeX += ((Math.random() - .5) * s - shakeX) * .7; shakeY += ((Math.random() - .5) * s - shakeY) * .7; film.aim(zoom * MARGIN, shakeX, shakeY);
-  eyes.ask(now, hiding); world.step(dt, t, events); if (playing) run(dt); if (!playing) return;
+  eyes.ask(now, hiding); world.step(dt, t, events); if (playing) run(dt); if (!playing) return; sfx.step(world.drones, dt);
   if (g.reloadAt && now - g.reloadAt >= RELOAD) { g.reloadAt = 0; g.dry = false; g.rounds = MAG; ammo(); }
   if (firing && !g.reloadAt && now >= g.nextShot && g.rounds) shoot(now);
   if (!g.rounds) reload();
@@ -218,7 +218,7 @@ $('home').addEventListener('click', () => stop());
 $('quit').addEventListener('click', () => stop());
 const press = (id, fn) => $(id).addEventListener('pointerdown', e => { e.preventDefault(); if (playing) fn(e); });
 press('reload', reload); press('aim', () => aim(!aiming)); press('strike', airstrike);
-press('fire', e => { try { $('fire').setPointerCapture(e.pointerId); } catch { /* pointer already gone */ } trigger(true); const now = performance.now(); if (!g.reloadAt && g.rounds && now >= g.nextShot) shoot(now); });
+press('fire', e => { try { $('fire').setPointerCapture(e.pointerId); } catch { /* pointer already gone */ } trigger(true); const now = performance.now(); if (g.reloadAt) sfx.dry(); else if (g.rounds && now >= g.nextShot) shoot(now); });
 for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) $('fire').addEventListener(ev, () => trigger(false));
 addEventListener('blur', () => trigger(false));
 addEventListener('keydown', e => { if (!playing || e.repeat) return; const k = e.code; if (k === 'Space') { e.preventDefault(); trigger(true); } if (k === 'KeyR') reload(); if (k === 'KeyE') aim(!aiming); if (k === 'KeyF') airstrike(); });
