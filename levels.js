@@ -59,7 +59,7 @@ export const LEVELS = [
     ],
   },
   {
-    name: 'Blackout', note: 'The power is out. Hunt by flashlight and by sound', best: 'breach-best-blackout', foes: 'Enemies', ready: 'Room mapped. The lights are failing', won: 'You brought the lights back', dark: true,
+    name: 'Blackout', note: 'Hunt in the dark by flashlight and sound', best: 'breach-best-blackout', foes: 'Enemies', ready: 'Room mapped. The lights are failing', won: 'You brought the lights back', dark: true,
     survive: 1500, medals: [5000, 10000, 16000], hp: { scout: 75, crawler: 60, cloaker: 170, splitter: 110 },
     waves: [
       { come: { scout: 2, crawler: 2 }, every: 1.7, hp: 100 },
