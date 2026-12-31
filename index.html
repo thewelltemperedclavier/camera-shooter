@@ -31,7 +31,7 @@
     <div id="field" role="group" aria-label="Where enemies come from"><span>Enemies come from</span><button data-half="1">140° in front</button><button data-half="">360° all round</button></div>
   </div>
   <p id="tip" hidden><svg viewBox="0 0 24 24"><path d="M7.500 10.500V8a4.500 4.500 0 0 1 9 0v2.500M5.500 10.500h13v9h-13z"/></svg><span></span></p>
-  <button id="mygun" hidden><span></span><b></b><small>Change gun</small></button>
+  <button id="mygun" hidden><i class="gunpic"></i><b></b><small>Change gun</small></button>
   <div id="armory" hidden>
     <p><b id="gunname"></b><span id="gunnote"></span></p>
     <div class="guns" role="group" aria-label="The gun you start with"></div>
@@ -64,15 +64,15 @@
   <div id="score"><strong id="pts">0</strong><span id="chain"><b></b><i></i></span></div>
   <button id="quit" aria-label="Stop and exit"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
   <div id="vital"><strong id="hpnum">100</strong><div id="hp" role="img" aria-label="Health"></div></div>
-  <button id="strike" class="round" aria-label="Airstrike" disabled><svg viewBox="0 0 24 24"><path d="M12 2.500v9.500M8.500 9l3.500 3.500L15.500 9M4 20.500l3-3.500M20 20.500l-3-3.500M12 21v-4"/></svg></button>
-  <button id="aim" class="round" aria-label="Aim"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.500"/><path d="M12 2v5M12 17v5M2 12h5M17 12h5"/></svg></button>
-  <button id="reload" class="round" aria-label="Reload"><svg viewBox="0 0 24 24"><path d="M8.500 3.500h7l-.8 6.200c-.4 3.500-1.500 7.300-3.400 10.800l-5.300-2.300c1.700-3 2.500-6.300 2.500-9.300zM8.400 7.500h6.600"/></svg></button>
-  <button id="fire" class="round" aria-label="Fire"><svg viewBox="0 0 24 24"><path d="M9 21V10c0-3.500 1.300-6 3-7.500 1.700 1.500 3 4 3 7.500v11zM9 17.500h6M9 11h6"/></svg></button>
+  <button id="strike" class="round" aria-label="Airstrike" disabled><i></i></button>
+  <button id="aim" class="round" aria-label="Aim"><svg viewBox="0 0 60 60"><circle cx="30" cy="30" r="17"/><path class="fat" d="M5 30h11M44 30h11M30 44v11"/><path d="M16 30h8M36 30h8M30 5v19M30 36v8M27 38.500h6M27.500 42h5M20 28.500v3M40 28.500v3"/><circle class="dot" cx="30" cy="30" r="2"/></svg></button>
+  <button id="reload" class="round" aria-label="Reload"><i></i></button>
+  <button id="fire" class="round" aria-label="Fire"><i></i></button>
 </div>
 <div id="veil" aria-hidden="true"></div>
 </div>
 <!-- A new number here makes phones fetch new files instead of mixing them with ones they saved earlier. -->
-<script type="importmap">{"imports":{"./view.js":"./view.js?v=19","./scene.js":"./scene.js?v=19","./film.js":"./film.js?v=19","./hud.js":"./hud.js?v=19","./gun.js":"./gun.js?v=19","./wall.js":"./wall.js?v=19","./cover.js":"./cover.js?v=19","./world.js":"./world.js?v=19","./effects.js":"./effects.js?v=19","./marks.js":"./marks.js?v=19","./people.js":"./people.js?v=19","./slow-eyes.js":"./slow-eyes.js?v=19","./sound.js":"./sound.js?v=19","./shape.js":"./shape.js?v=19","./matter.js":"./matter.js?v=19","./cold.js":"./cold.js?v=19","./foes.js":"./foes.js?v=19","./floor.js":"./floor.js?v=19","./zombies.js":"./zombies.js?v=19","./gates.js":"./gates.js?v=19","./breach.js":"./breach.js?v=19","./crawl.js":"./crawl.js?v=19","./battle.js":"./battle.js?v=19","./levels.js":"./levels.js?v=19","./arms.js":"./arms.js?v=19","./outlines.js":"./outlines.js?v=19"}}</script>
+<script type="importmap">{"imports":{"./view.js":"./view.js?v=19","./scene.js":"./scene.js?v=19","./film.js":"./film.js?v=19","./hud.js":"./hud.js?v=19","./gun.js":"./gun.js?v=19","./wall.js":"./wall.js?v=19","./cover.js":"./cover.js?v=19","./world.js":"./world.js?v=19","./effects.js":"./effects.js?v=19","./marks.js":"./marks.js?v=19","./people.js":"./people.js?v=19","./slow-eyes.js":"./slow-eyes.js?v=19","./sound.js":"./sound.js?v=19","./shape.js":"./shape.js?v=19","./matter.js":"./matter.js?v=19","./cold.js":"./cold.js?v=19","./foes.js":"./foes.js?v=19","./floor.js":"./floor.js?v=19","./zombies.js":"./zombies.js?v=19","./gates.js":"./gates.js?v=19","./breach.js":"./breach.js?v=19","./crawl.js":"./crawl.js?v=19","./battle.js":"./battle.js?v=19","./levels.js":"./levels.js?v=19","./arms.js":"./arms.js?v=19"}}</script>
 <script type="module" src="game.js?v=19"></script>
 </body>
 </html>

@@ -41,17 +41,19 @@ h1{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:ins
 #tip{position:absolute;right:calc(16px + var(--r));top:calc(14px + var(--t));width:212px;display:flex;gap:9px;padding:9px 13px 10px 10px;font-size:16px;line-height:1.180;font-weight:600;background:#0a0d0cd1;clip-path:polygon(9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%,0 9px)}#tip[hidden]{display:none}
 #tip svg{flex:none;width:24px;height:24px;margin-top:1px;fill:none;stroke:var(--amber);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #mygun{position:absolute;right:calc(16px + var(--r));bottom:calc(14px + var(--b));width:176px;height:58px;padding:0 0 0 13px;text-align:left;color:var(--paint);background:#0a0d0cd1;clip-path:polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px)}#mygun[hidden]{display:none}#mygun:active{background:#2a312ee0}#mygun:focus-visible{outline-offset:-5px}
-#mygun b{display:block;font-size:22px;line-height:1;font-weight:700}#mygun small{display:block;font-size:15px;line-height:1.150;font-weight:600;color:var(--amber)}#mygun svg{position:absolute;right:12px;top:50%;width:70px;transform:translateY(-50%);fill:currentColor;overflow:visible}
+#mygun b{display:block;font-size:22px;line-height:1;font-weight:700}#mygun small{display:block;font-size:15px;line-height:1.150;font-weight:600;color:var(--amber)}#mygun .gunpic{position:absolute;right:8px;top:50%;width:88px;transform:translateY(-50%)}
 /* the guns: a panel on the main screen, two short columns under the left thumb while playing */
 .guns{display:flex;gap:5px}
 .guns button{position:relative;flex:1;min-width:0;padding:0;color:#fff;background:#0b0f0e73;clip-path:polygon(9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%,0 9px)}
-.guns svg{position:absolute;left:8%;top:50%;width:84%;transform:translateY(-50%);fill:currentColor;overflow:visible}
+/* pictures of the guns, of what they fire and of their magazines: strips of six, one below the other. --g: which one */
+.gunpic,.round i{display:block;background:0 calc(var(--g,0)*20%)/100% 600% no-repeat}
+.gunpic{aspect-ratio:2.4;background-image:url(art/btn_guns.webp)}.guns .gunpic{position:absolute;left:6%;top:50%;width:88%;transform:translateY(-50%)}
 .guns button[aria-pressed=true]{background:#efece0e6;color:#1a1d18}
 .guns button:focus-visible{outline-offset:-4px}
 .arming #menu,.arming #tip,.arming #mygun{display:none}
 #armory{position:absolute;left:max(7.14*var(--vw),14px + var(--l));bottom:calc(18px + var(--b));width:min(330px,42*var(--vw));display:flex;flex-direction:column;gap:14px}#armory[hidden]{display:none}
 #armory p{line-height:1.150;text-shadow:0 1px 2px #0008}#gunname{display:block;font-size:44px;line-height:1;font-weight:700}#gunnote{font-size:19px}
-#armory .guns{display:grid;grid-template-columns:repeat(2,1fr)}#armory .guns button{height:54px}#armory .guns svg{left:14%;width:72%}
+#armory .guns{display:grid;grid-template-columns:repeat(2,1fr)}#armory .guns button{height:62px;background:#0a0d0cb8}#armory .guns button[aria-pressed=true]{background:linear-gradient(0deg,#ef6a26cc,#ef6a2640)}#armory .gunpic{left:9%;width:82%}
 /* covers the picture while the phone itself turns the page, see view.js */
 #veil{position:absolute;inset:-50%;background:#000;opacity:0;pointer-events:none;transition:opacity .4s ease-out}#veil.on{opacity:1;transition:none}
 .go{display:flex;flex-direction:column;gap:10px;margin-top:auto}
@@ -76,16 +78,13 @@ h1{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:ins
 #hud{color:#fff;text-shadow:0 1px 3px #000b}
 #hud>*{will-change:transform}
 #hud svg{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-#feed{position:absolute;left:50%;width:360px;margin-left:-180px;top:calc(50% + 48px);display:flex;flex-direction:column;align-items:center;opacity:0;pointer-events:none}
+#feed{--w:min(360px,100*var(--vw) - 336px);position:absolute;left:50%;width:calc(var(--w));margin-left:calc(var(--w)/-2);top:calc(50% + 48px);display:flex;flex-direction:column;align-items:center;opacity:0;pointer-events:none}
 #feedpts{font-size:38px;line-height:.95;font-weight:700;color:var(--amber);font-variant-numeric:tabular-nums}#feedpts:empty{display:none}
 #feedtext{font-size:22px;font-weight:600}
 #radar{position:absolute;left:calc(14px + var(--l));top:calc(10px + var(--t));width:104px;height:104px;pointer-events:none}
-#guns{position:absolute;left:calc(14px + var(--l));top:calc(122px + var(--t));bottom:calc(64px + var(--b));width:138px;display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:minmax(0,52px);align-content:start}
-#guns button{text-shadow:none}#guns svg{left:6px;top:7px;width:54px;transform:none;fill:currentColor;stroke:none}#guns [aria-pressed=true] svg{top:50%;left:6px;transform:translateY(-50%)}
-#guns b{position:absolute;right:7px;bottom:3px;font-size:17px;line-height:1;font-weight:700;font-variant-numeric:tabular-nums}#guns .out b{color:var(--harm)}#guns [aria-pressed=true] b{display:none}
-/* the first time, until they have changed guns once */
-#guns.hint button:not([aria-pressed=true]){animation:hint .45s ease-in-out infinite alternate}@keyframes hint{to{background:#ffffff73}}
-@media (prefers-reduced-motion:reduce){#guns.hint button:not([aria-pressed=true]){animation:none;background:#ffffff59}}
+#guns{position:absolute;left:calc(14px + var(--l));top:calc(123px + var(--t));bottom:calc(62px + var(--b));width:clamp(142px,17.6*var(--vw),154px);display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:minmax(0,52px);align-content:start;gap:6px}
+#guns button,#guns button[aria-pressed=true]{background:none;color:#fff;clip-path:none}#guns .gunpic{left:4px;top:4px;width:calc(100% - 8px);transform:none;transition:transform .12s}#guns [aria-pressed=true] .gunpic{transform:translateY(5px) scale(1.14)}
+#guns b{position:absolute;right:8px;bottom:8px;font-size:15px;line-height:1;font-weight:700;font-variant-numeric:tabular-nums}#guns .out b{color:var(--harm)}#guns [aria-pressed=true] b{display:none}
 #time{position:absolute;left:50%;width:140px;margin-left:-70px;top:calc(8px + var(--t));text-align:center;font-size:42px;line-height:1;font-weight:700;font-variant-numeric:tabular-nums;pointer-events:none}
 #time.low{color:var(--harm)}
 #status{position:absolute;left:50%;width:300px;margin-left:-150px;top:calc(52px + var(--t));text-align:center;font-size:17px;line-height:1.150;pointer-events:none}
@@ -93,23 +92,21 @@ h1{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:ins
 #score strong{font-size:34px;line-height:1.050;font-weight:700;font-variant-numeric:tabular-nums}
 #chain{position:relative;font-size:28px;font-weight:700;line-height:1.100;color:var(--amber);min-width:44px;text-align:right;visibility:hidden;padding-bottom:4px}#chain.on{visibility:visible}#chain b{font-weight:700}
 #chain i{position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--amber);transform-origin:100% 0;will-change:transform}
-#quit{position:absolute;right:calc(10px + var(--r));top:calc(8px + var(--t));width:48px;height:48px;padding:13px;background:none;color:#fff}
-#quit svg{filter:drop-shadow(0 1px 2px #000b)}
+#quit{position:absolute;right:calc(10px + var(--r));top:calc(8px + var(--t));width:48px;height:48px;padding:0;display:grid;place-items:center;background:none;color:#fff}#quit svg{width:16px;height:16px;stroke-width:3}
 #vital{position:absolute;left:calc(18px + var(--l));bottom:calc(20px + var(--b));display:flex;align-items:flex-end;gap:12px}
 #hpnum{font-size:46px;line-height:.8;font-weight:700;min-width:1.480em;font-variant-numeric:tabular-nums}
 #hp{width:87px;height:26px}
 #vital.low{color:#ff8d7f}
 .round{position:absolute;color:#fff;border-radius:50%;background:none;padding:0;display:grid;place-items:center;text-shadow:none}
-.round>svg{width:46%;height:46%}
+.round>*{grid-area:1/1;transition:transform .07s}.round.down>*{transform:scale(.93)}
 #fire{right:calc(26px + var(--r));bottom:calc(34px + var(--b));width:108px;height:108px}
-#fire.down>svg{transform:scale(.9)}
+#fire i{width:64px;height:64px;background-image:url(art/btn_rounds.webp)}
 #reload{right:calc(150px + var(--r));bottom:calc(24px + var(--b));width:62px;height:62px}
-#reload.need{color:#1a0b02}
+#reload i{width:46px;height:46px;background-image:url(art/btn_mags.webp)}
 #aim{right:calc(44px + var(--r));bottom:calc(158px + var(--b));width:72px;height:72px}
-#aim.down{color:#0c1a18}
+#aim svg{width:58px;height:58px;stroke-width:1.300;filter:drop-shadow(0 1px 1px #000a)}#aim .fat{stroke-width:3}#aim .dot{fill:var(--signal);stroke:none}#aim.down svg{color:var(--glass)}
 #strike{right:calc(150px + var(--r));bottom:calc(112px + var(--b));width:62px;height:62px}
-#strike:disabled{color:#fff9;opacity:1}
-#strike:not(:disabled){color:#1a0b02}
+#strike i{width:44px;height:44px;background:url(art/btn_missile.webp) 0 100%/100% 200%}#strike:disabled i{background-position:0 0}
 /* An iPhone lays a Home Screen app out one status bar short, and paints nothing below that, until the page itself is as tall as the
    screen. The page box has to be tall, not what is in it. view.js sets the height too, because some versions of iOS get lvh wrong. */
 @media(display-mode:standalone),(display-mode:fullscreen){html{min-height:min(100lvh,calc(100% + env(safe-area-inset-top,0px)))}body{height:auto}}

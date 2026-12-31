@@ -14,12 +14,12 @@ const hold = new THREE.Group(), held = new THREE.Group(); near.add(hold); hold.a
 // back, up, roll, side: how hard it kicks. lit: seconds the flash lasts; bright, glare: how strong it is on the gun and on the room.
 // clicks: when in the reload something snaps in or out, and how much that jolts. ready: the part of the reload after which it is loaded.
 const FEEL = [
-  { back: 7.2, up: 1.05, roll: [.3, 1], side: [.1, .45], heat: .1, lit: .045, bright: [.5, .85], glare: [.28, .42], color: [1, .63, .29], clicks: [[.215, -1.5], [.60, 3.4], [.725, 1.6]], cal: '5.56', ink: '#ffc27a', dim: '#1d1207' },
-  { back: 17, up: 3.1, roll: [.9, 1.9], side: [.3, .8], heat: .3, lit: .07, bright: [1.3, 1.8], glare: [.5, .65], color: [1, .6, .26], clicks: [[.215, -1.8], [.60, 3.8], [.85, 1.3], [.93, -1.6]], cal: '12 GA', ink: '#ffb070', dim: '#1f0f06' },
-  { back: 14, up: 1.9, roll: [.3, .9], side: [.1, .4], heat: 0, lit: .13, bright: [.9, 1.1], glare: [.3, .36], color: [.4, .92, 1], clicks: [[.215, -1.5], [.60, 3.2]], cal: 'CELL', ink: '#8ff2e4', dim: '#06201d' },
-  { back: 13, up: 2.3, roll: [.6, 1.4], side: [.2, .6], heat: .12, lit: .05, bright: [.5, .8], glare: [.25, .35], color: [1, .68, .36], clicks: [[.215, -2], [.60, 4.6], [.76, .9]], cal: '40 MM', ink: '#ffc27a', dim: '#1b1407' },
-  { back: 8.4, up: 1.15, roll: [.4, 1.1], side: [.15, .5], heat: 0, lit: .10, bright: [.8, 1], glare: [.08, .12], color: [.58, .52, 1], clicks: [[.215, -1.5], [.60, 3.2]], cal: 'VOLT', ink: '#bdb6ff', dim: '#0e0b24' },
-  { back: 4.4, up: .5, roll: [.2, .6], side: [.08, .3], heat: 0, lit: .06, bright: [.3, .42], glare: [.05, .08], color: [.5, .86, 1], clicks: [[.215, -1.7], [.60, 3.4]], cal: 'CRYO', ink: '#a5ecff', dim: '#06202a' },
+  { back: 7.2, up: 1.05, roll: [.3, 1], side: [.1, .45], heat: .1, lit: .045, bright: [.5, .85], glare: [.28, .42], color: [1, .63, .29], clicks: [[.215, -1.5], [.60, 3.4], [.725, 1.6]], cal: '5.56', dim: '#1d1207' },
+  { back: 17, up: 3.1, roll: [.9, 1.9], side: [.3, .8], heat: .3, lit: .07, bright: [1.3, 1.8], glare: [.5, .65], color: [1, .6, .26], clicks: [[.215, -1.8], [.60, 3.8], [.85, 1.3], [.93, -1.6]], cal: '12 GA', dim: '#1f0f06' },
+  { back: 14, up: 1.9, roll: [.3, .9], side: [.1, .4], heat: 0, lit: .13, bright: [.9, 1.1], glare: [.3, .36], color: [.4, .92, 1], clicks: [[.215, -1.5], [.60, 3.2]], cal: 'CELL', dim: '#06201d' },
+  { back: 13, up: 2.3, roll: [.6, 1.4], side: [.2, .6], heat: .12, lit: .05, bright: [.5, .8], glare: [.25, .35], color: [1, .68, .36], clicks: [[.215, -2], [.60, 4.6], [.76, .9]], cal: '40 MM', dim: '#1b1407' },
+  { back: 8.4, up: 1.15, roll: [.4, 1.1], side: [.15, .5], heat: 0, lit: .10, bright: [.8, 1], glare: [.08, .12], color: [.58, .52, 1], clicks: [[.215, -1.5], [.60, 3.2]], cal: 'VOLT', dim: '#0e0b24' },
+  { back: 4.4, up: .5, roll: [.2, .6], side: [.08, .3], heat: 0, lit: .06, bright: [.3, .42], glare: [.05, .08], color: [.5, .86, 1], clicks: [[.215, -1.7], [.60, 3.4]], cal: 'CRYO', dim: '#06202a' },
 ];
 
 // ---- light on the gun: a steady key from over the left shoulder with shadows, and the flash at the muzzle
@@ -38,7 +38,7 @@ const unpack = (list, to) => new THREE.Matrix4().set(...list).decompose(to.pos, 
 const lcd = document.createElement('canvas'); lcd.width = 256; lcd.height = 156; const ink = lcd.getContext('2d'), lcdTex = new THREE.CanvasTexture(lcd); lcdTex.colorSpace = THREE.SRGBColorSpace; lcdTex.anisotropy = 4;
 let shownAmmo = null; const FONT = '"Barlow Condensed", "Arial Narrow", sans-serif';
 export function showAmmo(n, max, busy = 0) {
-  const f = cur.feel, k = `${f.cal}|${n}|${busy ? Math.round(busy * 16) : -1}`; if (k === shownAmmo) return; shownAmmo = k; const low = n <= cur.arm.low, c = low ? '#ff4b2b' : f.ink;
+  const f = cur.feel, k = `${f.cal}|${n}|${busy ? Math.round(busy * 16) : -1}`; if (k === shownAmmo) return; shownAmmo = k; const low = n <= cur.arm.low, c = low ? '#ff4b2b' : cur.arm.ink;
   ink.fillStyle = '#080503'; ink.fillRect(0, 0, 256, 156); ink.fillStyle = low ? '#2a0a05' : f.dim; for (let y = 0; y < 156; y += 4) ink.fillRect(0, y, 256, 1);
   ink.fillStyle = c; ink.textBaseline = 'alphabetic'; ink.font = `700 122px ${FONT}`; ink.textAlign = 'right';
   if (busy) { ink.font = `600 34px ${FONT}`; ink.textAlign = 'left'; ink.fillText('RELOADING', 18, 62); for (let i = 0; i < 16; i++) { ink.globalAlpha = i / 16 < busy ? 1 : .18; ink.fillRect(18 + i * 14, 84, 10, 44); } ink.globalAlpha = 1; }

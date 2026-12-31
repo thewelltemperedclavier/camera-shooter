@@ -1,0 +1,1 @@
+for g in rifle shotgun railgun launcher arcgun freezer; do /home/user/work/venv/bin/python -B guns.py $g /home/user/work/shots/bt_$g.png ${1:-768} ${2:-32} 2>&1 | grep "^shot\|Error\|error"; done; echo done

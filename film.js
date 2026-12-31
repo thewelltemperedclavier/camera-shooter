@@ -128,20 +128,26 @@ const down = pass(`uniform sampler2D t; uniform vec2 p; vec3 g(float x, float y)
 void main() { vec3 a = g(-1., -1.) + g(1., -1.) + g(-1., 1.) + g(1., 1.), b = g(-2., 0.) + g(2., 0.) + g(0., -2.) + g(0., 2.); gl_FragColor = vec4(a * .165 + b * .085, 1.); }`, { t: { value: null }, p: { value: new V2() } });
 const up = pass(`uniform sampler2D t; uniform vec2 p; uniform float k; vec3 g(float x, float y) { return texture2D(t, vUv + vec2(x, y) * p).rgb; }
 void main() { vec3 c = g(0., 0.) * 4. + (g(-1., 0.) + g(1., 0.) + g(0., -1.) + g(0., 1.)) * 2. + g(-1., -1.) + g(1., -1.) + g(-1., 1.) + g(1., 1.); gl_FragColor = vec4(c / 16. * k, 1.); }`, { t: { value: null }, p: { value: new V2() }, k: { value: 1 } }, { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor });
-const last = { t: { value: null }, b: { value: null }, uAspect: shown.uAspect, uTime: shown.uTime, uWave: { value: waves.map(() => new V4(.5, .5, 0, 0)) }, uHurt: { value: 0 }, uLow: { value: 0 }, uBloom: { value: 1 }, uFlash: { value: 0 }, uFilm: { value: 1 } };
-const finish = pass(CURVE + `uniform sampler2D t, b; uniform float uAspect, uTime, uHurt, uLow, uBloom, uFlash, uFilm; uniform vec4 uWave[3];
+// From light to the colours of the screen. far: how far out on the screen, 0 in the middle to about 1 in the corners. The glass of the buttons
+// shows the room through this too (hud.js).
+export const GRADE = CURVE + `uniform sampler2D t, b; uniform float uAspect, uTime, uHurt, uLow, uBloom, uFlash, uFilm;
+float outward(vec2 uv) { vec2 e = (uv - .5) * vec2(min(1., uAspect * 1.5), 1.); return dot(e, e) * 2.2; }
+vec3 graded(vec3 c, float far) {
+  c *= 1. + uFlash * .12; c *= 1. - .5 * uFilm * smoothstep(.12, 1.15, far);
+  float beat = uLow * (.72 + .28 * pow(.5 + .5 * sin(uTime * 7.2), 3.)); c = mix(c, vec3(dot(c, vec3(.2126, .7152, .0722))) * vec3(1.04, .97, .95), uLow * .62);
+  c = mix(c, c * vec3(1.1, .16, .1) + vec3(.09, .003, .0), clamp((uHurt + beat * .8) * smoothstep(.08, .8, far), 0., .9));
+  c = pow(max(toFilm(c), 0.), vec3(.4545)); float l = dot(c, vec3(.299, .587, .114));
+  c = mix(c, c * c * (3. - 2. * c), .2 * uFilm); c = mix(vec3(l), c, 1. + .06 * uFilm);
+  return c + uFilm * (vec3(-.012, .003, .014) * (1. - smoothstep(0., .5, l)) + vec3(.02, .006, -.018) * smoothstep(.45, 1., l)); }\n`;
+export const last = { t: { value: null }, b: { value: null }, uAspect: shown.uAspect, uTime: shown.uTime, uWave: { value: waves.map(() => new V4(.5, .5, 0, 0)) }, uHurt: { value: 0 }, uLow: { value: 0 }, uBloom: { value: 1 }, uFlash: { value: 0 }, uFilm: { value: 1 } };
+const finish = pass(GRADE + `uniform vec4 uWave[3];
 float rnd(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main() {
   vec2 uv = vUv, a = vec2(uAspect, 1.); float bend = 0.;
   for (int i = 0; i < 3; i++) { vec4 w = uWave[i]; if (w.w <= 0.) continue; vec2 d = (uv - w.xy) * a; float r = length(d), k = (r - w.z) / (.03 + w.z * .16); float s = w.w * exp(-k * k) * sign(k + .001) * min(1., abs(k) * 1.6); uv -= d / max(r, .001) / a * s; bend += abs(s); }
-  vec2 e = uv - .5; float edge = dot(e * vec2(min(1., uAspect * 1.5), 1.), e * vec2(min(1., uAspect * 1.5), 1.)) * 2.2, split = (.0011 + uHurt * .012) * edge * 2. + bend * .35;
+  vec2 e = uv - .5; float edge = outward(uv), split = (.0011 + uHurt * .012) * edge * 2. + bend * .35;
   vec3 c = split > .0006 ? vec3(texture2D(t, uv + e * split).r, texture2D(t, uv).g, texture2D(t, uv - e * split).b) : texture2D(t, uv).rgb;
-  c += texture2D(b, uv).rgb * uBloom; c *= 1. + uFlash * .12; c *= 1. - .5 * uFilm * smoothstep(.12, 1.15, edge);
-  float beat = uLow * (.72 + .28 * pow(.5 + .5 * sin(uTime * 7.2), 3.)); c = mix(c, vec3(dot(c, vec3(.2126, .7152, .0722))) * vec3(1.04, .97, .95), uLow * .62);
-  c = mix(c, c * vec3(1.1, .16, .1) + vec3(.09, .003, .0), clamp((uHurt + beat * .8) * smoothstep(.08, .8, edge), 0., .9));
-  c = pow(max(toFilm(c), 0.), vec3(.4545)); float l = dot(c, vec3(.299, .587, .114));
-  c = mix(c, c * c * (3. - 2. * c), .2 * uFilm); c = mix(vec3(l), c, 1. + .06 * uFilm);
-  c += uFilm * (vec3(-.012, .003, .014) * (1. - smoothstep(0., .5, l)) + vec3(.02, .006, -.018) * smoothstep(.45, 1., l));
+  c = graded(c + texture2D(b, uv).rgb * uBloom, edge); float l = dot(c, vec3(.299, .587, .114));
   c += (rnd(vUv * vec2(1709., 2237.) + fract(uTime) * 91.) - .5) * .045 * uFilm * (1. - l * .75);
   gl_FragColor = vec4(c, 1.); }`, last);
 

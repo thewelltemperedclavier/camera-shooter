@@ -1,0 +1,1 @@
+for n in ${3:-rifle shotgun railgun launcher arcgun freezer missile}; do [ $n = missile ] && k=missile || k=round-$n; timeout 60 /home/user/work/venv/bin/python -B things.py $k /home/user/work/shots/br_$n.png ${1:-384} ${2:-32} 2>&1 | grep "^shot\|Error\|error\|line" | grep -v CUEW; done
