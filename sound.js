@@ -62,15 +62,24 @@ function cut(v, over = .04) {      // fades it out, or calls it off when it hasn
 const facing = () => { right.set(1, 0, 0).applyQuaternion(look); ahead.set(0, 0, -1).applyQuaternion(look); };
 const lastOf = {}; const any = (name, n) => { let i; do i = Math.random() * n | 0; while (n > 1 && i === lastOf[name]); lastOf[name] = i; return name + i; };      // never the same one twice in a row
 
-// ---- the rifle
-let ring = null, clickAt = -9;
-export function shot() {
-  if (!ac) return; const t = shotAt = ac.currentTime; play(any('rifle', 6), { gain: rand(.9, 1.08), rate: rand(.975, 1.025) });
-  cut(ring, .02); ring = play('tail', { wait: .112 });      // the echo is only heard after the last shot
+// ---- the guns
+let ring = null, clickAt = -9, change_ = [];
+export function shot(i = 0) {
+  if (!ac) return; shotAt = ac.currentTime; cut(ring, .02); ring = null;
+  if (i === 1) { play(any('shotgun', 4), { gain: rand(.94, 1.06), rate: rand(.97, 1.03) }); play('rack', { wait: .165, rate: rand(.98, 1.03) }); play(any('case', 5), { wait: rand(.72, .95), pan: rand(.2, .5), gain: .8, rate: .62 }); return; }
+  if (i === 2) { play(any('rail', 3), { rate: rand(.98, 1.03) }); play('railup', { wait: .05 }); return; }
+  if (i === 3) { play(any('lob', 3), { gain: rand(.94, 1.06), rate: rand(.97, 1.03) }); play('drum', { wait: .06 }); return; }
+  play(any('rifle', 6), { gain: rand(.9, 1.08), rate: rand(.975, 1.025) }); ring = play('tail', { wait: .112 });      // the echo is only heard after the last shot
   play(any('case', 5), { wait: rand(.45, .7), pan: rand(.15, .5), gain: rand(.5, 1) });
 }
 export const begin = () => { play('raise', { wait: .25 }); };
-export function reload() { play('lower'); play('mag_out', { wait: .35 }); play('mag_in', { wait: .82 }); play('bolt', { wait: 1.37 }); play('raise', { wait: 1.56 }); }
+// Reloading and changing guns: what is heard when, in parts of the time the reload takes. rate: heavier things sound lower.
+const LOADS = [[['mag_out', .184, 1], ['mag_in', .6, 1], ['bolt', .721, 1], ['raise', .82, 1]], [['mag_out', .184, .9], ['mag_in', .6, .9], ['rack', .826, 1], ['raise', .84, 1]], [['mag_out', .184, 1.14], ['mag_in', .6, 1.12], ['railup', .64, 1.25], ['raise', .82, 1]], [['mag_out', .184, .76], ['mag_in', .6, .76], ['drum', .76, .92], ['raise', .84, .92]]];
+export function reload(i = 0, time = 1.9) { quiet(); change_ = [play('lower'), ...LOADS[i].map(([name, at, rate]) => play(name, { wait: Math.max(0, at * time - (name === 'mag_in' ? .32 / rate : 0)), rate }))]; }
+const quiet = () => { for (const v of change_) cut(v); change_ = []; };
+export const change = () => { quiet(); play('lower', { rate: 1.12 }); };
+export const raise = (i = 0) => { play('raise', { rate: [1, .94, 1.06, .88][i] }); if (i === 1) play('rack', { wait: .1, gain: .7 }); if (i === 2) play('railup', { wait: .05, gain: .7, rate: 1.3 }); if (i === 3) play('drum', { wait: .14, gain: .8 }); };
+export const clank = (at, hard) => { play(any('clank', 3), { at, gain: Math.min(1.2, .35 + hard * .12), rate: rand(.92, 1.1) }); };
 export function dry() { if (!ac || ac.currentTime - clickAt < .15) return; clickAt = ac.currentTime; play('dry'); }
 export const mark = kind => { play(kind === 'kill' ? 'kill' : kind === 'head' ? 'head' : 'tick', { rate: rand(.97, 1.03) }); };
 export const wall = at => { play(any('wall', 5), { at, rate: rand(.92, 1.08) }); };

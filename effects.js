@@ -84,6 +84,17 @@ export function sparks(pos, n, speed, more = {}) { for (let i = 0; i < n; i++) {
 // A round flying from a to b. `then` runs when it arrives.
 export const tracer = (a, b, speed, more = {}) => { const l = a.distanceTo(b); return streaks.add({ t: 0, life: l / speed, tracer: true, a: a.clone(), b: b.clone(), pos: new V3(), long: Math.min(l * .6, 2.6), wide: .011, color: [9, 4.6, 1.3], ...more }); };
 
+// ---- the rail gun's beam: a hard white line that frays into two winding threads and fades
+const beams = new Pool(3, [['iA', 3], ['iB', 3], ['iForm', 2]], `
+varying vec2 vUv, vForm; varying float vLong;
+void main() { vec4 a = modelViewMatrix * vec4(iA, 1.), b = modelViewMatrix * vec4(iB, 1.); if (a.z > -.12 && b.z < -.12) a = mix(b, a, (-.12 - b.z) / (a.z - b.z)); vec4 p = position.x > 0. ? b : a; vec2 d = b.xy / -b.z - a.xy / -a.z; float l = length(d); d = l > 1e-5 ? d / l : vec2(1., 0.);
+  p.xy += vec2(-d.y, d.x) * position.y * .3; vUv = position.xy; vLong = distance(iA, iB); vForm = iForm; gl_Position = projectionMatrix * p; }`, `
+varying vec2 vUv, vForm; varying float vLong;
+void main() { float t = vForm.x, s = vForm.y, x = (vUv.x * .5 + .5) * vLong, bend = (sin(x * 3.1 + s * 9.) * .5 + sin(x * 7.3 - s * 5.) * .3) * .06 * t, y = vUv.y * .3 - bend, grow = .012 + .085 * sqrt(t), ph = x * 13. - t * 4. + s * 6., e = 1. - vUv.y * vUv.y;
+  float core = exp(-pow(y / (.0065 + .02 * t), 2.)) * exp(-t * 8.), glow = exp(-pow(y / .07, 2.)) * exp(-t * 9.), w = .0045 + .013 * t, one = exp(-pow((y - sin(ph) * grow) / w, 2.)) * (.55 + .45 * cos(ph)), two = exp(-pow((y + sin(ph) * grow) / w, 2.)) * (.55 - .45 * cos(ph));
+  float gaps = smoothstep(0., .5, sin(x * 23. + s * 31.) * sin(x * 5.1 + s) * .5 + 1.05 - t * 1.25); vec3 c = vec3(7., 10., 11.) * core + vec3(.22, 1., 1.2) * glow + vec3(.3, 1.7, 1.9) * (one + two) * gaps * (1. - t) * (1. - t) * smoothstep(0., .06, t); gl_FragColor = vec4(c * e, 0.); }`, {}, ADD, false, 22);
+export const beam = (a, b) => beams.add({ t: 0, a: a.clone(), b: b.clone(), seed: Math.random() });
+
 // ---- bullet holes that stay where they were shot, by direction
 const holes = new Pool(40, [['iPos', 3], ['iForm', 3], ['iFace', 3]], `
 varying vec2 vUv; varying vec3 vForm; void main() { vec3 r = normalize(cross(abs(iFace.y) > .9 ? vec3(1., 0., 0.) : vec3(0., 1., 0.), iFace)), u = cross(iFace, r); vec3 p = iPos + (r * position.x + u * position.y) * iForm.x; vUv = position.xy; vForm = iForm; gl_Position = projectionMatrix * modelViewMatrix * vec4(p * .985, 1.); }`, `
@@ -95,9 +106,10 @@ void main() { float r = length(vUv), a = atan(vUv.y, vUv.x) / 6.2831853 + .5; fl
 // face: the way the wall there faces; towards the player when that isn't known. big: how much larger than usual.
 export const hole = (pos, face = null, big = 1) => holes.add({ t: 0, pos: pos.clone(), face: (face ?? pos.clone().negate()).clone().normalize(), seed: Math.random(), size: rand(.07, .1) * big, stay: face ? 25 : 9 });
 
-export function clearEffects() { for (const q of [blasts, puffs, gunPuffs, glows, gunGlows, streaks, holes]) q.clear(); }
+export function clearEffects() { for (const q of [blasts, puffs, gunPuffs, glows, gunGlows, streaks, holes, beams]) q.clear(); }
 let dt = 0; const farFirst = (a, b) => b.pos.lengthSq() - a.pos.lengthSq(), flipOn = o => flipStep(dt, o), glowOn = o => glowStep(dt, o), blastWrite = flipWrite(1.55), puffWrite = flipWrite(1.5);
 const holeOn = o => (o.t += dt) < o.stay, holeWrite = (o, at, n) => { put3(at[0], n, o.pos.x, o.pos.y, o.pos.z); put3(at[1], n, o.size, o.seed, Math.min(1, (o.stay - o.t) / 2)); put3(at[2], n, o.face.x, o.face.y, o.face.z); };
+const beamOn = o => (o.t += dt) < .75, beamWrite = (o, at, n) => { put3(at[0], n, o.a.x, o.a.y, o.a.z); put3(at[1], n, o.b.x, o.b.y, o.b.z); at[2][n * 2] = o.t / .75; at[2][n * 2 + 1] = o.seed; };
 const streakOn = o => {
   o.t += dt; if (o.t >= o.life) { o.then?.(o); return false; }
   if (o.tracer) { const l = o.a.distanceTo(o.b); o.pos.copy(o.a).lerp(o.b, Math.min(l, l * o.t / o.life + .2) / l); return true; }
@@ -109,7 +121,7 @@ const streakWrite = (o, at, n) => {
 };
 export function stepEffects(time) {
   dt = time; air.value.setRGB(1.5, 1.44, 1.36).multiply(room.tint).multiplyScalar(room.level * .95 * (.18 + .82 * room.dim)); blasts.live.sort(farFirst); puffs.live.sort(farFirst);
-  blasts.update(flipOn, blastWrite); puffs.update(flipOn, puffWrite); gunPuffs.update(flipOn, puffWrite); glows.update(glowOn, glowWrite); gunGlows.update(glowOn, glowWrite); holes.update(holeOn, holeWrite); streaks.update(streakOn, streakWrite);
+  blasts.update(flipOn, blastWrite); puffs.update(flipOn, puffWrite); gunPuffs.update(flipOn, puffWrite); glows.update(glowOn, glowWrite); gunGlows.update(glowOn, glowWrite); holes.update(holeOn, holeWrite); streaks.update(streakOn, streakWrite); beams.update(beamOn, beamWrite);
 }
 // Loose things glance off a ball round the player, so nothing fills the whole view on its way down.
 export function keepOff(p, v, r) { const l = p.length(); if (l > r || l < .01) return; const into = p.dot(v) / l; if (into < 0) v.addScaledVector(p, -into * 1.5 / l); p.multiplyScalar(1 + (r - l) / l * .25); }

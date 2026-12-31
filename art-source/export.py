@@ -65,6 +65,22 @@ def four(R, T): M = np.eye(4); M[:3, :3] = R; M[:3, 3] = T; return M
 def three(M): return (_C @ M @ _C.T).round(5).reshape(-1).tolist()          # rows first
 if __name__ == '__main__':
     from pose_all import *; what = sys.argv[1:] or ['rifle', 'hands', 'drone']; t0 = time.time()
+    guns = [g for g in ('shotgun', 'railgun', 'launcher') if g in what]
+    if guns:
+        G = Glove().dress(); PO = poses(G.J); T = []
+        for fn, p in ((left_hold, PO[0]), (right_trig, PO[2])):
+            X, (V, F, i) = fn(G, p); T.append(tree(list(zip(X, [G.F] + [q['F'] for q in G.parts])) + [(V, F)]))
+        print('hands ready', round(time.time() - t0), flush=True)
+    for g in guns:
+        M = __import__(g); bpy.ops.wm.open_mainfile(filepath=f'{OUT}/{g}.blend'); O = {o.name: o for o in bpy.data.objects if o.type == 'MESH'}; C = {k: corners(o) for k, o in O.items() if k != 'screen'}; at3 = lambda p: [round(float(v), 4) for v in (p[0], p[2], -p[1])]
+        for k in ('body', 'slide', 'bolt', 'trigger', 'mag', 'drum'):
+            if k not in C: continue
+            P, N, UV, I = C[k]; Q = P + [0, 0, M.DZ] if k == 'drum' else P; add(k, g, P, N, UV, I, ao=np.stack([shade(Q, N, t) for t in T], 1))
+        for k in ('glow', 'magglow', 'glass', 'glass2'):
+            if k in C: add(k, '', *C[k])
+        lo = min(c[0][:, 1].min() for c in C.values()); hi = max(c[0][:, 1].max() for c in C.values())
+        write(g + '.bin', dict(sight=M.SIGHT, muzzle=at3(M.MUZZLE), port=at3(getattr(M, 'PORT', (.3, .4, 0))), drum=getattr(M, 'DZ', 0), screen=.17 if g == 'launcher' else 0, long=[round(float(lo), 3), round(float(hi), 3)])); print(g, 'shaded', round(time.time() - t0), flush=True)
+        if os.path.exists(f'{OUT}/{g}_normal.png') and 'nopics' not in what: pictures(g, [(C[k][2], C[k][3]) for k in ('body', 'slide', 'bolt', 'trigger', 'mag', 'drum') if k in C], dict(base=1536, normal=1536, orm=768), dict(base=84, normal=84, orm=78))
     if 'rifle' in what or 'hands' in what:
         bpy.ops.wm.open_mainfile(filepath=OUT + '/rifle.blend'); R = {k: bpy.data.objects[k] for k in ('near', 'far', 'bolt', 'handle', 'trigger', 'mag', 'glass')}; C = {k: corners(o) for k, o in R.items()}; raw = lambda k: ([v.co for v in R[k].data.vertices], [p.vertices for p in R[k].data.polygons])
         gun = [raw(k) for k in ('near', 'far', 'mag', 'handle', 'trigger')]

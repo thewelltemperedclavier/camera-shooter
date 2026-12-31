@@ -2,10 +2,11 @@
 // Positions are in metres round the phone. Turning the phone turns the view.
 import * as THREE from './vendor/three.module.js';
 import { stage, lens, painted, picture, model, light, calm } from './scene.js';
-import { fireball, puff, flare, spark, sparks, tracer, hole, clearEffects, stepEffects, rand, keepOff } from './effects.js';
+import { fireball, puff, flare, spark, sparks, tracer, hole, beam, clearEffects, stepEffects, rand, keepOff } from './effects.js';
 import { lamp, glow, shade, wave, onScreen, view, spot as wallColor } from './film.js';
 import { look, hasMotion } from './view.js';
 import { shape, bounce, facing, reach } from './shape.js';
+import { through as opening } from './breach.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
@@ -54,7 +55,7 @@ export const yawTo = p => Math.atan2(-p.x, -p.z);
 const place = (d, out) => out.set(-Math.sin(d.yaw) * Math.cos(d.pitch), Math.sin(d.pitch), -Math.cos(d.yaw) * Math.cos(d.pitch)).multiplyScalar(d.away);
 
 export function reset() {
-  for (const f of foes) { f.alive = f.hot = false; f.doomed = 0; f.gone(); } for (const b of bolts) b.visible = false; for (const p of pieces) p.visible = false; booms.length = 0; missiles.length = 0; boom = 0; clearEffects();
+  for (const f of foes) { f.alive = f.hot = false; f.doomed = 0; f.gone(); } for (const b of bolts) b.visible = false; for (const p of pieces) p.visible = false; for (const n of nades) n.visible = false; booms.length = rays.length = 0; missiles.length = 0; boom = 0; clearEffects();
 }
 export const count = kind => foes.reduce((n, f) => n + (f.alive && !f.doomed && (!kind || f.kind === kind) ? 1 : 0), 0);
 // spread: how far round the player a drone may turn up, in radians either side of where they are looking
@@ -96,6 +97,17 @@ export function strike(dir = null, far = 1e9) {
   for (const b of bolts) if (b.visible && aimRay.direction.dot(b.position) > 0 && b.position.length() < close && aimRay.distanceToPoint(b.position) < .38) { close = b.position.length(); best = { bolt: b, dist: close }; }
   return best;
 }
+// Everything a shot meets that nothing stops, nearest first.
+export function inLine(dir = null) {
+  setRay(dir); const list = []; for (const f of foes) if (f.alive && !f.doomed) { const at = f.meets(aimRay); if (at) list.push({ foe: f, dist: at, part: f.part }); }
+  for (const b of bolts) if (b.visible && aimRay.direction.dot(b.position) > 0 && aimRay.distanceToPoint(b.position) < .38) list.push({ bolt: b, dist: b.position.length() }); return list.sort((x, y) => x.dist - y.dist);
+}
+// The rail gun's shot: a beam that lights the room along its way, and burns where it ends or goes into something.
+const rays = [];
+export function rail(from, dist, dir = null, marks = [], big = 1) {
+  setRay(dir); aimRay.at(dist, p); beam(from, p); rays.push({ t: 0, a: aimRay.at(dist * .55, V()), b: p.clone() }); if (rays.length > 2) rays.shift();
+  for (const m of marks) { aimRay.at(m, q); flare({ pos: q, size: 1.1 * big, kind: 1, life: .13, turn: rand(0, 1), color: [.8, 2.4, 2.8] }); flare({ pos: q, size: .16 * big, grow: 6, kind: 2, life: .3, color: [.5, 2, 2.3] }); flare({ pos: q, size: .5 * big, life: .7, ease: 2, color: [1.6, 1.5, 1.2] }); sparks(q, calm ? 8 : 22, 6, { life: rand(.3, .7), fall: 5, color: [2.4, 6, 7], push: aimRay.direction.clone().multiplyScalar(-1.6) }); }
+}
 // Draws the round leaving the gun. Everything it does to its target has already happened by the rules; this is the look of it.
 export function shotFrom(from, dist, dir = null, more) { setRay(dir); aimRay.at(dist, p); tracer(from, p, 95, more); }
 // Returns true when the shot destroys what it hit.
@@ -108,7 +120,28 @@ export function hit(target, damage, dir = null, quiet = false) {
 function popBolt(b) { b.visible = false; flare({ pos: b.position, size: 1.1, life: .2, color: [9, 2.6, .8] }); flare({ pos: b.position, size: .2, grow: 5, kind: 2, life: .25, color: [3, .9, .3] }); sparks(b.position, 16, 4.5, { color: [8, 2, .5] }); }
 // Everything a blast at `pos` reaches. Returns those it destroyed.
 export function blast(pos, wide, damage) {
-  const dead = []; for (const b of bolts) if (b.visible && b.position.distanceTo(pos) < wide) popBolt(b); for (const f of foes) { if (!f.alive || f.doomed) continue; const d = f.pos.distanceTo(pos) - f.r * .7; if (d < wide && f.hurt(damage * Math.min(1, 1.25 - Math.max(0, d) / wide), pos, 'blast')) dead.push(f); } return dead;
+  const dead = []; dead.touched = 0; for (const b of bolts) if (b.visible && b.position.distanceTo(pos) < wide) { popBolt(b); dead.touched++; } for (const f of foes) { if (!f.alive || f.doomed) continue; const d = f.pos.distanceTo(pos) - f.r * .7; if (d >= wide) continue; dead.touched++; if (f.hurt(damage * Math.min(1, 1.25 - Math.max(0, d) / wide), pos, 'blast')) dead.push(f); } return dead;
+}
+// ---- grenades: they fly to where the crosshair was, bounce off the real room where its shape is known, and go off beside
+// whatever they reach, or when their time is up
+const DROP = 5, shellMat = painted({}, { color: new THREE.Color(.13, .15, .06), roughness: .5, metalness: .1 }), noseMat = painted({}, { color: new THREE.Color(.8, .52, .06), roughness: .32, metalness: .9 }), nades = Array.from({ length: 5 }, () => {
+  const g = new THREE.Group(), a = new THREE.Mesh(new THREE.CylinderGeometry(.058, .058, .12, 18).rotateX(Math.PI / 2), shellMat), b = new THREE.Mesh(new THREE.SphereGeometry(.056, 18, 10, 0, 6.2832, 0, Math.PI / 2).rotateX(Math.PI / 2).translate(0, 0, .06), noseMat); g.add(a, b); Object.assign(g, { visible: false, v: V(), spin: V() }); stage.add(g); return g; });
+// far: how far away the thing under the crosshair is. stopAt: how far away a person in its way is, or 0.
+export function lob(from, far, arm, stopAt = 0) {
+  const n = nades.find(o => !o.visible) ?? nades[0]; setRay(); aimRay.at(far, p); const time = p.distanceTo(from) / arm.speed; n.position.copy(from); n.v.copy(p).sub(from).divideScalar(time); n.v.y += DROP * time / 2; n.lookAt(q.copy(from).add(n.v)); n.spin.set(rand(-2, 2), rand(-1, 1), rand(4, 9)); Object.assign(n, { visible: true, t: 0, arm, stopAt, trail: 0, blink: 0 }); return n;
+}
+function goOff(n, events) { n.visible = false; const at = n.position.clone(); if (at.length() < 1.8) at.setLength(1.8); explode(at, 1.12); events.grenade(n.position, blast(n.position, n.arm.wide, n.arm.body), n.arm); }
+function fly(n, dt, events) {
+  n.t += dt; for (let left = dt; left > 0; left -= .012) {
+    const h = Math.min(left, .012), at = n.position; n.v.y -= DROP * h; at.addScaledVector(n.v, h); const l = at.length(); if (n.stopAt && l > n.stopAt) { goOff(n, events); return; }
+    for (const f of foes) if (f.alive && !f.doomed) { const d = at.distanceTo(f.pos) - f.r; if (d < .22 || (d < n.arm.wide * .5 && q.copy(f.pos).sub(at).dot(n.v) < 0)) { goOff(n, events); return; } }      // touching it, or just past it
+    if (!shape.on) { if (l > 9) { goOff(n, events); return; } continue; }
+    if (opening(q.copy(at).divideScalar(l || 1))) { if (l > 14) { goOff(n, events); return; } continue; }
+    if (bounce(at, .07, n0)) { const into = n.v.dot(n0); if (into < 0) { n.v.addScaledVector(n0, -into * 1.48).multiplyScalar(.7); n.spin.set(rand(-16, 16), rand(-16, 16), rand(-9, 9)); if (into < -.9) { events.clank(at, -into); sparks(at, 4, 2.2, { life: .25, color: [7, 3.4, 1], push: n0.clone() }); } } }
+  }
+  if (n.t > n.arm.fuse) { goOff(n, events); return; }
+  n.rotateX(n.spin.x * dt); n.rotateY(n.spin.y * dt); n.rotateZ(n.spin.z * dt); n.blink += dt * (3 + n.t * 9); if (n.blink % 1 < .5) flare({ pos: n.position, size: .34, once: true, hold: true, color: [3.4, 1.1, .12] }); n.trail -= dt;
+  if (n.trail < 0) { n.trail = .022; puff(n.position, .17, { v: V(0, .15, 0), life: rand(.5, .8), alpha: .36, ember: n.t < .12 ? 1.4 : 0, tint: [.5, .49, .47], from: .45 }); }
 }
 function kill(d, big = 1) { d.alive = false; d.mesh.position.copy(d.pos); d.mesh.visible = false; explode(d.pos, big, d); }
 // The airstrike: a missile comes down on every drone. `landed` runs as each one hits.
@@ -158,6 +191,8 @@ export function step(dt, t, events) {
     b.dot -= dt; if (b.dot < 0) { b.dot = .03; s.copy(q).multiplyScalar(rand(.2, .7)).add(b.position); spark({ pos: s, v: r3(.5).addScaledVector(q, 1), life: rand(.2, .4), fall: 1, long: .05, wide: .008, color: [6, 1.4, .25] }); }
     if (b.what !== 'burst') shineAt(b.position, .5 + 1.2 / l, .5 * Math.min(1, 2.4 / l) * Math.min(1.6, b.big), 1, .26, .09, 1.5); if (l < nearest) { nearest = l; boltLight.position.copy(b.position); boltLight.intensity = 2.6 * f; }
   }
+  for (const n of nades) if (n.visible) fly(n, dt, events);
+  for (let i = rays.length; i--;) { const o = rays[i], k = 1 - o.t / .22; o.t += dt; if (k <= 0) { rays.splice(i, 1); continue; } shineAt(o.a, .45, .4 * k, .3, .85, 1, 1.8); shineAt(o.b, .4, .6 * k, .45, .9, 1, 1.8); }
   for (let i = missiles.length; i--;) {
     const m = missiles[i]; m.t += dt; if (m.t < 0) continue; const k = m.t / m.life, d = m.d; if (d.alive) m.b.copy(d.pos); q.copy(m.a).lerp(m.b, Math.min(1, k * k * .35 + k * .65)); flare({ pos: q, size: 1.1, once: true, hold: true, color: [9, 5, 2] }); if (!m.was) m.was = q.clone();
     for (let j = 0; j < 3; j++) { s.copy(m.was).lerp(q, j / 3); puff(s, .5, { life: rand(.6, 1), alpha: .55, ember: 1.2, tint: [.4, .38, .36], from: .35 }); } spark({ pos: q, v: q.clone().sub(m.was).divideScalar(Math.max(dt, .004)).multiplyScalar(.3), life: .12, fall: 0, long: .09, wide: .03, color: [12, 7, 3] }); m.was.copy(q);
@@ -175,8 +210,8 @@ export function step(dt, t, events) {
 export const blastGlow = () => boom;
 // Shows one of everything for a single picture while the game loads, so the phone has it all prepared and nothing stutters the first time.
 export function rehearse(on) {
-  for (const m of [...drones.map(d => d.mesh), ...pieces, ...bolts]) { m.visible = on; m.position.set(0, 0, -6); } for (const w of pieces) w.heat.value = on ? 1 : 0;
-  if (!on) { reset(); return; } explode(V(0, 0, -6)); hole(V(0, 0, -4)); tracer(V(0, 0, -1), V(0, 0, -5), 95); puff(V(0, 0, -5), 1); boomLight.intensity = boltLight.intensity = 1; stepEffects(.02);
+  for (const m of [...drones.map(d => d.mesh), ...pieces, ...bolts, ...nades]) { m.visible = on; m.position.set(0, 0, -6); } for (const w of pieces) w.heat.value = on ? 1 : 0;
+  if (!on) { reset(); return; } explode(V(0, 0, -6)); hole(V(0, 0, -4)); tracer(V(0, 0, -1), V(0, 0, -5), 95); puff(V(0, 0, -5), 1); beam(V(.3, -.3, -1), V(0, 0, -6)); boomLight.intensity = boltLight.intensity = 1; stepEffects(.02);
 }
 // Everything the radar and the arrows show, with angles from where the player looks: 0 ahead, clockwise. `edge`: for a drone outside
 // the view, the way to it on the screen, 0 up, clockwise; null when it is in view. The same lists are filled again for every picture.

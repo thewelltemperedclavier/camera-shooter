@@ -1,6 +1,6 @@
 # Makes every clip and puts them end to end in two files, with a pip at the start to find the exact place after decoding.
 # python pack.py ../../art      (needs numpy, scipy, soundfile and ffmpeg)
-import sounds, drones, level2, json, subprocess, sys
+import sounds, drones, guns, level2, json, subprocess, sys
 from kit import *
 from sounds import OUT
 def pack(where, clips, file='sounds', q='3'):
@@ -10,5 +10,5 @@ def pack(where, clips, file='sounds', q='3'):
     y=np.concatenate(y); sf.write('/tmp/pack.wav',y,R,subtype='FLOAT'); subprocess.run(['ffmpeg','-y','-loglevel','error','-i','/tmp/pack.wav','-c:a','libmp3lame','-q:a',q,'-joint_stereo','1','-map_metadata','-1',where+f'/{file}.mp3'],check=True); json.dump(M,open(where+f'/{file}.json','w'),separators=(',',':')); import os; print(round(at,1),'s',os.path.getsize(where+f'/{file}.mp3')//1000,'KB',len(M),'clips')
 LOOPS={'rotor','strain','bolt_loop','buzz','legs','rush','heavy'}
 if __name__=='__main__':      # one file for both levels, and one that is only fetched for level 2
-    if 'two' not in sys.argv: sounds.all_(); drones.all_drones(); pack(sys.argv[1],dict(OUT)); OUT.clear()
+    if 'two' not in sys.argv: sounds.all_(); drones.all_drones(); guns.three_guns(); pack(sys.argv[1],dict(OUT)); OUT.clear()
     level2.all_two(); pack(sys.argv[1],dict(OUT),'sounds2')

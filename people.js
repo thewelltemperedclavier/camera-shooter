@@ -88,20 +88,23 @@ function findHead(o, mid, w, h) {
 // ---- shots. A sighting lasts a few looks, so a slow phone does not lose people between them.
 export const visible = (p, now) => now - p.seen < Math.max(400, gap * 3.5);
 const center = new V3();
-// The crosshair, seen from the middle of a person: 0, 0 is the middle, 1 the edge of their box. null when behind the player.
-function from(p, now) { place(p, look, center, now); return center.z > 0 ? { x: -center.x / (p.r - p.l) * 2, y: -center.y / (p.t - p.b) * 2 } : null; }
-const covers = (p, now) => { const c = from(p, now); return !!c && Math.abs(c.x) <= 1 && Math.abs(c.y) <= 1; }, area = p => (p.r - p.l) * (p.t - p.b);
-function boxAt(now) { let best = null; for (const p of people) if (visible(p, now) && p.downUntil <= now && covers(p, now) && (!best || area(p) < area(best))) best = p; return best; }
+// The crosshair, or a place ox to the right and oy above it at 1 m, seen from the middle of a person: 0, 0 is the middle, 1 the edge
+// of their box. null when behind the player.
+function from(p, now, ox = 0, oy = 0) { place(p, look, center, now); return center.z > 0 ? { x: (ox - center.x) / (p.r - p.l) * 2, y: (oy - center.y) / (p.t - p.b) * 2 } : null; }
+const covers = (p, now, ox, oy) => { const c = from(p, now, ox, oy); return !!c && Math.abs(c.x) <= 1 && Math.abs(c.y) <= 1; }, area = p => (p.r - p.l) * (p.t - p.b);
+function boxAt(now, ox, oy) { let best = null; for (const p of people) if (visible(p, now) && p.downUntil <= now && covers(p, now, ox, oy) && (!best || area(p) < area(best))) best = p; return best; }
 // Is someone who was just taken down under the crosshair? Shots pass them by.
 export const downAt = now => people.some(p => p.downUntil > now && visible(p, now) && covers(p, now));
 export const biggest = now => people.reduce((a, p) => visible(p, now) && (!a || area(p) > area(a)) ? p : a, null);
 // Where a person is on the screen's plane at 1 m: middle and half size.
 export function shown(p, now, out) { place(p, look, center, now); return center.z > 0 ? out.set(center.x, center.y, (p.r - p.l) / 2, (p.t - p.b) / 2) : null; }
-// What a shot strikes: {p, head} or null. The smallest box wins when people overlap.
-export function strike(now) {
-  const p = boxAt(now); if (!p) return null; const c = from(p, now), o = outline;
+// Which way someone is from the player.
+export const whereIs = (p, out) => out.set((p.l + p.r) / 2, (p.t + p.b) / 2, -1).applyQuaternion(p.q).normalize();
+// What a shot strikes: {p, head} or null. The smallest box wins when people overlap. ox, oy: how far beside the crosshair it goes, at 1 m.
+export function strike(now, ox = 0, oy = 0) {
+  const p = boxAt(now, ox, oy); if (!p) return null; const c = from(p, now, ox, oy), o = outline;
   if (!outlines) { const high = (1 - c.y) * (p.t - p.b) / 2 < Math.min((p.t - p.b) * .4, (p.r - p.l) * .5); return Math.abs(c.x) > .9 || (high && Math.abs(c.x) > .5) ? null : { p, head: high }; }
-  if (!o || o.id !== p.id || now - o.seen > Math.max(450, gap * 3.5)) return null; const age = Math.min(.25, Math.max(0, (cam.at - o.at) / 1000)); ray.set(0, 0, -1).applyQuaternion(look).applyQuaternion(inv.copy(o.q).invert()); if (ray.z > -.1) return null;
+  if (!o || o.id !== p.id || now - o.seen > Math.max(450, gap * 3.5)) return null; const age = Math.min(.25, Math.max(0, (cam.at - o.at) / 1000)); ray.set(ox, oy, -1).applyQuaternion(look).applyQuaternion(inv.copy(o.q).invert()); if (ray.z > -.1) return null;
   const mx = (ray.x / -ray.z - p.vx * age - o.box.x) / o.box.z * N, my = (o.box.y + o.box.w - (ray.y / -ray.z - p.vy * age)) / o.box.w * N, x = Math.floor(mx), y = Math.floor(my); let on = false;      // one dot of slack all round
   for (let j = y - 1; j <= y + 1; j++) for (let i = x - 1; i <= x + 1; i++) if (i >= 0 && j >= 0 && i < N && j < N && o.mask[j * N + i] >= 128) on = true;
   return on ? { p, head: !!o.head && my <= o.head.y1 && mx >= o.head.x0 && mx <= o.head.x1 } : null;

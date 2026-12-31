@@ -27,8 +27,12 @@
     <p id="msg">Enemies come from every side, so keep turning.
 Level 2 downloads 28 MB the first time.</p>
     <p id="install" hidden>To play full screen, tap Share, then Add to Home Screen, and open it from there.</p>
-    <div id="levels"><button id="play" class="big" disabled><b id="playtext">Loading</b><small hidden>60 seconds of drones</small></button><button id="play2" class="big" disabled hidden><b>Level 2</b><small>They break in through your walls</small></button></div>
+    <div id="levels"><button id="play" class="big" disabled><b id="playtext">Loading</b><small hidden>60 seconds of drones</small></button><button id="play2" class="big" disabled hidden><b>Level 2</b><small>They come through your walls</small></button></div>
     <p id="best"></p>
+  </div>
+  <div id="pick" hidden>
+    <p><b id="gunname"></b><span id="gunnote"></span></p>
+    <div class="guns" role="group" aria-label="The gun you start with"></div>
   </div>
 </main>
 
@@ -51,6 +55,7 @@ Level 2 downloads 28 MB the first time.</p>
 <div id="hud">
   <p id="feed" role="status"><b id="feedpts"></b><span id="feedtext"></span></p>
   <div id="radar"></div>
+  <div id="guns" class="guns" role="group" aria-label="Change gun"></div>
   <div id="time">1:00</div>
   <p id="status"></p>
   <div id="score"><strong id="pts">0</strong><span id="chain"><b></b><i></i></span></div>
@@ -63,7 +68,7 @@ Level 2 downloads 28 MB the first time.</p>
 </div>
 </div>
 <!-- A new number here makes phones fetch new files instead of mixing them with ones they saved earlier. -->
-<script type="importmap">{"imports":{"./view.js":"./view.js?v=7","./scene.js":"./scene.js?v=7","./film.js":"./film.js?v=7","./hud.js":"./hud.js?v=7","./gun.js":"./gun.js?v=7","./wall.js":"./wall.js?v=7","./world.js":"./world.js?v=7","./effects.js":"./effects.js?v=7","./people.js":"./people.js?v=7","./slow-eyes.js":"./slow-eyes.js?v=7","./sound.js":"./sound.js?v=7","./shape.js":"./shape.js?v=7","./foes.js":"./foes.js?v=7","./breach.js":"./breach.js?v=7","./two.js":"./two.js?v=7"}}</script>
+<script type="importmap">{"imports":{"./view.js":"./view.js?v=7","./scene.js":"./scene.js?v=7","./film.js":"./film.js?v=7","./hud.js":"./hud.js?v=7","./gun.js":"./gun.js?v=7","./wall.js":"./wall.js?v=7","./world.js":"./world.js?v=7","./effects.js":"./effects.js?v=7","./people.js":"./people.js?v=7","./slow-eyes.js":"./slow-eyes.js?v=7","./sound.js":"./sound.js?v=7","./shape.js":"./shape.js?v=7","./foes.js":"./foes.js?v=7","./breach.js":"./breach.js?v=7","./two.js":"./two.js?v=7","./arms.js":"./arms.js?v=7","./outlines.js":"./outlines.js?v=7"}}</script>
 <script type="module" src="game.js?v=7"></script>
 </body>
 </html>
