@@ -23,7 +23,8 @@
 //   in through a wall as well: true always, 'few' only where fewer than two windows were found.
 //
 // With waves and `dark: true`, the power fails instead, the radar only looks now and then, and every wave can mix everything there is: the dead as above,
-// scout, dart, crawler (hp says how much they take), cloaker, which is hardly to be seen until it strikes, and alpha, the leader of the cloakers.
+// scout, dart, crawler (hp says how much they take), cloaker, which is hardly to be seen until it strikes, splitter, an armoured ball that breaks into
+// three small ones, and alpha, the leader of the cloakers.
 // alpha: how much it takes. calls: who it calls for help, the first and the second time. When it is down the lights come back, and that is the win.
 export const LEVELS = [
   {
@@ -58,15 +59,15 @@ export const LEVELS = [
     ],
   },
   {
-    name: 'Blackout', note: 'The power is out. Hunt by flashlight and by sound', best: 'breach-best-blackout', foes: 'Enemies', ready: 'Room mapped. Something is wrong with the power', won: 'You brought the lights back', dark: true,
-    survive: 1500, medals: [5000, 10000, 16000], hp: { scout: 75, crawler: 60, cloaker: 170 },
+    name: 'Blackout', note: 'The power is out. Hunt by flashlight and by sound', best: 'breach-best-blackout', foes: 'Enemies', ready: 'Room mapped. The lights are failing', won: 'You brought the lights back', dark: true,
+    survive: 1500, medals: [5000, 10000, 16000], hp: { scout: 75, crawler: 60, cloaker: 170, splitter: 110 },
     waves: [
       { come: { scout: 2, crawler: 1 }, every: 2, hp: 100 },
-      { come: { dart: 3, shamble: 2 }, every: 1.4, hp: 100, apart: 1.6 },
-      { come: { cloaker: 1, crawler: 2 }, every: 2.2, hp: 110, apart: 1.5, hole: true },
-      { come: { scout: 2, run: 2, dart: 2 }, every: 1.4, hp: 110, apart: 1.3 },
-      { come: { cloaker: 2, shamble: 2, crawler: 1 }, every: 1.7, hp: 120, apart: 1.2, hole: true },
-      { come: { alpha: 1, scout: 1 }, every: 1.6, hp: 120, apart: 1.1, alpha: 1300, calls: [{ dart: 3 }, { cloaker: 1, run: 1 }] },
+      { come: { splitter: 1, shamble: 2 }, every: 2.4, hp: 100, apart: 1.6 },
+      { come: { cloaker: 1, dart: 3 }, every: 1.8, hp: 110, apart: 1.5, hole: true },
+      { come: { splitter: 2, run: 2, scout: 1 }, every: 1.8, hp: 110, apart: 1.3 },
+      { come: { cloaker: 2, shamble: 2, crawler: 2 }, every: 1.7, hp: 120, apart: 1.2, hole: true },
+      { come: { alpha: 1, splitter: 1 }, every: 2.4, hp: 120, apart: 1.1, alpha: 1300, calls: [{ dart: 3 }, { cloaker: 1, splitter: 1 }] },
     ],
   },
 ];

@@ -19,9 +19,10 @@ export const RULES = {      // where there are two: a big one, a small one
   flinch: 55,                  // how much damage to its core throws a big one back
   parts: 3, small: .58,        // how many small ones it becomes, and how big they are
   most: 2,                     // how many can be open or leaping at the same time
+  hangs: .24,                  // how far under the player's eyes it hangs while it is open
   hops: .8,                    // how high something can be for it to hop on to. It bounces off anything higher
 };
-const BALL = .29, OPEN = .76, LIFT = .115, HINGE = [.207, -.105];      // the model: how big it is, how far its jaws open, how high it stands then, and where they turn
+const BALL = .29, OPEN = .76, HINGE = [.207, -.105];      // the model: how big it is, how far its jaws open, and where they turn
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), X = V(1, 0, 0), Y = V(0, 1, 0), Z = V(0, 0, 1), ONE = V(1, 1, 1), M4 = THREE.Matrix4;
 const p = V(), q = V(), r = V(), s = V(), W = [0, 0], q0 = new THREE.Quaternion(), q1 = new THREE.Quaternion(), m = new M4(), tint = new THREE.Color();
 const clamp = (x, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x)), wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), soft = (dt, k) => 1 - Math.exp(-dt * k), smooth = x => { x = clamp(x); return x * x * (3 - 2 * x); };
@@ -40,6 +41,7 @@ export async function load() {
 export class Splitter extends Foe {
   kind = 'splitter'; name = 'Splitter'; act = 'off'; grain = 9; skin = .06; tone = [.12, .11, .1]; mesh = Object.assign(new THREE.Object3D(), { visible: false, matrixAutoUpdate: false }); spin = new THREE.Quaternion(); heat = V();
   get far() { return Math.hypot(this.x, this.z); }
+  get rolling() { return this.y > this.under + .05 || this.act === 'opens' || this.act === 'leap' ? 0 : Math.min(1, Math.hypot(this.vx, this.vz) / 2.4); }      // for its sound
   get held() { return !this.outside && this.y <= this.under + .01; }      // frozen, it stays where it is, unless it is in the air
   // o: { x, y, z: where, vx, vy, vz: how fast, small, hp, door: the hole it comes through }
   start(o) {
@@ -85,8 +87,12 @@ export class Splitter extends Foe {
     if ((this.since += dt) > 1.3) { this.stuck = Math.hypot(this.x - this.was.x, this.z - this.was.z) < .4 && far < 6.5; this.since = 0; this.was = { x: this.x, z: this.z }; }
     if (this.until <= 0 && (far < RULES.near[i] || this.stuck) && this.y <= this.under + .02) { if (all.filter(o => o.alive && (o.act === 'opens' || o.act === 'leap')).length >= RULES.most) { this.until = rand(.3, .8); return; } this.act = 'opens'; this.stuck = false; this.t = this.took = 0; this.hot = true; tell.jaw?.(this.pos, this); }
   }
-  // It stops, opens and glares.
-  opens(dt) { this.vx *= Math.exp(-dt * 8); this.vz *= Math.exp(-dt * 8); this.goes(dt, false); this.settles(dt, 9); this.open += (smooth((this.t - .1) / .3) - this.open) * soft(dt, 20); if (this.t > RULES.winds[+this.small]) { this.act = 'leap'; this.t = 0; this.from = { x: this.x, y: this.y, z: this.z }; this.arch = this.over(); tell.spring?.(this.pos, this); } }
+  // It lifts off, opens, and hangs in front of the player on its own fire.
+  opens(dt) {
+    this.vx *= Math.exp(-dt * 6); this.vz *= Math.exp(-dt * 6); this.x += this.vx * dt; this.z += this.vz * dt; this.vy = 0; this.y += (Math.max(this.under + .15, ground.eye - RULES.hangs - this.R + .03 * Math.sin(this.age * 5)) - this.y) * soft(dt, 5.5 * smooth(this.t / .25)); this.settles(dt, 9);
+    this.open += (smooth((this.t - .1) / .3) - this.open) * soft(dt, 20); const U = ground.unit; if ((this.burn_ = (this.burn_ ?? 0) - dt) < 0) { this.burn_ = calm ? .16 : .06; puff(p.set(this.pos.x, this.pos.y - this.R * U * .7, this.pos.z), rand(.12, .2) * U * this.size_, { v: V(rand(-.25, .25), -1.5, rand(-.25, .25)).multiplyScalar(U), life: rand(.25, .45), alpha: .22, ember: 2.2, tint: [.4, .3, .22], from: .3 }); }
+    if (this.t > RULES.winds[+this.small]) { this.act = 'leap'; this.t = 0; this.from = { x: this.x, y: this.y, z: this.z }; this.arch = this.over(); tell.spring?.(this.pos, this); }
+  }
   leap(dt) {
     const k = Math.min(1, this.t / RULES.flight), l = Math.hypot(this.from.x, this.from.z) || 1, to = .42; this.settles(dt, 20); this.open = 1; this.x = this.from.x * (1 - k * (1 - to / l)); this.z = this.from.z * (1 - k * (1 - to / l)); this.y = this.from.y + (ground.eye - .06 - this.R - this.from.y) * (k * (2 - k) * .6 + k * .4) + Math.sin(k * Math.PI) * this.arch;
     if (k < 1) return; tell.struck?.(Math.atan2(-this.x, -this.z), this.small ? 'nip' : 'ram'); smack(p.copy(this.pos).setLength(.95 * ground.unit), this.small ? .7 : 1.1); this.back(this.small ? 2.7 : 2.2, 1.4); this.until = rand(1.8, 3.2);
@@ -118,7 +124,7 @@ export class Splitter extends Foe {
   frozen(down, dt) { this.y += down / ground.unit; if (this.y < this.under) this.y = this.under; this.hot = false; this.draw(0); }
   draw(dt) {
     const U = ground.unit, real = this.outside ? null : floorAt(this.x, this.z), y = real ?? this.floor ?? ground.y, S = this.size_, ice = this.iced > 0; this.floor = this.floor === undefined || Math.abs(this.floor - y) > U ? y : this.floor + (y - this.floor) * soft(dt, 7);
-    q0.setFromAxisAngle(Y, this.turn).multiply(q1.setFromAxisAngle(Z, this.lean)).multiply(q1.setFromAxisAngle(X, this.rolled)); this.pos.set(this.x * U, this.floor + (this.y + this.R + (this.act === 'opens' ? LIFT * S * this.open : 0)) * U, this.z * U); this.mesh.matrix.compose(this.pos, q0, s.setScalar(S * U)); this.mesh.matrixWorld.copy(this.mesh.matrix); if (!this.outside) shade(p.set(this.pos.x, this.floor + (this.under + .02) * U, this.pos.z), this.R * U * .95);
+    q0.setFromAxisAngle(Y, this.turn).multiply(q1.setFromAxisAngle(Z, this.lean)).multiply(q1.setFromAxisAngle(X, this.rolled)); this.pos.set(this.x * U, this.floor + (this.y + this.R) * U, this.z * U); this.mesh.matrix.compose(this.pos, q0, s.setScalar(S * U)); this.mesh.matrixWorld.copy(this.mesh.matrix); if (!this.outside) shade(p.set(this.pos.x, this.floor + (this.under + .02) * U, this.pos.z), this.R * U * .95);
     if (ice) { this.heat.set(.02, .07, .11); return; } const wind = this.act === 'opens' ? smooth(this.t / RULES.winds[+this.small]) : this.act === 'leap' ? 1 : 0, beat = .86 + .14 * Math.sin(this.age * (7 + wind * 24) + this.seed), buzz = this.numb > 0 ? Math.random() : 1, k = (.55 + wind * 1.7 + this.sore * .8) * beat * buzz; this.heat.set(6.5 * k, (1.25 + wind * 1.5) * k, (.12 + wind * .3) * k);
     const l = this.pos.length(), light = (.09 + .5 * wind) * (this.small ? .6 : 1) * buzz, h = (.6 + wind * .35 + this.sore * .5) * beat * buzz; glow(this.pos, light, 1, .3, .06); flare({ pos: this.pos, size: this.R * U * 4.4, once: true, hold: true, color: [.14 * h, .03 * h, .003 * h] });
     if (this.open > .3) { p.set(0, 0, .2).applyMatrix4(this.mesh.matrixWorld); flare({ pos: p, size: (.3 + wind * .3) * S * U, once: true, hold: true, color: [.3 * k, .062 * k, .007 * k] }); if (wind > .5) flare({ pos: p, size: (.3 + wind * .5) * S * U, kind: 1, once: true, hold: true, turn: this.age * .7, color: [.5 * wind, .13 * wind, .02 * wind] }); }

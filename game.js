@@ -51,7 +51,7 @@ let noPeople = false; eyes.load(p => { if (!noPeople) loadText = `Loading people
 // is up. Whoever taps before it is there waits for the rest with the camera on.
 let got = 0, notice = '';      // got: how much of it is here, in percent. notice: something the player has to know
 const tellHome = () => { $('msg').textContent = notice || (battle.state.loaded ? '' : ready ? `Loading, ${got}%. The first time, the game downloads 48 MB.` : 'Loading. The first time, the game downloads 48 MB.'); };
-const prepare = () => battle.load([Promise.all([sfx.loadMore(), sfx.loadDead(), sfx.loadCold()]).catch(e => console.warn('some sounds could not load', e))], v => { got = v; tellHome(); }).then(tellHome);
+const prepare = () => battle.load([Promise.all([sfx.loadMore(), sfx.loadDead(), sfx.loadCold(), sfx.loadDark()]).catch(e => console.warn('some sounds could not load', e))], v => { got = v; tellHome(); }).then(tellHome);
 // All of it drawn once out of sight, so that nothing stutters when it first comes.
 let warmed = false; function warm() { if (warmed) return; warmed = true; const on = walls.shape.on; still(); walls.shape.on = true; battle.rehearse(true); film.present(true, performance.now(), .016, { rehearse: true, quiet: true }); battle.rehearse(false); walls.shape.on = on; }
 
@@ -239,12 +239,12 @@ const events = {
   thump(at, n) { sfx.more.thump(at, n); shake = Math.min(2, shake + .5 + n * .3); }, breach(at, big) { sfx.more.breach(at, big); shake = big ? 4 : 3; }, down(at) { sfx.boom(at, true); shake = 4; }, pop(at) { sfx.boom(at); shake = Math.min(3, shake + .8); },
   // the night with the dead
   wave(n, last) { say(last ? 'Last wave' : 'Wave ' + n, 2200); sfx.more.wave(last); }, torn(at, part) { sfx.more.torn(at, part); if (part !== 'head') { g.score += PTS.limb; score(); } }, sunrise() { say('Sunrise. They burn', 3000); sfx.more.sunrise(); g.beep = 5; },
-  thud(at, z) { sfx.more.thud(at, z.strong); if (z.strong) shake = Math.min(3, shake + 1.6); },
+  thud(at, z) { sfx.more.thud(at, z.strong, z); if (z.strong) shake = Math.min(3, shake + 1.6); },
   // in the dark
-  restored() { say('Power is back', 3000); g.beep = 5; },
+  restored() { say('Power is back', 3000); sfx.more.restored(); g.beep = 5; },
   bossDown() { g.drones++; killed('heavy', 'Gunship destroyed'); sfx.more.bossDown(foes.heavy.pos); for (const f of world.foes) if (f.alive && f !== foes.heavy) { f.die(1); sfx.gone(f.pos); } },
   struck(yaw, what) {
-    if (!playing || battle.state.over) return; const k = what === 'burst' ? .35 : what === 'core' || what === 'maul' || what === 'cleave' ? 1.3 : 1; g.health -= HURTS[what] ?? HURTS.bolt; g.hurtAt = g.t; health(); shake = Math.max(shake, 2.4 * k); hurt = Math.max(hurt, k); sfx.hurt(world.bearing(yaw), k); if (what === 'claw' || what === 'maul') sfx.more.claw(world.bearing(yaw)); if (what === 'blade' || what === 'cleave') sfx.more.cut?.(world.bearing(yaw));
+    if (!playing || battle.state.over) return; const k = what === 'burst' ? .35 : what === 'core' || what === 'maul' || what === 'cleave' ? 1.3 : 1; g.health -= HURTS[what] ?? HURTS.bolt; g.hurtAt = g.t; health(); shake = Math.max(shake, 2.4 * k); hurt = Math.max(hurt, k); sfx.hurt(world.bearing(yaw), k); if (what === 'claw' || what === 'maul') sfx.more.claw(world.bearing(yaw)); if (what === 'blade' || what === 'cleave') sfx.more.slashed(world.bearing(yaw));
     hud.struck(world.bearing(yaw));
     if (g.health <= 0) finish(false);
   },
