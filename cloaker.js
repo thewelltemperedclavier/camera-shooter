@@ -20,6 +20,7 @@ export const RULES = {
   winds: .85, flinch: 65,      // how long it stands there and lights up before it comes, and how much damage in that time throws it off
   dash: 3.5, strikes: 1.6,     // how fast it comes, and how close
   most: 1,                     // how many can be coming at the same time
+  calls: [.66, .33],           // the leader calls for help when this much of it is left, and can't be hurt further before it has
 };
 const LANDS = .93;                                          // when the blade gets to the player, in the movement `cut`
 GAITS.creep = { clip: 'creep', speed: 1.05, arms: 0, idle: 'ready', quick: 1.25 }; Object.assign(UPRIGHT, { creep: 1, ready: 1, cut: 1, dash: 1 });
@@ -95,9 +96,9 @@ export class Cloaker extends Zombie {
   }
   lose() {}      // nothing comes off
   hurt(damage, at, where) {
-    if (!this.alive) return false; const act = this.act; if (super.hurt(damage, at, where)) return true; this.jaw = 0; this.shown = Math.max(this.shown, RULES.hit * (this.strong ? .5 : 1)); this.stir = 1;
+    if (!this.alive) return false; const act = this.act, mark = this.strong && this.called < RULES.calls.length ? this.full * RULES.calls[this.called] : 0; if (mark) damage = Math.min(damage, Math.max(0, this.hp - mark)); if (super.hurt(damage, at, where)) return true; this.jaw = 0; this.shown = Math.max(this.shown, RULES.hit * (this.strong ? .5 : 1)); this.stir = 1;
     if (act === 'wind' && (this.took += damage) > RULES.flinch * (this.strong ? 3 : 1)) { this.act = 'reel'; this.t = 0; this.hot = false; this.kickV.x -= 7; this.play('ready', { fade: .1 }); tell.reel?.(this.pos, this); }
-    if (this.strong && (act === 'walk' || act === 'poise' || act === 'leap') && this.hp < this.full * [.66, .33, -1][this.called]) { this.called++; this.act = 'call'; this.t = 0; this.said = false; this.play('cut', { fade: .3, at: .16, speed: .16 }); } return false;
+    if (mark && this.hp <= mark + 1 && act !== 'call' && act !== 'dash' && act !== 'cut') { this.called++; this.act = 'call'; this.t = 0; this.said = false; this.play('cut', { fade: .3, at: .16, speed: .16 }); } return false;
   }
   die(big) { if (this.act === 'dying' || this.act === 'off') return; this.shown = 9; this.stride = undefined; super.die(big); this.jaw = this.jawTo = 0; for (let i = 0; i < (calm ? 6 : 16); i++) { this.point(p); spark({ pos: p, v: V(rand(-1, 1), rand(-.2, 1.3), rand(-1, 1)).multiplyScalar(ground.unit * rand(.3, 1)), life: rand(.2, .6), fall: 4, drag: .8, long: .016, wide: rand(.002, .005) * ground.unit, color: i % 2 ? [.9, 2.8, 3.8] : [5.2, 2.2, .5] }); } }
 
