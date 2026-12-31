@@ -11,11 +11,16 @@ const BODY = (() => {
     for (let y = 0, o = 0; y < SH; y++) { const v = Math.max(0, (y + .5) * sy - .5), b = Math.min(h - 2, Math.floor(v)), g = v - b; for (let x = 0; x < SW; x++) { const u = Math.max(0, (x + .5) * sx - .5), a = Math.min(w - 2, Math.floor(u)), f = u - a, i = (b * wide + a) * 4, j = i + wide * 4, A = (1 - f) * (1 - g), B = f * (1 - g), C = (1 - f) * g, D = f * g; for (let c = 0; c < 3; c++) sight[o++] = px[i + c] * A + px[i + 4 + c] * B + px[j + c] * C + px[j + 4 + c] * D + .5; } }
     const input = new Tensor(sight, [1, SH, SW, 3]), out = await model.run([input]); input.delete(); const z = out[0].toTypedArray(); for (let i = 0; i < N; i++) { anyone[i] = z[i * 2]; mine[i] = z[i * 2 + 1]; } out[0].delete();
     // The player's own body always comes in over the edge of the picture. A piece that doesn't only counts when the model is very sure of it.
-    mark.fill(0); let all = 0; for (let s = 0; s < N; s++) {
-      if (mark[s] || mine[s] < 100) continue; let top = 0, edge = false, sum = 0; stack[top++] = s; mark[s] = 1;
-      for (let k = 0; k < top; k++) { const i = stack[k], x = i % OW, y = (i - x) / OW; sum += mine[i]; if (x === 0 || x === OW - 1 || y === OH - 1) edge = true; if (x && !mark[i - 1] && mine[i - 1] >= 100) { mark[i - 1] = 1; stack[top++] = i - 1; } if (x < OW - 1 && !mark[i + 1] && mine[i + 1] >= 100) { mark[i + 1] = 1; stack[top++] = i + 1; } if (y && !mark[i - OW] && mine[i - OW] >= 100) { mark[i - OW] = 1; stack[top++] = i - OW; } if (y < OH - 1 && !mark[i + OW] && mine[i + OW] >= 100) { mark[i + OW] = 1; stack[top++] = i + OW; } }
-      if (top < 40 || !edge && sum / top < 215) for (let k = 0; k < top; k++) mine[stack[k]] = 0; else all += top; }
-    return all / N;
+    mark.fill(0); for (let s = 0; s < N; s++) { if (mark[s] || mine[s] < 100) continue; const n = piece(mine, 100, s); if (n < 40 || !piece.edge && piece.sum / n < 215) for (let k = 0; k < n; k++) mine[stack[k]] = 0; }
+    // It knows that a sock belongs to somebody, but not always whose it is. What hangs together with enough of the player is the player too.
+    mark.fill(0); for (let s = 0; s < N; s++) { if (mark[s] || anyone[s] < 128) continue; const n = piece(anyone, 128, s); let own = 0; for (let k = 0; k < n; k++) if (mine[stack[k]] >= 100) own++; if (own > n * .25 && own < n) for (let k = 0; k < n; k++) { const i = stack[k]; if (anyone[i] > mine[i]) mine[i] = anyone[i]; } }
+    let all = 0; for (let i = 0; i < N; i++) if (mine[i] >= 100) all++; return all / N;
+  }
+  // Everything of at least `least` that hangs together with dot s, in `stack`. Returns how many dots; `edge`: whether they reach the left, right or lower edge.
+  function piece(m, least, s) {
+    let top = 0; stack[top++] = s; mark[s] = 1; piece.edge = false; piece.sum = 0;
+    for (let k = 0; k < top; k++) { const i = stack[k], x = i % OW, y = (i - x) / OW; piece.sum += m[i]; if (x === 0 || x === OW - 1 || y === OH - 1) piece.edge = true; if (x && !mark[i - 1] && m[i - 1] >= least) { mark[i - 1] = 1; stack[top++] = i - 1; } if (x < OW - 1 && !mark[i + 1] && m[i + 1] >= least) { mark[i + 1] = 1; stack[top++] = i + 1; } if (y && !mark[i - OW] && m[i - OW] >= least) { mark[i - OW] = 1; stack[top++] = i - OW; } if (y < OH - 1 && !mark[i + OW] && m[i + OW] >= least) { mark[i + OW] = 1; stack[top++] = i + OW; } }
+    return top;
   }
   // How much of a part of the picture [left, top, right, bottom] is somebody, and how much of that is the player.
   function within([l, t, r, b]) { let n = 0, a = 0, m = 0; for (let y = Math.max(0, Math.floor(t * OH)), Y = Math.min(OH, Math.ceil(b * OH)); y < Y; y++) for (let x = Math.max(0, Math.floor(l * OW)), X = Math.min(OW, Math.ceil(r * OW)); x < X; x++) { const i = y * OW + x, q = mine[i] >= 128; n++; if (q || anyone[i] >= 128) a++; if (q) m++; } return { someone: n ? a / n : 0, mine: a ? m / a : 0 }; }

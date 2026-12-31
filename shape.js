@@ -154,7 +154,7 @@ const WAYS = [[5, 0], [-5, 0], [0, 5]];
 // Somewhere for a crawler to run to, round a direction (`turn` to the right): the best of some places tried at random. It likes the tops
 // and fronts of furniture better than bare walls and floor, and not the same again (`was`). Returns which of these it is.
 const PULL = { top: 3.1, front: 2.6, floor: 1, wall: 1.1 }; let floor = -1.3, floorAt = -1;
-function lowest() {      // how high the floor is, in metres: the lowest level place there is much of
+export function lowest() {      // how high the floor is, in metres: the lowest level place there is much of
   if (floorAt === shape.looks) return floor; floorAt = shape.looks; const list = []; for (let y = 46; y < 118; y += 3) { const s = Math.sin(((y + .5) / GH - .5) * Math.PI); for (let x = y % 5; x < GW; x += 5) { const i = y * GW + x; if (known[i] >= 60 && grid[i * 4 + 2] > .9) list.push(s / grid[i * 4]); } }
   if (list.length > 20) { list.sort((a, b) => a - b); floor = list[Math.floor(list.length * .12)]; } return floor;
 }
