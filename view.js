@@ -20,7 +20,15 @@ function measure() {
   page.style.width = size.w + 'px'; page.style.height = size.h + 'px'; page.style.transform = { 0: 'none', 90: `translate(${w}px,0) rotate(90deg)`, 180: `translate(${w}px,${h}px) rotate(180deg)`, 270: `translate(0,${h}px) rotate(270deg)` }[turn]; page.dataset.turn = turn; page.style.setProperty('--vh', size.h / 100 + 'px'); page.style.setProperty('--vw', size.w / 100 + 'px');
 }
 const Z = new V3(0, 0, 1), up = new V3();
-for (const [on, ev] of [[window, 'resize'], [window, 'orientationchange'], [screen.orientation, 'change']]) on?.addEventListener?.(ev, () => { fit(); setTimeout(fit, 60); setTimeout(fit, 400); });
+// With the phone's portrait lock off, the phone spins the page when it is rolled far enough. The game turns it back at once, but the
+// spin itself can't be stopped, so the picture goes dark for that moment: just before, when the roll shows it coming, and until it is level again.
+export const flips = { count: 0 }; const veil = document.getElementById('veil'); let shown = null, armed = true;
+const hide = ms => { if (!veil) return; clearTimeout(shown); veil.classList.add('on'); shown = setTimeout(() => veil.classList.remove('on'), ms); };
+function rolled(x, y) {      // x, y: which way up is, along the short and the long side of the phone
+  if (size.upright && !flips.count || Math.hypot(x, y) < .4) return; const off = Math.abs(((Math.atan2(x, y) / D - angle()) % 360 + 540) % 360 - 180); if (off < 32) armed = true; else if (off > 46 && armed) { armed = false; hide(650); }
+}
+let pageWas = angle(); const flipped = () => { const a = angle(); if (a === pageWas) return; pageWas = a; armed = false; if (hasMotion) { flips.count++; hide(260); } };
+for (const [on, ev] of [[window, 'resize'], [window, 'orientationchange'], [screen.orientation, 'change']]) on?.addEventListener?.(ev, () => { flipped(); fit(); setTimeout(fit, 60); setTimeout(fit, 400); });
 setInterval(fit, 1000);      // an iPhone doesn't always say so when it gives the page more room
 
 // Readings and pictures are made on an even beat but arrive unevenly, some later than others. This gives back the even times, going
@@ -40,7 +48,7 @@ function onMotion(e) {
   const last = log[head], dt = Math.min(.2, (t - last.t) / 1000); if (!hasMotion) steady.copy(raw); else if (dt > .001) { const s = raw.angleTo(rawWas) / dt; speed += (s - speed) * (1 - Math.exp(-dt * 24)); steady.slerp(raw, 1 - Math.exp(-6.28 * dt * (3 + 20 * speed))); } else return;
   rawWas.copy(raw); head = (head + 1) % N; log[head].t = t; log[head].q.copy(steady); count = Math.min(N, count + 1);
   up.set(0, 1, 0).applyQuaternion(inv.copy(steady).invert()); const other = up.x > 0 ? 90 : 270;      // which long side of the phone is up
-  if (other === grip || Math.abs(up.x) < .5) wrong = 0; else if (!hasMotion || (wrong += dt) > .6) { wrong = 0; grip = other; keep(grip); fit(); }
+  rolled(up.x, up.y); if (other === grip || Math.abs(up.x) < .5) wrong = 0; else if (!hasMotion || (wrong += dt) > .6) { wrong = 0; grip = other; keep(grip); fit(); }
   hasMotion = true;
 }
 // Must be called from a tap: iPhone asks the person for motion access.

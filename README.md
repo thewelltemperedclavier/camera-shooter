@@ -1,4 +1,4 @@
-# Camera shooter
+# Breach
 
 A first-person shooter played through your phone's camera, held sideways. The camera picture never leaves the phone.
 
@@ -13,12 +13,13 @@ First the game measures the shape of the room from the camera picture while you 
 Plain JavaScript with no build step: open `index.html` from any web server. The levels are a list in `levels.js`: who comes when, how strong they are, and the points for each medal. A new level is one more entry at the end of it. The rules they share are at the top of `game.js` and `battle.js`, and the guns are in `arms.js`.
 
 - `game.js`: rules, controls, scoring, the main loop, and how much detail to draw when a phone can't keep up
-- `view.js`: how the phone is held and where it points, keeping the game sideways, and lining the camera picture up with the phone's movement
+- `view.js`: how the phone is held and where it points, keeping the game sideways, going dark for the moment the phone flips the page (it only does that with its portrait lock off), and lining the camera picture up with the phone's movement
 - `film.js`: the camera picture inside the 3D scene, people cut out of it so drones can go behind them, and the final film look
 - `scene.js`: the shared renderer, the light of the room (built from the camera as the phone turns), loading and painted materials
 - `arms.js`: the four guns and what each one does. `outlines.js`: their shapes on the buttons
 - `gun.js`: the guns and hands as you see them: aiming, recoil, reloading and changing
-- `wall.js`: the painted wall behind the start screen
+- `cover.js`: the main screen: its painted layers put together live, with flickering fire, drifting smoke and sparks
+- `wall.js`: the plain wall behind the guns when you pick one
 - `levels.js`: the levels, in the order they are played
 - `battle.js`: plays a level: the scan of the room, sending in who comes when, and the lights going out
 - `world.js`: what the machines share, their shots, what your shots meet, grenades and the airstrike
@@ -41,6 +42,7 @@ Plain JavaScript with no build step: open `index.html` from any web server. The 
 - The room is measured with [Depth Anything V2](https://github.com/DepthAnything/Depth-Anything-V2) Small, in metres and trained on indoor pictures (Apache 2.0), converted to run in LiteRT at 196 by 350 dots
 - What things are made of is told by [DeepLab v3+](https://github.com/tensorflow/models/tree/master/research/deeplab) with MobileNetV2, trained on [ADE20K](https://groups.csail.mit.edu/vision/datasets/ADE20K/) (Apache 2.0), rebuilt at the same size by `art-source/surfaces_build.py` to answer with 13 materials
 - The hands start from the generic hand model of [WebXR Input Profiles](https://github.com/immersive-web/webxr-input-profiles), MIT, copyright 2019 Amazon. The gloves, sleeves and everything else in `art/` were made for this game.
+- The soldier on the main screen stands on a body and clothes from the [MakeHuman](http://www.makehumancommunity.org) project (CC0), taken from the npm package [ara3d-data](https://www.npmjs.com/package/ara3d-data). The painted name uses [Big Shoulders Stencil](https://github.com/xotypeco/big_shoulders) (SIL Open Font License)
 - The sounds are mixed from recordings in the Free Firearm Sound Library ([copy on GitHub](https://github.com/buddingmonkey/FreeFirearmsSFXLibrary)) and the packs [game-sound-effects](https://www.npmjs.com/package/game-sound-effects) (Kenney, OpenGameArt and Freesound authors) and [@fastmotion/sfx](https://www.npmjs.com/package/@fastmotion/sfx), all CC0, together with sounds made in code
-- Light for the start screen and the first moments of a round comes from [Poly Haven](https://polyhaven.com) room pictures (CC0)
+- Light for the gun panel and the first moments of a round comes from [Poly Haven](https://polyhaven.com) room pictures (CC0)
 - [Barlow Condensed](https://github.com/jpt/barlow) (SIL Open Font License, in `fonts/`)

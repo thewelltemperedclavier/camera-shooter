@@ -20,31 +20,41 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 #cam{object-fit:cover;background:var(--wall)}
 #gun{pointer-events:none}
 .menu #cam,.menu #hud,.menu #over,.play #start,.play #over,.over #start,.over #hud{display:none}
-body:not(.art) #gun{visibility:hidden}
 .over #gun{filter:blur(9px) brightness(.42) saturate(.75);transform:scale(1.06)}
 
-/* ---- start and result */
-#start{display:flex;flex-direction:column;padding:calc(14px + var(--t)) calc(24px + var(--r)) calc(18px + var(--b)) calc(24px + var(--l))}
-h1{margin:0;font-size:calc(22*var(--vh));line-height:.8;font-weight:700;max-width:3.200em;letter-spacing:-.01em}
-.art h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}   /* painted on the wall instead, see wall.js */
-.go{display:flex;flex-direction:column;gap:10px;margin-top:auto}
-#start .go{max-width:430px;font-size:17px;line-height:1.250;text-shadow:0 1px 2px #0008}#msg{white-space:pre-line}#msg:empty{display:none}#install{max-width:19em}
-.big{min-height:56px;padding:0 28px;background:var(--signal);color:#1a0b02;font-size:26px;font-weight:700;clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px);background-image:linear-gradient(#0003,#0003);background-size:calc((1 - var(--v,1))*100%) 100%;background-position:100% 0;background-repeat:no-repeat}
+/* ---- start and result. The main screen's picture is fitted to the width, see cover.js, so what goes with it is measured in parts of the width too. */
+#still{position:absolute;left:0;top:calc(-7.95*var(--vw));width:100%;display:none}.menu #still{display:block}
+.menu #gun{transition:opacity .7s}.menu:not(.lit) #gun{opacity:0;visibility:hidden;transition:none}
+h1{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%)}      /* painted on the wall */
+#menu{position:absolute;left:max(7.14*var(--vw),14px + var(--l));bottom:calc(14px + var(--b));width:min(400px,46*var(--vw));display:flex;flex-direction:column;gap:9px}
+.level{--cut:12px;display:grid;grid-template-columns:34px 1fr auto;align-items:center;width:100%;min-height:48px;padding:4px 14px 5px;text-align:left;color:var(--paint);background:#0a0d0cb8;clip-path:polygon(var(--cut) 0,100% 0,100% calc(100% - var(--cut)),calc(100% - var(--cut)) 100%,0 100%,0 var(--cut))}
+.level i{font-style:normal;font-size:30px;line-height:1;font-weight:700;color:var(--amber);font-variant-numeric:tabular-nums}.level b{display:block;font-size:24px;line-height:1;font-weight:700}.level small{display:block;font-size:15.500px;line-height:1.100;font-weight:600;opacity:.82;margin-top:1px}
+.level em{font-style:normal;font-size:19px;font-weight:700;font-variant-numeric:tabular-nums;padding-left:12px;white-space:nowrap}.level em.won::before{content:"";display:inline-block;width:10px;height:10px;margin-right:7px;border-radius:50%;background:var(--c);vertical-align:1px}
+.level.now{min-height:58px;color:#1a0b02;background:var(--signal) linear-gradient(#0003,#0003) 100% 0/calc((1 - var(--v,1))*100%) 100% no-repeat}.level.now i{color:inherit}.level.now b{font-size:27px}.level.now em.won::before{box-shadow:0 0 0 1.500px #1a0b0299}
+#levels{display:flex;flex-direction:column;gap:5px}.level:active{background-color:#2a312ecc}.level.now:active{background-color:#ff8142}.level:focus-visible{outline-offset:-5px}
+#msg{font-size:17px;line-height:1.200;white-space:pre-line;text-shadow:0 1px 3px #000,0 0 12px #000a}#msg:empty{display:none}
+.big{min-height:56px;padding:0 28px;background:var(--signal);color:#1a0b02;font-size:26px;font-weight:700;clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px)}
 .big:active{background-color:#ff8142}
-.big:disabled{color:#1a0b02b8}
 .big:focus-visible{outline-offset:-6px;outline-color:#1a0b02}
-#levels{display:flex;gap:10px}#levels .big{flex:1}#levels .big[hidden],#levels small[hidden]{display:none}#levels .big{padding:7px 14px 8px 16px;text-align:left;line-height:1.05}#levels b{display:block;font-weight:700}#levels small{display:block;font-size:16px;font-weight:600;margin-top:1px}#levels .more{background-color:var(--paint)}#levels .more:active{background-color:#fff}
-#best{font-weight:600;min-height:1.320em}
-#field{display:flex;align-items:center;gap:5px}#field span{margin-right:7px}#field button{min-height:44px;padding:0 13px;color:#fff;background:#0b0f0e73;font-size:18px;font-weight:600;clip-path:polygon(9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%,0 9px)}#field button[aria-pressed=true]{background:#efece0e6;color:#1a1d18}#field button:focus-visible{outline-offset:-4px}
-/* the four guns: a row on the start screen, a column under the left thumb while playing */
+#field{display:flex;align-items:center;gap:5px;text-shadow:0 1px 3px #000}#field span{margin-right:auto}#field button{min-height:40px;padding:0 13px;color:#fff;background:#0a0d0cb8;font-size:18px;font-weight:600;clip-path:polygon(9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%,0 9px)}#field button[aria-pressed=true]{background:#efece0e6;color:#1a1d18;text-shadow:none}#field button:focus-visible{outline-offset:-4px}
+/* one tip at a time, on the dark wall at the top right */
+#tip{position:absolute;right:calc(16px + var(--r));top:calc(14px + var(--t));width:212px;display:flex;gap:9px;padding:9px 13px 10px 10px;font-size:16px;line-height:1.180;font-weight:600;background:#0a0d0cd1;clip-path:polygon(9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%,0 9px)}#tip[hidden]{display:none}
+#tip svg{flex:none;width:24px;height:24px;margin-top:1px;fill:none;stroke:var(--amber);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#mygun{position:absolute;right:calc(16px + var(--r));bottom:calc(14px + var(--b));width:176px;height:58px;padding:0 0 0 13px;text-align:left;color:var(--paint);background:#0a0d0cd1;clip-path:polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px)}#mygun[hidden]{display:none}#mygun:active{background:#2a312ee0}#mygun:focus-visible{outline-offset:-5px}
+#mygun b{display:block;font-size:22px;line-height:1;font-weight:700}#mygun small{display:block;font-size:15px;line-height:1.150;font-weight:600;color:var(--amber)}#mygun svg{position:absolute;right:12px;top:50%;width:70px;transform:translateY(-50%);fill:currentColor;overflow:visible}
+/* the guns: a panel on the main screen, a column under the left thumb while playing */
 .guns{display:flex;gap:5px}
 .guns button{position:relative;flex:1;min-width:0;padding:0;color:#fff;background:#0b0f0e73;clip-path:polygon(9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%,0 9px)}
 .guns svg{position:absolute;left:8%;top:50%;width:84%;transform:translateY(-50%);fill:currentColor;overflow:visible}
 .guns button[aria-pressed=true]{background:#efece0e6;color:#1a1d18}
 .guns button:focus-visible{outline-offset:-4px}
-#pick{position:absolute;right:calc(24px + var(--r));bottom:calc(18px + var(--b));width:min(300px,calc(100% - 510px - var(--l) - var(--r)))}
-#pick p{line-height:1.150;text-shadow:0 1px 2px #0008;margin-bottom:9px}#gunname{display:block;font-size:26px;line-height:1.05;font-weight:700}#gunnote{font-size:17px}
-#pick .guns button{height:46px}
+.arming #menu,.arming #tip,.arming #mygun{display:none}
+#armory{position:absolute;left:max(7.14*var(--vw),14px + var(--l));bottom:calc(18px + var(--b));width:min(330px,42*var(--vw));display:flex;flex-direction:column;gap:14px}#armory[hidden]{display:none}
+#armory p{line-height:1.150;text-shadow:0 1px 2px #0008}#gunname{display:block;font-size:44px;line-height:1;font-weight:700}#gunnote{font-size:19px}
+#armory .guns{display:grid;grid-template-columns:repeat(2,1fr)}#armory .guns button{height:54px}#armory .guns svg{left:14%;width:72%}
+/* covers the picture while the phone itself turns the page, see view.js */
+#veil{position:absolute;inset:-50%;background:#000;opacity:0;pointer-events:none;transition:opacity .4s ease-out}#veil.on{opacity:1;transition:none}
+.go{display:flex;flex-direction:column;gap:10px;margin-top:auto}
 #over{position:absolute;inset:0;color:#fff;text-shadow:0 1px 3px #0009;display:grid;grid-template-columns:1fr 1fr;align-content:center;gap:10px 32px;padding:calc(14px + var(--t)) calc(28px + var(--r)) calc(14px + var(--b)) calc(28px + var(--l))}
 #over>div:first-child{grid-row:1/3;align-self:center}
 #verdict{margin:0;font-size:30px;line-height:1.1;font-weight:600}

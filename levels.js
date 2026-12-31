@@ -1,7 +1,7 @@
 // The levels, in the order they are played. To add one, add an entry at the end: the buttons on the start screen, "Go to level 2" on the
 // result, the medals and the best scores all follow from this list. battle.js plays them.
 //
-// note: what the start screen says about it.
+// name, and note: what the start screen says about it.
 // best: under which name the phone keeps the best score. It stays the same for good, even if the level moves to another place in the list.
 // length: seconds, after the scan of the room. survive: points for getting through it. medals: points for bronze, silver and gold.
 // hp: how much each machine takes.
@@ -14,7 +14,7 @@
 // quiet: who comes when nobody is left and the next in the plan is still some way off.
 export const LEVELS = [
   {
-    note: 'They come through your walls', best: 'camera-shooter-best-2',      // it was the second level until version 14
+    name: 'First Contact', note: 'Machines break in through your walls', best: 'camera-shooter-best-2',      // it was the second level until version 14
     length: 105, survive: 1000, medals: [4000, 8000, 13000], hp: { scout: 75, crawler: 60, gunship: 1700 },
     plan: ({ wall, scouts, darts, crawlers, gunship, lightsOut }) => [
       [1.4, () => wall(.3, 1.4, q => scouts(2, q))],

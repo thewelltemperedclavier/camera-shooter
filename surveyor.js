@@ -1,7 +1,7 @@
 // Runs in the background: works out from a small copy of the camera picture how far away everything in it is, and puts that
 // together, look by look, into one map of the whole room round the player. Distances here are in metres.
 // It also tells what things are made of, so that a couch and a wall are hit differently.
-importScripts('engine.js?v=14');
+importScripts('engine.js?v=15');
 
 const W = 350, H = 196, CW = 200, CH = 112;                 // dots of the copy, and the coarser dots the model answers with
 const MW = 2048, MH = 1024, GW = 512, GH = 256;             // the map: once round and from straight down to straight up. The game's own rules use the smaller one

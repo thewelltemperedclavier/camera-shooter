@@ -9,6 +9,7 @@ import * as walls from './shape.js';
 import * as breach from './breach.js';
 import * as foes from './foes.js';
 import * as battle from './battle.js';
+import * as cover from './cover.js';
 import { LEVELS } from './levels.js';
 import { ARMS } from './arms.js';
 import { drawing } from './outlines.js';
@@ -30,14 +31,15 @@ let chosen = 0; try { chosen = Math.min(ARMS.length - 1, +localStorage.getItem('
 const video = $('cam'), feed = $('feed');
 let stream = null, playing = false, last = 0, g = null;      // g: the round being played
 let firing = false, aiming = false, zoom = 1, shake = 0, hurt = 0, shakeX = 0, shakeY = 0, low = false;      // low: the phone holds the game to 30 pictures a second
-const fresh = level => ({ level, going: false, t: 0, score: 0, health: 100, hurtAt: -99, arm: chosen, next: chosen, stow: 1, ammo: ARMS.map(a => a.mag), nextShot: 0, shotAt: 0, reloadAt: 0, want: false, spread: 0, shots: 0, hits: 0, kills: 0, heads: 0, drones: 0, chain: 0, chainAt: -99, bestChain: 1, toStrike: STRIKE_EVERY, strike: false, beep: 5 });      // level: which one, from 1. going: everything it needs is here
+const fresh = level => ({ level, going: false, t: 0, score: 0, health: 100, hurtAt: -99, arm: chosen, next: chosen, stow: 1, ammo: ARMS.map(a => a.mag), nextShot: 0, shotAt: 0, reloadAt: 0, want: false, spread: 0, shots: 0, hits: 0, kills: 0, heads: 0, drones: 0, chain: 0, chainAt: -99, bestChain: 1, toStrike: STRIKE_EVERY, strike: false, beep: 5, flips: view.flips.count });      // level: which one, from 1. going: everything it needs is here
 
 // ---- pictures and models load first, people detection while the start screen is up
-let ready = false, loadText = 'Loading people detection';
+let ready = false, arming = false, loadText = 'Loading people detection';      // arming: the player is picking a gun
+const lit = () => { document.body.classList.toggle('lit', arming || cover.here); }, picture = () => cover.load().then(lit, e => console.warn('the main screen stays still', e)); picture();
 const jobs = [loadRooms(), document.fonts.load('700 40px "Barlow Condensed"').catch(() => {}), gun.load(), world.load(), loadEffects(), loadMarks(), sfx.load().catch(e => console.warn('the sounds could not load', e))]; let done = 0;
-for (const j of jobs) j.then(() => { $('play').style.setProperty('--v', ++done / jobs.length); }, () => {});
-Promise.all(jobs).then(() => { view.fit(); setRoom('studio'); rehearse(); ready = true; document.body.classList.add('art'); for (const [i, b] of plays.entries()) { b.firstElementChild.textContent = 'Level ' + (i + 1); b.lastElementChild.textContent = LEVELS[i].note; b.lastElementChild.hidden = b.hidden = b.disabled = false; } $('pick').hidden = false; prepare().then(warm).catch(e => { console.warn('the levels could not load', e); if (!playing) { notice = 'The levels could not load. Check your connection, then tap to try again.'; tellHome(); } }); })
-  .catch(e => { console.error('graphics failed', e); $('playtext').textContent = 'Could not load'; notice = 'The graphics could not load. Check your connection, then open the game again.'; tellHome(); });
+for (const j of jobs) j.then(() => { $('levels').style.setProperty('--v', ++done / jobs.length); }, () => {});
+Promise.all(jobs).then(() => { view.fit(); setRoom('studio'); rehearse(); ready = true; for (const b of plays) b.disabled = false; $('mygun').hidden = false; tellHome(); prepare().then(warm).catch(e => { console.warn('the levels could not load', e); if (!playing) { notice = 'The levels could not load. Check your connection, then tap to try again.'; tellHome(); } }); })
+  .catch(e => { console.error('graphics failed', e); notice = 'The graphics could not load. Check your connection, then open the game again.'; tellHome(); });
 let noPeople = false; eyes.load(p => { if (!noPeople) loadText = `Loading people detection ${p}%`; })
   .then(() => { loadText = ''; document.body.dataset.detection = 'ready'; })
   .catch(e => { console.error('people detection failed', e); noPeople = true; loadText = 'People detection could not load. The machines still work.'; })
@@ -46,24 +48,31 @@ let noPeople = false; eyes.load(p => { if (!noPeople) loadText = `Loading people
 // What every level needs on top of that: the program that measures rooms, the machines, their sounds. It comes while the start screen
 // is up. Whoever taps before it is there waits for the rest with the camera on.
 let got = 0, notice = '';      // got: how much of it is here, in percent. notice: something the player has to know
-const tellHome = () => { $('msg').textContent = notice || (battle.state.loaded ? '' : `Loading, ${got}%. The first time, the game downloads 45 MB.`); };
+const tellHome = () => { $('msg').textContent = notice || (battle.state.loaded ? '' : ready ? `Loading, ${got}%. The first time, the game downloads 45 MB.` : 'Loading. The first time, the game downloads 45 MB.'); };
 const prepare = () => battle.load([sfx.loadMore().catch(e => console.warn('some sounds could not load', e))], v => { got = v; tellHome(); }).then(tellHome);
 // All of it drawn once out of sight, so that nothing stutters when it first comes.
 let warmed = false; function warm() { if (warmed) return; warmed = true; const on = walls.shape.on; still(); battle.rehearse(true); walls.shape.on = true; film.present(true, performance.now(), .016, { rehearse: true, quiet: true }); battle.rehearse(false); walls.shape.on = on; }
 
 // ---- best scores, kept on this phone
 const best = { get(n) { try { return +localStorage.getItem(LEVELS[n - 1].best) || 0; } catch { return 0; } }, set(n, v) { try { localStorage.setItem(LEVELS[n - 1].best, v); } catch { /* private mode */ } } };
+const won = { get(n) { try { return !!localStorage.getItem(LEVELS[n - 1].best + '-won'); } catch { return false; } }, set(n) { try { localStorage.setItem(LEVELS[n - 1].best + '-won', '1'); } catch { /* private mode */ } } };
 const num = n => n.toLocaleString('en-US');
-const showBest = () => { $('best').textContent = LEVELS.map((l, i) => i + 1).filter(best.get).map(n => `Best on level ${n}: ${num(best.get(n))}`).join('. '); };
-showBest();
+const medalOf = (n, v) => MEDALS.filter((m, i) => v >= LEVELS[n - 1].medals[i]).pop();
+// The list of levels: each with its best score and medal. The first one not won yet stands out.
+function showBest() {
+  let now = LEVELS.findIndex((l, i) => !won.get(i + 1)); if (now < 0) now = LEVELS.length - 1;
+  for (const [i, b] of plays.entries()) { const v = best.get(i + 1), m = medalOf(i + 1, v), e = b.lastElementChild; b.classList.toggle('now', i === now); e.textContent = v ? num(v) : ''; e.classList.toggle('won', !!m); if (m) e.style.setProperty('--c', m[1]); b.setAttribute('aria-label', `Level ${i + 1}, ${LEVELS[i].name}. ${LEVELS[i].note}.${v ? ` Best score ${num(v)}${m ? `, ${m[0].toLowerCase()} medal` : ''}.` : ''}`); }
+}
 
-// ---- the four guns: which one to start with, and the buttons to change while playing
+// ---- the guns: which one to start with, and the buttons to change while playing
 const row = (box, act) => { for (const [i, a] of ARMS.entries()) { const b = document.createElement('button'); b.setAttribute('aria-label', a.name); b.innerHTML = drawing(a.id) + '<b></b>'; box.append(b); act(b, i); } };
 function pick(i, quiet) {
-  chosen = i; $('gunname').textContent = ARMS[i].name; $('gunnote').textContent = ARMS[i].note; document.querySelectorAll('#pick button').forEach((b, k) => b.setAttribute('aria-pressed', k === i)); if (quiet) return;
+  chosen = i; $('gunname').textContent = ARMS[i].name; $('gunnote').textContent = ARMS[i].note; document.querySelectorAll('#armory .guns button').forEach((b, k) => b.setAttribute('aria-pressed', k === i)); $('mygun').children[1].textContent = ARMS[i].name; $('mygun').firstElementChild.innerHTML = drawing(ARMS[i].id); if (quiet) return;
   try { localStorage.setItem('camera-shooter-gun', i); } catch { /* private mode */ } sfx.unlock(); sfx.raise(i); gun.show(i);
 }
-row(document.querySelector('#pick .guns'), (b, i) => b.addEventListener('click', () => { if (i !== chosen) pick(i); })); row($('guns'), (b, i) => b.addEventListener('pointerdown', e => { e.preventDefault(); if (playing) change(i); })); pick(chosen, true);
+row(document.querySelector('#armory .guns'), (b, i) => b.addEventListener('click', () => { if (i !== chosen) pick(i); })); row($('guns'), (b, i) => b.addEventListener('pointerdown', e => { e.preventDefault(); if (playing) change(i); })); pick(chosen, true);
+function armory(on) { arming = on; document.body.classList.toggle('arming', on); $('armory').hidden = !on; cover.forget(); drawn = null; if (on) { setRoom('studio'); gun.show(chosen); } lit(); }
+$('mygun').addEventListener('click', () => { sfx.unlock(); sfx.raise(chosen); armory(true); }); $('armed').addEventListener('click', () => { sfx.unlock(); sfx.dry(); armory(false); });
 
 // ---- whether they come from in front of the player only, or from all round
 function around(half, quiet) { view.field.half = half; document.querySelectorAll('#field button').forEach(b => b.setAttribute('aria-pressed', !!b.dataset.half === half)); if (!quiet) try { localStorage.setItem('camera-shooter-half', half ? '1' : ''); } catch { /* private mode */ } }
@@ -71,9 +80,11 @@ document.querySelectorAll('#field button').forEach(b => b.addEventListener('clic
 
 // ---- starting and stopping
 const ownPage = window.top === window;      // hosted on its own, not inside Claude's viewer
-$('install').hidden = !ownPage || view.installed || !/iPhone|iPod/.test(navigator.userAgent);
+const phone = /iPhone|iPod/.test(navigator.userAgent), hand = matchMedia('(pointer: coarse)').matches;
+// One tip at a time. The page only lies on its side when the phone's portrait lock is off, and then the phone flips it as the player moves.
+function tip() { const w = ownPage && phone && !view.installed ? 'To play full screen, tap Share, then Add to Home Screen, and open it from there.' : hand && (view.flips.count || !view.size.upright) ? 'Turn on portrait lock on your phone, so the picture can’t flip while you play.' : ''; $('tip').hidden = !w; text($('tip').lastElementChild, w); }
 const show = name => { document.body.classList.remove('menu', 'play', 'over'); document.body.classList.add(name); };
-const plays = LEVELS.map((l, i) => { let b = $('play'); if (i) { b = document.createElement('button'); b.className = 'big more'; b.innerHTML = '<b></b><small></small>'; b.hidden = b.disabled = true; $('levels').append(b); } b.addEventListener('click', () => start(i + 1)); return b; });      // a button for each level
+const plays = LEVELS.map((l, i) => { const b = document.createElement('button'); b.className = 'level'; b.disabled = true; b.innerHTML = `<i>${i + 1}</i><span><b>${l.name}</b><small>${l.note}</small></span><em></em>`; $('levels').append(b); b.addEventListener('click', () => start(i + 1)); return b; }); showBest(); tellHome();      // a button for each level
 
 async function start(level = 1) {
   sfx.unlock(); for (const b of plays) b.disabled = true;
@@ -97,29 +108,29 @@ let awake = null; async function stayAwake() { try { awake ??= await navigator.w
 document.addEventListener('visibilitychange', () => { if (!document.hidden && playing) stayAwake(); });
 // again: another round in the same room
 function begin(level = 1, again = false) {
-  battle.end(); g = fresh(level); eyes.clear(); world.reset(); film.forgetVideo(); hud.clear(); view.restart(); room.known = false; firing = false; aim(false); hurt = 0; playing = true; notice = ''; gun.use(g.arm); gun.setPlaying(true); show('play'); view.fit(); hud.layout();
+  battle.end(); g = fresh(level); eyes.clear(); world.reset(); film.forgetVideo(); hud.clear(); view.restart(); room.known = false; firing = false; aim(false); hurt = 0; playing = true; notice = ''; gun.use(g.arm); gun.setPlaying(true); show('play'); cover.leave(); drawn = null; view.fit(); resize(); hud.layout();
   score(); ammo(); guns(); health(); strikeGauge(); ran.time = ran.count = 0; sfx.begin();
   const mine = g, go = () => { if (g !== mine || !playing) return; warm(); g.going = true; battle.begin(LEVELS[level - 1], events, say, again); };
   if (battle.state.loaded) go(); else prepare().then(go).catch(e => { console.error('the level could not load', e); if (g === mine && playing) stop('The level could not load. Check your connection, then try again.'); });
 }
-function stop(text = '') {
+function stop(words = '') {
   stream?.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null;
-  playing = firing = false; battle.end(); sfx.hush(true); film.forgetVideo(); view.keepLens(); awake?.release(); show('menu'); gun.setPlaying(false); gun.show(chosen); world.reset(); setRoom('studio'); notice = text; tellHome(); showBest(); if (W) gun.resize(W, H);
+  playing = firing = false; battle.end(); sfx.hush(true); film.forgetVideo(); view.keepLens(); awake?.release(); show('menu'); picture(); lit(); gun.setPlaying(false); gun.show(chosen); world.reset(); setRoom('studio'); notice = words; tellHome(); showBest(); tip(); if (W) gun.resize(W, H);
 }
 function finish(alive) {
-  playing = firing = false; aim(false); view.keepLens(); const n = g.level, L = LEVELS[n - 1], list = MEDALS.map(([name, colour], i) => [name, L.medals[i], colour]), boss = battle.state.bossDown ? battle.state.boss.name : ''; if (alive) g.score += L.survive;
+  playing = firing = false; aim(false); view.keepLens(); const n = g.level, L = LEVELS[n - 1], list = MEDALS.map(([name, colour], i) => [name, L.medals[i], colour]), boss = battle.state.bossDown ? battle.state.boss.name : ''; if (alive) { g.score += L.survive; won.set(n); }
   const old = best.get(n), record = g.score > old; if (record) best.set(n, g.score);
   const medal = list.filter(m => g.score >= m[1]).pop(), next = list.find(m => g.score < m[1]), top = list[2][1];
-  $('verdict').textContent = boss ? `${boss} destroyed. Level ${n} cleared` : alive ? `You survived level ${n}` : 'You were taken out';
+  $('verdict').textContent = boss ? `${boss} destroyed. ${L.name} cleared` : alive ? `You survived ${L.name}` : 'You were taken out';
   $('medal').textContent = [medal ? medal[0] + ' medal' : '', record && old ? 'New best score' : '', next ? `${num(next[1] - g.score)} points to ${next[0].toLowerCase()}` : ''].filter(Boolean).join('. ');
   $('medal').style.color = medal ? medal[2] : '';
   $('track').querySelectorAll('span').forEach(e => e.remove()); const marks = list.map(([n, at, c]) => { const e = document.createElement('span'); e.dataset.n = n; e.style.cssText = `left:${at / top * 100}%;--c:${c}`; $('track').append(e); return [e, at]; });
   const t0 = performance.now(), long = calm ? 1 : Math.min(1400, 500 + g.score * .25), final = g.score;      // the score runs up, and medals light as it passes them
   const count = () => { const k = Math.min(1, (performance.now() - t0) / long), v = Math.round(final * (1 - (1 - k) ** 3)); $('final').textContent = num(v); $('fillbar').style.transform = `scaleX(${Math.min(1, v / top)})`; for (const [e, at] of marks) e.classList.toggle('won', v >= at); if (k < 1 && document.body.classList.contains('over')) requestAnimationFrame(count); }; 
   $('stats').replaceChildren(...[['People', g.kills - g.drones], ['Headshots', g.heads], ['Machines', g.drones], ['Accuracy', (g.shots ? Math.round(g.hits / g.shots * 100) : 0) + '%'], ['Best streak', '×' + g.bestChain], ['Survival', alive ? '+' + num(L.survive) : '0']].map(([k, v]) => { const d = document.createElement('div'), a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = v; d.append(a, b); return d; }));
-  const onward = alive && n < LEVELS.length; $('next').hidden = !onward; $('next').textContent = 'Go to level ' + (n + 1); $('again').classList.toggle('big', !onward);
+  const onward = alive && n < LEVELS.length; $('next').hidden = !onward; if (onward) $('next').textContent = 'Next: ' + LEVELS[n].name; $('again').classList.toggle('big', !onward);
   $('again').disabled = $('next').disabled = true; setTimeout(() => { $('again').disabled = $('next').disabled = false; }, 700);    // so a finger still on Fire doesn't skip the result
-  $('ran').textContent = ran.time > 5 ? `Ran at ${Math.round(ran.count / ran.time)} pictures a second.${low ? ' Your phone is holding it to 30, which Low Power Mode does. Turn that off for smooth play.' : ''}${view.size.gap ? ` Your phone leaves ${view.size.gap} of ${view.size.w + view.size.gap} points empty at one end.` : ''}` : '';
+  $('ran').textContent = ran.time > 5 ? `Ran at ${Math.round(ran.count / ran.time)} pictures a second.${low ? ' Your phone is holding it to 30, which Low Power Mode does. Turn that off for smooth play.' : ''}${view.flips.count > g.flips ? ' Your phone flipped the picture because its portrait lock is off.' : ''}${view.size.gap ? ` Your phone leaves ${view.size.gap} of ${view.size.w + view.size.gap} points empty at one end.` : ''}` : '';
   show('over'); count(); battle.end(); sfx.hush(); alive ? sfx.win() : sfx.lose();
 }
 
@@ -262,7 +273,7 @@ function rehearse() {
   const scene = () => { film.aim(MARGIN); gun.shoot(); gun.draw(0, .016, { reload: .3 }); film.present(true, 0, .016, { rehearse: true }); };
   resize(); gun.setPlaying(true); world.rehearse(true); gun.rehearse(true); scene(); gun.rehearse(false); if (!fixed) for (; detail < DETAIL.length - 1; detail++) { resize(); const ms = film.timing(scene); if (ms < 11) break; if (ms > 40) { detail = DETAIL.length - 1; break; } } resize(); scene();
   Object.assign(display, { t: 0, yaw: 0, front: 0, sees: .5, cone: 0, wait: 0, away: 0, aiming: false, on: false, spread: 0, firing: false, rounds: 30, reloading: 0, need: false, strike: false, strikeAt: 0, health: 100 }); hud.layout(); hud.draw(display, .016);
-  world.rehearse(false); film.forgetVideo(); gun.setPlaying(false); gun.show(chosen); still(); gun.draw(0, .016); const kind = film.trial(); if (kind) console.warn('simpler drawing in use, kind', kind); drawn = null; resize();
+  world.rehearse(false); film.forgetVideo(); gun.setPlaying(false); gun.show(chosen); still(); gun.draw(0, .016); const kind = film.trial(); if (kind) console.warn('simpler drawing in use, kind', kind); drawn = null; cover.forget(); if (cover.here && !arming) cover.draw(view.size.w, view.size.h, 0);
 }
 const still = () => { lens.quaternion.identity(); lens.updateMatrixWorld(); };
 
@@ -270,8 +281,10 @@ const still = () => { lens.quaternion.identity(); lens.updateMatrixWorld(); };
 const status = () => !g.going ? `Loading level ${g.level}, ${got}%` : battle.state.phase === 'scan' ? !view.hasMotion ? 'Motion access is off, so they only come from in front' : view.field.half ? 'Turn slowly left and right to scan the room' : 'Turn around slowly to scan your room' : battle.state.boss?.alive ? battle.state.boss.name : loadText;
 const MARGIN = 1.08, AHEAD = .05;      // the view is a little narrower than the camera's, and may run this far (radians) ahead of its last picture
 function frame(now) {
-  requestAnimationFrame(frame); if (half && (odd = !odd)) return; const real = now - last, dt = Math.min(.05, real / 1000), t = now / 1000; last = now; if (!ready) return;
-  if (!playing) { if (document.body.classList.contains('menu')) { resize(); still(); gun.draw(t, dt); film.mood.hurt = film.mood.low = film.mood.flash = 0; film.present(false, now, dt); } return; }      // the result keeps the last picture of the round
+  requestAnimationFrame(frame); if (half && playing && (odd = !odd)) return; const real = now - last, dt = Math.min(.05, real / 1000), t = now / 1000; last = now;
+  if (!playing) {      // the result keeps the last picture of the round
+    if (document.body.classList.contains('menu')) { if (!arming) { if (cover.here) { cover.draw(view.size.w, view.size.h, dt); drawn = null; } } else if (ready) { resize(); still(); gun.draw(t, dt); film.mood.hurt = film.mood.low = film.mood.flash = 0; film.present(false, now, dt); } } return;
+  }
   film.collect(); pace(real, now); resize(); film.takePicture(video, now); view.step(now, dt, AHEAD); stepRoom(dt);
   zoom += ((aiming ? arm().zoom : 1) - zoom) * (1 - Math.exp(-dt * 14)); shake *= Math.exp(-dt * 8); hurt *= Math.exp(-dt * 3.2); const s = calm ? 0 : shake * 3; shakeX += ((Math.random() - .5) * s - shakeX) * .7; shakeY += ((Math.random() - .5) * s - shakeY) * .7; film.aim(zoom * MARGIN, shakeX, shakeY);
   eyes.ask(now, hiding); if (walls.shape.on) walls.step(); walls.ask(now, film.survey, eyes.inPicture(now), battle.state.phase === 'scan', detail > 1); foes.before(); world.step(dt, t, events); foes.after(); if (walls.shape.on) breach.step(dt, t); if (playing) run(dt); if (!playing) return; sfx.step(world.foes, dt);
@@ -284,7 +297,7 @@ function frame(now) {
   film.mood.hurt = hurt; film.mood.low = Math.max(0, 1 - g.health / 45) * .9; film.mood.flash = calm ? 0 : Math.min(1, world.blastGlow());
   film.present(true, now, dt, { hidden: hiding, fallen: target && target.hp <= 0 ? 1 : 0 }); hud.draw(display, dt);
 }
-view.after.fit = () => { if (playing) hud.layout(); }; view.fit(); requestAnimationFrame(frame);
+view.after.fit = () => { if (playing) hud.layout(); tip(); }; view.fit(); requestAnimationFrame(frame);
 // If the phone took the graphics memory back while the game was away, start clean.
 canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); if (playing) stop('The game was paused by your phone. Tap to start again.'); ready = false; }); canvas.addEventListener('webglcontextrestored', () => location.reload());
 

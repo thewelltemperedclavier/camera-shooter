@@ -2,37 +2,40 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Camera shooter</title>
+<title>Breach</title>
 <meta name="description" content="A first-person shooter played through your phone's camera. The room you are in is the arena: machines break in through its walls.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Shooter">
+<meta name="apple-mobile-web-app-title" content="Breach">
 <meta name="theme-color" content="#000000">
-<link rel="manifest" href="manifest.json">
-<link rel="icon" href="icon-512.png">
-<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="manifest" href="manifest.json?v=15">
+<link rel="icon" href="icon-512.png?v=15">
+<link rel="apple-touch-icon" href="icon-180.png?v=15">
+<link rel="preload" href="art/cover_still.webp" as="image">
 <link rel="preload" href="fonts/barlow-condensed-700.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=14">
+<link rel="stylesheet" href="style.css?v=15">
 </head>
 <body class="menu">
 <!-- Everything sits in one box that view.js keeps level, whichever way the phone thinks is up. -->
 <div id="view">
+<img id="still" src="art/cover_still.webp" alt="">
 <video id="cam" playsinline muted autoplay></video>
 <canvas id="gun" aria-hidden="true"></canvas>
 
 <main id="start">
-  <h1>Camera shooter</h1>
-  <div class="go">
+  <h1>Breach</h1>
+  <div id="menu">
+    <div id="levels" role="group" aria-label="Levels"></div>
+    <p id="msg"></p>
     <div id="field" role="group" aria-label="Where enemies come from"><span>Enemies come from</span><button data-half="1">140° in front</button><button data-half="">360° all round</button></div>
-    <p id="msg">The first time, the game downloads 45 MB.</p>
-    <p id="install" hidden>To play full screen, tap Share, then Add to Home Screen, and open it from there.</p>
-    <div id="levels"><button id="play" class="big" disabled><b id="playtext">Loading</b><small hidden></small></button></div>
-    <p id="best"></p>
   </div>
-  <div id="pick" hidden>
+  <p id="tip" hidden><svg viewBox="0 0 24 24"><path d="M7.500 10.500V8a4.500 4.500 0 0 1 9 0v2.500M5.500 10.500h13v9h-13z"/></svg><span></span></p>
+  <button id="mygun" hidden><span></span><b></b><small>Change gun</small></button>
+  <div id="armory" hidden>
     <p><b id="gunname"></b><span id="gunnote"></span></p>
     <div class="guns" role="group" aria-label="The gun you start with"></div>
+    <button id="armed" class="big">Done</button>
   </div>
 </main>
 
@@ -66,9 +69,10 @@
   <button id="reload" class="round" aria-label="Reload"><svg viewBox="0 0 24 24"><path d="M8.500 3.500h7l-.8 6.200c-.4 3.500-1.500 7.300-3.400 10.800l-5.300-2.300c1.700-3 2.500-6.300 2.500-9.300zM8.400 7.500h6.600"/></svg></button>
   <button id="fire" class="round" aria-label="Fire"><svg viewBox="0 0 24 24"><path d="M9 21V10c0-3.500 1.300-6 3-7.500 1.700 1.500 3 4 3 7.500v11zM9 17.500h6M9 11h6"/></svg></button>
 </div>
+<div id="veil" aria-hidden="true"></div>
 </div>
 <!-- A new number here makes phones fetch new files instead of mixing them with ones they saved earlier. -->
-<script type="importmap">{"imports":{"./view.js":"./view.js?v=14","./scene.js":"./scene.js?v=14","./film.js":"./film.js?v=14","./hud.js":"./hud.js?v=14","./gun.js":"./gun.js?v=14","./wall.js":"./wall.js?v=14","./world.js":"./world.js?v=14","./effects.js":"./effects.js?v=14","./marks.js":"./marks.js?v=14","./people.js":"./people.js?v=14","./slow-eyes.js":"./slow-eyes.js?v=14","./sound.js":"./sound.js?v=14","./shape.js":"./shape.js?v=14","./matter.js":"./matter.js?v=14","./foes.js":"./foes.js?v=14","./breach.js":"./breach.js?v=14","./crawl.js":"./crawl.js?v=14","./battle.js":"./battle.js?v=14","./levels.js":"./levels.js?v=14","./arms.js":"./arms.js?v=14","./outlines.js":"./outlines.js?v=14"}}</script>
-<script type="module" src="game.js?v=14"></script>
+<script type="importmap">{"imports":{"./view.js":"./view.js?v=15","./scene.js":"./scene.js?v=15","./film.js":"./film.js?v=15","./hud.js":"./hud.js?v=15","./gun.js":"./gun.js?v=15","./wall.js":"./wall.js?v=15","./cover.js":"./cover.js?v=15","./world.js":"./world.js?v=15","./effects.js":"./effects.js?v=15","./marks.js":"./marks.js?v=15","./people.js":"./people.js?v=15","./slow-eyes.js":"./slow-eyes.js?v=15","./sound.js":"./sound.js?v=15","./shape.js":"./shape.js?v=15","./matter.js":"./matter.js?v=15","./foes.js":"./foes.js?v=15","./breach.js":"./breach.js?v=15","./crawl.js":"./crawl.js?v=15","./battle.js":"./battle.js?v=15","./levels.js":"./levels.js?v=15","./arms.js":"./arms.js?v=15","./outlines.js":"./outlines.js?v=15"}}</script>
+<script type="module" src="game.js?v=15"></script>
 </body>
 </html>
