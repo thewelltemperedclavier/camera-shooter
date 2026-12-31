@@ -10,7 +10,7 @@ import { matter, arrived as madeArrived, forget as forgetMade, fresh as newKinds
 
 const V3 = THREE.Vector3, V4 = THREE.Vector4, MW = 2048, MH = 1024, GW = 512, GH = 256;
 export const COPY = { w: 350, h: 196 };                     // dots of the small copy of the camera picture that gets measured
-export const shape = { ready: false, on: false, scale: 2, looks: 0, seen: 0, ms: 0 };
+export const shape = { ready: false, on: false, scale: 2, looks: 0, seen: 0, ms: 0, stands: null };      // stands: the way the walls face, in degrees, a second way they do, and for how many looks that has stayed the same
 export const uniforms = { uShape: { value: null }, uFacing: { value: null }, uScale: { value: 2 }, uLook: light.uLook };
 export const GLSL = `uniform sampler2D uShape, uFacing; uniform float uScale;
 vec2 round_(vec3 d) { return vec2(atan(d.x, -d.z) * .15915494 + .5, asin(clamp(d.y, -1., 1.)) * .31830989 + .5); }\n`;
@@ -37,7 +37,7 @@ export const loadKinds = () => telling ??= asked('kinds', { type: 'load', what: 
 const drawn = new Uint16Array(MW * MH);      // the large picture of the distances, as the graphics chip has it
 function arrived(m) {
   if (!m.fresh && m.id !== away) return;      // a look at a room that has been forgotten since
-  grid = m.grid; known = m.seen; for (let y = 0; y < m.h; y++) { const to = (m.y + y) * MW, from = y * m.w, n = Math.min(m.w, MW - m.x); drawn.set(m.data.subarray(from, from + n), to + m.x); if (n < m.w) drawn.set(m.data.subarray(from + n, from + m.w), to); } if (!m.fresh) { shape.looks++; took += (m.ms[0] + m.ms[1] - took) * .4; shape.ms = took; }
+  grid = m.grid; known = m.seen; for (let y = 0; y < m.h; y++) { const to = (m.y + y) * MW, from = y * m.w, n = Math.min(m.w, MW - m.x); drawn.set(m.data.subarray(from, from + n), to + m.x); if (n < m.w) drawn.set(m.data.subarray(from + n, from + m.w), to); } if (!m.fresh) { shape.looks++; shape.stands = m.stands; took += (m.ms[0] + m.ms[1] - took) * .4; shape.ms = took; }
   if (m.fresh) { strips.length = 0; floorAt = -1; } let n = 0; for (let i = GW * 80; i < GW * 180; i++) if (known[i]) n++; shape.seen = n / (GW * 100);
   const rows = Math.max(24, Math.floor(150000 / m.w)); for (let y = 0; y < m.h; y += rows) strips.push({ to: map, x: m.x, y: m.y + y, w: m.w, h: Math.min(rows, m.h - y), wide: MW, data: m.data, from: y * m.w, form: gl => gl.RED, type: gl => gl.HALF_FLOAT, n: 1 }); if (m.small) strips.push({ to: faces, ...m.small, wide: GW, data: m.faces, from: 0, form: gl => gl.RGBA, type: gl => gl.UNSIGNED_BYTE, n: 4 });      // handed to the graphics chip a bit at a time, one bit per drawn picture
 }
@@ -48,7 +48,7 @@ export function step() {
   gl.texSubImage2D(gl.TEXTURE_2D, 0, p.x, p.y, first, p.h, p.form(gl), p.type(gl), p.data, p.from * p.n); if (first < p.w) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, p.y, p.w - first, p.h, p.form(gl), p.type(gl), p.data, (p.from + first) * p.n); st.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); st.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
 }
 // Forget the room, for a new round that may be played somewhere else.
-export function forget() { forgetMade(); lastKinds = -1e9; views.length = 0; if (!worker) return; if (away) away = -1; if (!shape.ready) { worker.postMessage({ type: 'blank' }); return; } closer.fill(0); known.fill(0); strips.length = 0; shape.looks = shape.seen = 0; lastAsk = 0; shape.scale = uniforms.uScale.value = 2; worker.postMessage({ type: 'blank' }); }
+export function forget() { forgetMade(); lastKinds = -1e9; views.length = 0; if (!worker) return; if (away) away = -1; if (!shape.ready) { worker.postMessage({ type: 'blank' }); return; } closer.fill(0); known.fill(0); strips.length = 0; shape.looks = shape.seen = 0; shape.stands = null; lastAsk = 0; shape.scale = uniforms.uScale.value = 2; worker.postMessage({ type: 'blank' }); }
 
 // ---- asking for the next look. Often while much of what is in view is new, seldom after that: measuring takes a lot of work. Outside a
 // round only what things are made of is asked for.
@@ -71,7 +71,7 @@ export function ask(now, copy, people, hurry = false, tired = false) {
   const wait = !room ? n > .15 ? Math.max(tired ? 700 : 160, tookKinds * (tired ? 5 : .8)) : other ? Math.max(tired ? 2500 : 550, tookKinds * (tired ? 15 : 3)) : Math.max(4500, tookKinds * 30) : k > .12 || n > .3 || near && hurry ? took * .6 : near ? Math.max(tired ? 1700 : 750, took * (tired ? 8 : 3.4)) : Math.max(1700, took * 7); if (now - lastAsk < wait) return;
   const px = pixels, id = nextId++, e = m3.makeRotationFromQuaternion(cam.q).elements, m = [e[0], e[4], e[8], e[1], e[5], e[9], e[2], e[6], e[10]], half = cam.half, tall = half * cam.h / cam.w; pixels = null; away = id;
   const look = near ? { half: half / 2, tall: tall / 2, ox: near[0] * half, oy: near[1] * tall, closer: true } : { half, tall, ox: 0, oy: 0, closer: false }, L = near ? .25 + near[0] / 2 : 0, B = near ? .25 + near[1] / 2 : 0, w = near ? .5 : 1; if (near) { people = people.map(([l, t, r, b]) => [(l - L) / w, (t - (1 - B - w)) / w, (r - L) / w, (b - (1 - B - w)) / w]); covers_(near, k => { closer[k] = now; }); }
-  if (copy(px, got => worker.postMessage({ type: 'look', id, pixels: got, m, people, room, kinds, ...look }, [got.buffer]), [L, B, w, w])) { lastAsk = now; if (kinds) { views.push(ray.set(0, 0, -1).applyQuaternion(cam.q).clone()); if (views.length > 160) views.shift(); } } else { pixels = px; away = false; }
+  if (copy(px, got => worker.postMessage({ type: 'look', id, pixels: got, m, people, room, kinds, early: hurry, ...look }, [got.buffer]), [L, B, w, w])) { lastAsk = now; if (kinds) { views.push(ray.set(0, 0, -1).applyQuaternion(cam.q).clone()); if (views.length > 160) views.shift(); } } else { pixels = px; away = false; }
 }
 // Stretch the room so that its far side is about DEEP metres away. Done once, when the round starts.
 export const DEEP = 16;
@@ -115,12 +115,24 @@ export function space(d, r, tall = 1) {
 }
 // Keeps something with radius r inside the room. Returns true, with the surface in `n`, when it ran into something.
 export function bounce(pos, r, n) { const l = pos.length(); if (l < .05) return false; ray.copy(pos).multiplyScalar(1 / l); const far = reach(ray); if (l < far - r) return false; facing(ray, n); pos.setLength(Math.max(.2, far - r)); return true; }
-// How flat the room is round a direction: 0 to 1. Looks at a ring of places `wide` (stretched metres) from the middle.
-const mid = new V3(), n0 = new V3(), n1 = new V3(), side = new V3(), high = new V3(), spot = new V3();
-export function flatness(d, wide) {
-  const far = reach(d); facing(d, n0); mid.copy(d).multiplyScalar(far); side.set(0, 1, 0); if (Math.abs(n0.y) > .8) side.set(1, 0, 0); high.crossVectors(n0, side).normalize(); side.crossVectors(high, n0); let ok = 0, n = 0;
-  for (const w of [wide * .55, wide]) for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; spot.copy(mid).addScaledVector(side, Math.cos(a) * w).addScaledVector(high, Math.sin(a) * w); const l = spot.length(); spot.divideScalar(l); n++; if (known[cell(spot)] < 60) continue; if (Math.abs(reach(spot) - l) / l < .09 && facing(spot, n1).dot(n0) > .8) ok++; }
-  return ok / n;
+// Is there a piece of flat wall here, `wide` (stretched metres) from its middle to its edge? Returns how much of it lies on one flat surface, 0 to
+// 1, fills `n` with the way that surface faces and sets `panel.far`, how far off its middle is. The middle alone can be measured wrong, so
+// all of it has a say.
+const mid = new V3(), n0 = new V3(), n1 = new V3(), side = new V3(), high = new V3(), spot = new V3(), offs = new Float32Array(24);
+export function panel(d, wide, n) {
+  const far = reach(d); mid.copy(d).multiplyScalar(far); panel.far = far; facing(d, n); let best = 0;
+  for (let c = 0; c < 3; c++) {
+    if (c) spot.copy(mid).addScaledVector(across.set(-d.z, 0, d.x).normalize(), wide * (c === 1 ? .55 : -.55)).normalize(); facing(c ? spot : d, n0); if (Math.abs(n0.y) < .5) { n0.y = 0; n0.normalize(); } if (c && n0.dot(n) > .995) continue;
+    side.set(0, 1, 0); if (Math.abs(n0.y) > .8) side.set(1, 0, 0); high.crossVectors(n0, side).normalize(); side.crossVectors(high, n0); let m = 0;
+    for (let i = 0; i < 24; i++) { const a = i * Math.PI / 4 + (i >> 3) * .39, w = wide * (i < 8 ? 1 : i < 16 ? .7 : .38); spot.copy(mid).addScaledVector(side, Math.cos(a) * w).addScaledVector(high, Math.sin(a) * w).normalize(); if (known[cell(spot)] < 60 || facing(spot, n1).dot(n0) < .97) continue; const at = -n0.dot(spot); if (at > .1) offs[m++] = at * reach(spot); }
+    if (m < 5) continue; const half = offs.slice(0, m).sort()[m >> 1]; let ok = 0; for (let i = 0; i < m; i++) if (Math.abs(offs[i] - half) < half * .045) ok++; const on = -n0.dot(d); if (on < .1) continue; if (ok > best) { best = ok; n.copy(n0); panel.far = half / on; }
+  }
+  return best / 24;
+}
+// How far, in degrees, a surface that faces `n` is from the ways the walls of this room face. With `turn` it is turned to the nearest of them.
+export function askew(n, turn = false) {
+  const s = shape.stands; if (!s || Math.abs(n.y) > .6) return 0; const a = Math.atan2(n.x, n.z) / Math.PI * 180; let best = 90; for (const w of s[1] ? [s[0], s[0] + s[1]] : [s[0]]) { const d = ((a - w) % 90 + 135) % 90 - 45; if (Math.abs(d) < Math.abs(best)) best = d; }
+  if (turn) { const b = (a - best) / 180 * Math.PI, l = Math.hypot(n.x, n.z); n.x = Math.sin(b) * l; n.z = Math.cos(b) * l; } return Math.abs(best);
 }
 // Places where something near stands in front of something further away: good to hide behind. Each has the direction of the edge
 // (`turn` to the right, `rise` up, in radians), the way out from behind it, and how far away both sides are.

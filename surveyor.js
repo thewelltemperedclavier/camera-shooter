@@ -14,7 +14,7 @@ for (let x = 0; x < MW; x++) { const a = ((x + .5) / MW - .5) * 2 * Math.PI; lon
 for (let y = 0; y < MH; y++) { const e = ((y + .5) / MH - .5) * Math.PI; latS[y] = Math.sin(e); latC[y] = Math.cos(e); }
 // Where nothing has been seen yet: a plain room, 7 by 7 metres, with the phone 1.4 m above the floor.
 function blank() {
-  sure.fill(0); close.fill(0); kind.fill(0); seen.fill(0); main = -1; for (let y = 0, i = 0; y < MH; y++) for (let x = 0; x < MW; x++, i++) {
+  sure.fill(0); close.fill(0); kind.fill(0); seen.fill(0); main = -1; second = 0; fixed = whole = false; steady = 0; last = [-1, 0]; count.fill(0); times.fill(0); ruled.lines = 0; for (let y = 0, i = 0; y < MH; y++) for (let x = 0; x < MW; x++, i++) {
     const X = lonS[x] * latC[y], Y = latS[y], Z = -lonC[x] * latC[y], a = Math.abs(X) / 3.5, b = Math.abs(Z) / 3.5, c = Y < 0 ? -Y / 1.4 : Y / 1.3, m = Math.max(a, b, c); near[i] = m;
     face[i * 3] = m === a ? -Math.sign(X) * 32767 : 0; face[i * 3 + 1] = m === c && m !== a ? -Math.sign(Y) * 32767 : 0; face[i * 3 + 2] = m === b && m !== a && m !== c ? -Math.sign(Z) * 32767 : 0; }
 }
@@ -102,6 +102,36 @@ function soft({ x, y, w, h }) {
     const l = 127 / (Math.sqrt(X * X + Y * Y + Z * Z) || 1); out[o] = 128 + X * l; out[o + 1] = 128 + Y * l; out[o + 2] = 128 + Z * l; out[o + 3] = 255; } return out;
 }
 
+// ---- which way the walls stand. Every level straight line (a ceiling edge, the top of a door, a shelf) lies in a plane with the phone, and
+// that plane says which way the line runs. In a room nearly all of them run one of two ways, square to each other, so a count of all lines
+// seen so far has one sharp peak. It is right to about half a degree, where the measured surfaces alone are off by five and more.
+const grey = new Float32Array(W * H), steep = new Float32Array(W * H), way = new Float32Array(W * H), taken = new Uint8Array(W * H), stack = new Int32Array(W * H), seeds = new Int32Array(W * H), TURNS = 720, count = new Float32Array(TURNS), evened = new Float32Array(TURNS), one = new Float32Array(TURNS), times = new Float32Array(TURNS);
+const AROUND = [1, -1, W, -W, W + 1, W - 1, 1 - W, -W - 1]; const ruled = { lines: 0 };      // ruled: how much was counted in all
+function straight(px, m, half, tall, ox, oy, people, nx_ = nx, ny_ = ny, nz_ = nz) {
+  for (let i = 0, o = 0; i < grey.length; i++, o += 4) grey[i] = px[o] * .3 + px[o + 1] * .59 + px[o + 2] * .11; taken.fill(1); let n = 0; const tiers = [[], [], [], []];
+  for (let y = 2; y < H - 2; y++) for (let x = 2, i = y * W + 2; x < W - 2; x++, i++) {
+    const a = grey[i - W - 1], b = grey[i - W], c = grey[i - W + 1], d = grey[i - 1], e = grey[i + 1], f = grey[i + W - 1], g = grey[i + W], h = grey[i + W + 1], gx = (c - a + h - f) * 3 + (e - d) * 10, gy = (f - a + h - c) * 3 + (g - b) * 10, s = gx * gx + gy * gy; if (s < 9216) continue;      // less than about 6 steps of grey between neighbours is no edge
+    steep[i] = Math.sqrt(s); way[i] = Math.atan2(gx, -gy); taken[i] = 0; tiers[s > 230400 ? 0 : s > 82944 ? 1 : s > 25600 ? 2 : 3].push(i); }
+  const fx = 2 * half / W, fy = 2 * tall / H, found = [];
+  for (const tier of tiers) for (const seed of tier) {
+    if (taken[seed]) continue; let top = 0, S = Math.sin(way[seed]), C = Math.cos(way[seed]), w0 = 0, wx = 0, wy = 0, xx = 0, xy = 0, yy = 0; stack[top++] = seed; taken[seed] = 1;
+    for (let k = 0; k < top; k++) { const i = stack[k], x = i % W, y = (i - x) / W, w = steep[i]; w0 += w; wx += w * x; wy += w * y; xx += w * x * x; xy += w * x * y; yy += w * y * y; const l = Math.hypot(S, C), s = S / l, c = C / l; for (const j of AROUND) { const q = i + j; if (taken[q]) continue; const a = Math.sin(way[q]), b = Math.cos(way[q]); if (a * s + b * c < .924) continue; taken[q] = 1; stack[top++] = q; S += a; C += b; } }
+    if (top < 16) continue; const mx = wx / w0, my = wy / w0, a = xx / w0 - mx * mx, b = xy / w0 - mx * my, c = yy / w0 - my * my, r = Math.sqrt((a - c) * (a - c) / 4 + b * b), long = Math.sqrt(12 * ((a + c) / 2 + r)), wide = Math.sqrt(12 * Math.max(.05, (a + c) / 2 - r)); if (long < 17 || wide > 2.6 + long * .03) continue;
+    if (people.some(p => mx > p[0] * W && mx < p[2] * W && my > p[1] * H && my < p[3] * H)) continue; const t = .5 * Math.atan2(2 * b, a - c), ux = Math.cos(t), uy = Math.sin(t);
+    const X = (mx + .5) * fx - half + ox, Y = tall - (my + .5) * fy + oy, U = ux * fx, V_ = -uy * fy, px_ = m[0] * X + m[1] * Y - m[2], py_ = m[3] * X + m[4] * Y - m[5], pz_ = m[6] * X + m[7] * Y - m[8], dx = m[0] * U + m[1] * V_, dy = m[3] * U + m[4] * V_, dz = m[6] * U + m[7] * V_;
+    let nx = py_ * dz - pz_ * dy, ny = pz_ * dx - px_ * dz, nz = px_ * dy - py_ * dx; const l = 1 / Math.hypot(nx, ny, nz); nx *= l; ny *= l; nz *= l; const flat = Math.hypot(nx, nz); if (Math.abs(ny) < .12 || flat < .15) continue;      // an upright line, or one at the height of the phone, says nothing
+    // What it lies on tells whether it is level: a pattern on the wallpaper runs up the wall, and boards or rugs may lie at any angle to the walls.
+    let worth = 0; for (const k of [4, -4]) { const u = Math.round((mx - uy * k + .5) * CW / W - .5), v = Math.round((my + ux * k + .5) * CH / H - .5), c = Math.max(0, Math.min(CH - 1, v)) * CW + Math.max(0, Math.min(CW - 1, u)), A = m[0] * nx_[c] + m[1] * ny_[c] + m[2] * nz_[c], B = m[3] * nx_[c] + m[4] * ny_[c] + m[5] * nz_[c], C = m[6] * nx_[c] + m[7] * ny_[c] + m[8] * nz_[c];
+      if (Math.abs(B) > .6) { worth = Math.max(worth, B > 0 ? .1 : .4); continue; } const p = B * nz - C * ny, q = C * nx - A * nz, r = A * ny - B * nx, up = Math.abs(q) / (Math.hypot(p, q, r) || 1); if (up < .27) worth = Math.max(worth, 1 - up * 2); }
+    if (worth) found.push([Math.atan2(nz, nx), long * flat * worth]); }
+  return found;
+}
+function facing(found) {      // adds the lines of one look to the count. Many of one kind in one look, like the slats of a blind or their shadows, count for less
+  one.fill(0); for (const [a, w] of found) { const v = ((-a / Math.PI * 180) % 90 + 90) % 90 * TURNS / 90, i = Math.floor(v), f = v - i; one[i % TURNS] += w * (1 - f); one[(i + 1) % TURNS] += w * f; }
+  let near = 0; for (let j = -12; j < 12; j++) near += one[(j + TURNS) % TURNS]; for (let i = 0; i < TURNS; i++) { near += one[(i + 12) % TURNS]; times[i] += Math.min(1, near / 14); const w = one[i] / Math.sqrt(1 + near / 60); count[i] = count[i] * .985 + w; ruled.lines += w; near -= one[(i - 12 + TURNS) % TURNS]; }
+  for (let i = 0; i < TURNS; i++) { let s = 0; for (let j = -10; j <= 10; j++) s += count[(i + j + TURNS) % TURNS] * Math.exp(-j * j / 32); evened[i] = s; }
+}
+
 // ---- from what was measured to clean surfaces, in the small map. Rooms and furniture are mostly made of level tops and upright fronts
 // that stand square to each other, and the phone knows which way is up. Every place takes the flat surface that most places round it
 // agree on and that fits its own distance. So tops, fronts and walls come out flat, with a straight edge where they meet.
@@ -109,26 +139,54 @@ const G = GW * GH, gx = new Float32Array(G), gy = new Float32Array(G), gz = new 
 for (let y = 0, i = 0; y < GH; y++) for (let x = 0; x < GW; x++, i++) { const a = ((x + .5) / GW - .5) * 2 * Math.PI, e = ((y + .5) / GH - .5) * Math.PI; gx[i] = Math.sin(a) * Math.cos(e); gy[i] = Math.sin(e); gz[i] = -Math.cos(a) * Math.cos(e); }
 // kind: 0 nothing flat, 1 faces up, 2 faces down, 3 to 38 upright, in steps of 10 degrees from the way most of the room faces. WAYS: that way.
 // off: how far the surface, made endless, passes the phone.
-const KINDS = 39, WAYS = new Float32Array(KINDS * 3), votes = new Float32Array(KINDS), sums = new Float32Array(KINDS), met = new Uint8Array(KINDS), turns = new Float32Array(45); let main = -1;
+const KINDS = 39, WAYS = new Float32Array(KINDS * 3), votes = new Float32Array(KINDS), sums = new Float32Array(KINDS), met = new Uint8Array(KINDS), turns = new Float32Array(45), spread = new Float32Array(45); let main = -1;
 const NEXT = []; for (const r of [1, 2]) for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4 + (r - 1) * .39; NEXT.push([Math.round(Math.cos(a) * r), Math.round(Math.sin(a) * r)]); }
 const lies = (k, o) => -(WAYS[k * 3] * gx[o] + WAYS[k * 3 + 1] * gy[o] + WAYS[k * 3 + 2] * gz[o]);      // times one over `off`: one over how far away that surface is here
-function square() {      // the way most upright surfaces face, out of a quarter of the way round
+// A room is square, but part of it can stand askew: a bay, a couch across a corner. So there is one main way and sometimes a second one.
+// Stripes on a rug or a pattern on the wallpaper make lines too, but no surface faces that way: only what both agree on counts.
+let second = 0, slot = 0, steady = 0, fixed = false, last = [-1, 0];      // the second way: degrees from the first, 0 for none; which of the 10 degree steps it takes the place of. steady: for how many looks in a row it stayed the same. fixed: the scan is over, and the walls stay as they are unless they were clearly wrong
+function square() {
+  const was = main, was2 = second, wasSlot = slot;
   turns.fill(0); for (let y = 76; y < 184; y += 2) for (let x = 0; x < GW; x += 2) { const o = y * GW + x; if (seen[o] < 60 || Math.abs(rawFace[o * 3 + 1]) > .35) continue; const h = Math.atan2(rawFace[o * 3], rawFace[o * 3 + 2]) / Math.PI * 90; turns[Math.floor((h % 45 + 45) % 45)]++; }
-  let top = 0, to = 0; for (let k = 0; k < 45; k++) { let s = 0, m = 0; for (let j = -4; j <= 4; j++) { const v = turns[(k + j + 45) % 45] * (5 - Math.abs(j)); s += v; m += v * j; } if (s > top) { top = s; to = k + .5 + m / s; } }
-  if (main < 0) main = to; else { let d = (to - main) % 45; if (d > 22.5) d -= 45; if (d < -22.5) d += 45; main = (main + d * (Math.abs(d) > 8 ? .5 : .25) + 45) % 45; }
-  WAYS[4] = 1; WAYS[7] = -1; for (let k = 0; k < 36; k++) { const a = (main / 90 + k / 18) * Math.PI; WAYS[9 + k * 3] = Math.sin(a); WAYS[11 + k * 3] = Math.cos(a); }
+  let top = 0, to = 0; for (let k = 0; k < 45; k++) { let s = 0, m = 0; for (let j = -4; j <= 4; j++) { const v = turns[(k + j + 45) % 45] * (5 - Math.abs(j)); s += v; m += v * j; } spread[k] = s; if (s > top) { top = s; to = k + .5 + m / s; } }
+  const agreed = i => { const k = i / 16 - .5, a = Math.floor(k), f = k - a; return evened[i] * (.05 + (spread[(a + 45) % 45] * (1 - f) + spread[(a + 1) % 45] * f) / (top || 1)); }, peak = (from, gap) => { let most = 0, at = 0; for (let i = 0; i < TURNS; i++) { const d = Math.abs((i - from + TURNS * 1.5) % TURNS - TURNS / 2); if (d < gap) continue; const v = agreed(i); if (v > most) { most = v; at = i; } } let a = 0, b = 0; for (let j = -8; j <= 8; j++) { const v = evened[(at + j + TURNS) % TURNS]; a += v; b += v * j; } return [most, ((at + b / (a || 1)) / 16 + 45) % 45, at]; };
+  let sum = 0, other_ = 0; for (let i = 0; i < TURNS; i++) sum += agreed(i); sum /= TURNS; second = 0; const [most, at, i] = ruled.lines > 90 ? peak(0, -1) : [0, 0, 0];
+  if (most > sum * 4) { main = at; const [less, other, j] = peak(i, 160); other_ = j; if (times[j] > 1.7 && less / most * spread[Math.floor(other) % 45] / top * Math.min(1, times[j] / times[i]) > .11) { second = ((other - at) * 2 % 90 + 90) % 90; slot = Math.max(1, Math.min(8, Math.round(second / 10))); } }      // the straight lines of the room know best
+  else if (main < 0) main = to; else { let d = (to - main) % 45; if (d > 22.5) d -= 45; if (d < -22.5) d += 45; main = (main + d * (Math.abs(d) > 8 ? .5 : .25) + 45) % 45; }
+  const d = Math.abs((main - was) * 2 % 90), off_ = was < 0 ? 45 : Math.min(d, 90 - d); steady = ruled.lines > 200 && most > sum * 4 && off_ < 1.2 && !!second === !!was2 ? steady + 1 : 0;
+  if (fixed && was >= 0 && (ruled.lines < 200 || off_ < 2.5 && !(second && !was2 && times[other_] > 3.7))) { main = was; second = was2; slot = wasSlot; }
+  WAYS[4] = 1; WAYS[7] = -1; for (let k = 0; k < 36; k++) { const a = (main * 2 + (second && k % 9 === slot ? k - slot + second / 10 : k) * 10) / 180 * Math.PI; WAYS[9 + k * 3] = Math.sin(a); WAYS[11 + k * 3] = Math.cos(a); }
+}
+// Which of the 36 upright ways this one is: the room's own ways reach out 27 degrees, the rest go to the nearest step
+function upright(X, Z) {
+  let u = Math.atan2(X, Z) / Math.PI * 180 - main * 2; u = (u % 360 + 360) % 360; const q = Math.min(3, Math.floor(u / 90)); u -= q * 90; const a = u, b = 90 - u, c = second ? Math.abs(u - second) : 99;
+  return 3 + (c < a && c < b && c < 27 ? q * 9 + slot : a <= b && a < 27 ? q * 9 : b < 27 ? (q * 9 + 9) % 36 : q * 9 + Math.max(1, Math.min(8, Math.round(u / 10))));
+}
+// The walls: surfaces so large that all of the map together shows them, even where a look got one of their corners wrong. Every upright
+// place says for each of the room's own ways how far off a wall through it would be; where many agree there is one.
+const FAR = 200, tally = new Float32Array(FAR), planes = [];
+function walls() {
+  planes.length = 0; for (let d = 0; d < (second ? 8 : 4); d++) {
+    const k = 3 + (d & 3) * 9 + (d > 3 ? slot : 0), A = WAYS[k * 3], C = WAYS[k * 3 + 2]; tally.fill(0);
+    for (let y = 58; y < 198; y += 2) for (let x = 0; x < GW; x += 2) { const o = y * GW + x; if (seen[o] < 60) continue; const c = rawFace[o * 3] * A + rawFace[o * 3 + 2] * C; if (c < .77) continue; const at = -(A * gx[o] + C * gz[o]); if (at < .14) continue; const b = Math.log(at / raw[o] * 4) * 41, i = Math.floor(b); if (i < 0 || i > FAR - 2) continue; const w = c * c * Math.hypot(gx[o], gz[o]); tally[i] += w * (i + 1 - b); tally[i + 1] += w * (b - i); }
+    for (let n = 0; n < 5; n++) { let most = 0, at = 0; for (let i = 2; i < FAR - 2; i++) { const v = tally[i - 2] * .4 + tally[i - 1] * .8 + tally[i] + tally[i + 1] * .8 + tally[i + 2] * .4; if (v > most) { most = v; at = i; } } if (most < 110) break; let a = 0, b = 0; for (let j = -2; j <= 2; j++) { const v = tally[at + j]; a += v; b += v * j; } planes.push({ k, off: Math.exp((at + b / a) / 41) / 4, size: most }); tally.fill(0, Math.max(0, at - 3), at + 4); }
+  }
+}
+function wallAt(o) {      // the wall this place is part of, if any
+  const v = raw[o]; let best = .5, found = null; for (const p of planes) { const K = p.k * 3, c = rawFace[o * 3] * WAYS[K] + rawFace[o * 3 + 2] * WAYS[K + 2]; if (c < .6) continue; const at = lies(p.k, o); if (at < .07) continue; const e = Math.abs(at / p.off - v) / v; if (e > .06) continue; const g = c * (1 - e * 7) * (.6 + .4 * p.size / (p.size + 300)); if (g > best) { best = g; found = p; } }
+  return found;
 }
 function clean(x0, w, y0, y1) {
   for (let y = y0; y < y1; y++) for (let k = 0; k < w; k++) { const x = (x0 + k) % GW, o = y * GW + x, i = (y * STEP + STEP / 2) * MW + x * STEP + STEP / 2; raw[o] = near[i]; rawFace[o * 3] = face[i * 3] / 32767; rawFace[o * 3 + 1] = face[i * 3 + 1] / 32767; rawFace[o * 3 + 2] = face[i * 3 + 2] / 32767; seen[o] = sure[i]; }
-  square();
+  square(); walls();
   for (let y = y0; y < y1; y++) for (let j = 0; j < w; j++) {
-    const o = y * GW + (x0 + j) % GW, X = rawFace[o * 3], Y = rawFace[o * 3 + 1], Z = rawFace[o * 3 + 2]; let k = 0; if (Y > .72) k = 1; else if (Y < -.72) k = 2; else if (Math.abs(Y) < .5) { let t = Math.round(Math.atan2(X, Z) / Math.PI * 18 - main / 5); t = (t % 36 + 36) % 36; const u = t % 9; if (u < 3) t -= u; else if (u > 6) t = (t + 9 - u) % 36; k = 3 + t; }
-    if (k) { const at = lies(k, o); if (at < .07) k = 0; else off[o] = at / raw[o]; } kind[o] = k; }
+    const o = y * GW + (x0 + j) % GW, X = rawFace[o * 3], Y = rawFace[o * 3 + 1], Z = rawFace[o * 3 + 2]; let k = 0; if (Y > .72) k = 1; else if (Y < -.72) k = 2; else if (Math.abs(Y) < .5) k = upright(X, Z);
+    if (k) { const at = lies(k, o); if (at < .07) k = 0; else off[o] = at / raw[o]; } if (Math.abs(Y) < .6) { const p = wallAt(o); if (p) { k = p.k; off[o] = p.off; } } kind[o] = k; }
   for (const s of [1, 2, 1]) {      // which surface: the one most places round here agree on
     for (let y = y0; y < y1; y++) for (let j = 0; j < w; j++) {
       const x = (x0 + j) % GW, o = y * GW + x, v = raw[o], cut = 1 / (v * .035), a = gx[o], b = gy[o], c = gz[o]; let n = 0;
       for (let i = -1; i < 16; i++) { let q = o; if (i >= 0) { const Y = y + NEXT[i][1] * s; if (Y < 0 || Y >= GH) continue; q = Y * GW + (x + NEXT[i][0] * s + GW & GW - 1); } const k = kind[q]; if (!k) continue; const K = k * 3, e = 1 - Math.abs(-(WAYS[K] * a + WAYS[K + 1] * b + WAYS[K + 2] * c) / off[q] - v) * cut; if (e <= 0) continue; if (!votes[k]) met[n++] = k; votes[k] += e; sums[k] += e * off[q]; }
-      let best = 0, at = 0; for (let i = 0; i < n; i++) { const k = met[i], K = k * 3, g = votes[k] * (.55 + .45 * Math.max(0, WAYS[K] * rawFace[o * 3] + WAYS[K + 1] * rawFace[o * 3 + 1] + WAYS[K + 2] * rawFace[o * 3 + 2])); if (g > best) { best = g; at = k; } }
+      let best = 0, at = 0; for (let i = 0; i < n; i++) { const k = met[i], K = k * 3, g = votes[k] * (.55 + .45 * Math.max(0, WAYS[K] * rawFace[o * 3] + WAYS[K + 1] * rawFace[o * 3 + 1] + WAYS[K + 2] * rawFace[o * 3 + 2])) * (k < 3 || (k - 3) % 9 === 0 || second && (k - 3) % 9 === slot ? 1 : .66); if (g > best) { best = g; at = k; } }
       if (best > 1.1) { kind2[o] = at; off2[o] = sums[at] / votes[at]; } else { kind2[o] = kind[o]; off2[o] = off[o]; } for (let i = 0; i < n; i++) votes[met[i]] = sums[met[i]] = 0;
     } adopt(x0, w, y0, y1); }
   for (const s of [2, 5, 10, 5, 2]) {      // and exactly where: places on the same surface agree
@@ -136,9 +194,22 @@ function clean(x0, w, y0, y1) {
   for (let y = y0; y < y1; y++) for (let j = 0; j < w; j++) { const o = y * GW + (x0 + j) % GW, K = kind[o] * 3, v = raw[o], p = K ? lies(kind[o], o) / off[o] : 0, g = o * 4; if (K && Math.abs(p - v) < v * .07) { grid[g] = p; grid[g + 1] = WAYS[K]; grid[g + 2] = WAYS[K + 1]; grid[g + 3] = WAYS[K + 2]; } else { kind[o] = 0; grid[g] = v; grid[g + 1] = rawFace[o * 3]; grid[g + 2] = rawFace[o * 3 + 1]; grid[g + 3] = rawFace[o * 3 + 2]; } }
 }
 function adopt(x0, w, y0, y1) { for (let y = y0; y < y1; y++) { const r = y * GW, a = Math.min(w, GW - x0); kind.set(kind2.subarray(r + x0, r + x0 + a), r + x0); off.set(off2.subarray(r + x0, r + x0 + a), r + x0); if (a < w) { kind.set(kind2.subarray(r, r + w - a), r); off.set(off2.subarray(r, r + w - a), r); } } }
+// Where nothing has been seen, the room goes on: its walls, floor and ceiling reach as far as they need to. That is a guess, but one that
+// stands the way the real room does.
+function goOn() {
+  const four = []; for (let q = 0; q < 4; q++) { let most = 0; for (const p of planes) if (p.k === 3 + q * 9) most = Math.max(most, p.size); let far = 0; for (const p of planes) if (p.k === 3 + q * 9 && p.size > most * .4) far = Math.max(far, p.off); four.push([WAYS[9 + q * 27], WAYS[11 + q * 27], far || 3.5]); }
+  const level = k => { let n = 0; for (let y = k === 1 ? 50 : 140; y < (k === 1 ? 122 : 206); y += 2) for (let x = 0; x < GW && n < 2048; x += 4) { const o = y * GW + x; if (seen[o] >= 60 && kind[o] === k) heights[n++] = off[o]; } return n > 40 ? heights.subarray(0, n).sort()[Math.floor(n * .85)] : k === 1 ? 1.4 : 1.3; }, down = level(1), up = level(2);
+  for (let y = 0, i = 0; y < MH; y++) { const Y = latS[y], c = latC[y], v = Y < 0 ? -Y / down : Y / up; for (let x = 0; x < MW; x++, i++) { if (sure[i]) continue; const X = lonS[x] * c, Z = -lonC[x] * c; let m = v, q = -1; for (let k = 0; k < 4; k++) { const W = four[k], g = -(W[0] * X + W[1] * Z) / W[2]; if (g > m) { m = g; q = k; } } near[i] = m; const j = i * 3; if (q < 0) { face[j] = face[j + 2] = 0; face[j + 1] = Y < 0 ? 32767 : -32767; } else { face[j] = four[q][0] * 32767; face[j + 1] = 0; face[j + 2] = four[q][1] * 32767; } } }
+}
 // The same part of the small map as a part of the large one
 const smaller = ({ x, y, w, h }) => { const y0 = y >> 2; return { x: x >> 2, y: y0, w: Math.min(GW, (w >> 2) + 2), h: Math.min(GH, (y + h >> 2) + 1) - y0 }; };
-const finish = part => { const p = smaller(part); clean(p.x, p.w, p.y, p.y + p.h); return { data: pack(part), faces: soft(p), small: p }; };
+// When the room turns out to stand differently than thought, and once when the scan is over, all of it is gone over again.
+let whole = false;
+function finish(part) {
+  const p = smaller(part); clean(p.x, p.w, p.y, p.y + p.h); const turned = Math.abs((main - last[0]) * 2 % 90); if (last[0] < 0) last = [main, second];
+  if (Math.min(turned, 90 - turned) > 1 || Math.abs(second - last[1]) > 2 || fixed && !whole) { whole = fixed; part = { x: 0, y: 0, w: MW, h: MH }; clean(0, GW, 0, GH); goOn(); clean(0, GW, 0, GH); last = [main, second]; return { ...part, data: pack(part), faces: soft(smaller(part)), small: { x: 0, y: 0, w: GW, h: GH } }; }
+  return { data: pack(part), faces: soft(p), small: p };
+}
 
 // ---- what things are made of: another look at the same small copy. For each of 88 x 49 dots the model answers how likely each of 13
 // kinds of surface is. Looks add up in the small map. Then every place goes with the places round it that have its colour (and, once the
@@ -180,10 +251,11 @@ async function tell({ m, half, tall, people }) {
 }
 
 const fill = px => { for (let i = 0, o = 0; o < input.length; i += 4) { input[o++] = px[i]; input[o++] = px[i + 1]; input[o++] = px[i + 2]; } };
-async function look({ pixels: px, m, half, tall, people, closer, ox, oy }) {
+async function look({ pixels: px, m, half, tall, people, closer, ox, oy, early }) {
+  fixed = !early;
   const t = performance.now(), tensor = new Tensor(input, [1, H, W, 3]), out = await model.run([tensor]); tensor.delete(); const z = out[0].toTypedArray(); for (let i = 0; i < depth.length; i++) depth[i] = 1 / Math.max(.15, Math.min(20, z[i])); out[0].delete();
   for (let x = 0; x < CW; x++) { depth[x] = depth[CW + x]; depth[(CH - 1) * CW + x] = depth[(CH - 2) * CW + x]; } for (let y = 0; y < CH; y++) { depth[y * CW] = depth[y * CW + 1]; depth[y * CW + CW - 1] = depth[y * CW + CW - 2]; }      // the outermost dots are never right
-  const t1 = performance.now(); smooth(2 * half / CW, 2 * tall / CH, ox, oy); sharpen(px); const part = add(m, half, tall, people, closer, ox, oy); if (!part) return null; const done = finish(part); return { ...part, ...done, ms: [t1 - t, performance.now() - t1] };
+  const t1 = performance.now(); smooth(2 * half / CW, 2 * tall / CH, ox, oy); sharpen(px); facing(straight(px, m, half, tall, ox, oy, people)); const part = add(m, half, tall, people, closer, ox, oy); if (!part) return null; const done = finish(part); return { ...part, ...done, ms: [t1 - t, performance.now() - t1] };
 }
 onmessage = async ({ data: m }) => {
   const give = (what, ...with_) => { if (m.pixels && what.last) { what.pixels = m.pixels; with_.push(m.pixels.buffer); } postMessage(what, with_); };
@@ -192,7 +264,7 @@ onmessage = async ({ data: m }) => {
     else if (m.type === 'load') { const [file] = await start(.12, ['room.tflite.gz', .88]); model = await compile(file); blank(); postMessage({ type: 'ready' }); }
     if (m.type === 'blank') { forget(); if (!model) return; blank(); const part = { x: 0, y: 0, w: MW, h: MH }, done = finish(part), g = grid.slice(), s = seen.slice(); give({ type: 'room', ...part, ...done, grid: g, seen: s, fresh: true }, g.buffer, s.buffer, done.data.buffer, done.faces.buffer); }
     if (m.type === 'look') {
-      fill(m.pixels); const kinds = m.kinds && teller; if (m.room) { const r = await look(m); if (!r) { give({ type: 'nothing', id: m.id, last: !kinds }); } else { const g = grid.slice(), s = seen.slice(); give({ type: 'room', ...r, grid: g, seen: s, id: m.id, last: !kinds }, g.buffer, s.buffer, r.data.buffer, r.faces.buffer); } }
+      fill(m.pixels); const kinds = m.kinds && teller; if (m.room) { const r = await look(m); if (!r) { give({ type: 'nothing', id: m.id, last: !kinds }); } else { const g = grid.slice(), s = seen.slice(); give({ type: 'room', ...r, grid: g, seen: s, id: m.id, stands: [main * 2, second, steady, ruled.lines], last: !kinds }, g.buffer, s.buffer, r.data.buffer, r.faces.buffer); } }
       if (kinds) { const ms = await tell(m), c = codes.slice(); give({ type: 'kinds', codes: c, ms, id: m.id, last: true }, c.buffer); } }
   } catch (e) { postMessage({ type: 'failed', what: m.what ?? m.type, text: String(e?.stack || e) }); }
 };

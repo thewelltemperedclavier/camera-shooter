@@ -14,7 +14,7 @@ import { rand } from './effects.js';
 const ENOUGH = { round: 14, half: 8 }, PATIENCE = 16;         // parts of the room, out of 24 all round or 10 in front, to scan before it starts, and the longest wait for that in seconds
 
 export const state = { phase: 'off', level: null, time: 0, part: 0, boss: null, bossDown: false, dark: 0, around: new Uint8Array(24), loaded: false };
-let start = 0, plan = [], next = 0, events = null, tell = () => {}, scanFor = 0, looks = 0, pulse = -1, quiet = 0, wantDark = 0, flicker = 0, overIn = 0, loading = null;
+let start = 0, plan = [], next = 0, events = null, tell = () => {}, scanFor = 0, enoughFor = 0, looks = 0, pulse = -1, quiet = 0, wantDark = 0, flicker = 0, overIn = 0, loading = null;
 const view = () => -world.yaw();
 
 export function load(extra, onProgress) {
@@ -23,7 +23,7 @@ export function load(extra, onProgress) {
 }
 // level: from levels.js. keep: the same room as the last round, so its measurements still hold
 export function begin(level, e, say, keep) {
-  state.level = level; plan = level.plan(can); events = e; tell = say; walls.shape.on = true; keep = keep && walls.shape.looks > 2; if (!keep) { walls.forget(); face(); start = field.front; } next = 0; Object.assign(state, { phase: keep ? 'play' : 'scan', time: 0, part: 0, boss: null, bossDown: false, dark: 0 }); scanFor = 0; looks = walls.shape.looks; pulse = -1; quiet = 0; wantDark = 0; overIn = 0; breach.clear(); dim(0);
+  state.level = level; plan = level.plan(can); events = e; tell = say; walls.shape.on = true; keep = keep && walls.shape.looks > 2; if (!keep) { walls.forget(); face(); start = field.front; } next = 0; Object.assign(state, { phase: keep ? 'play' : 'scan', time: 0, part: 0, boss: null, bossDown: false, dark: 0 }); scanFor = enoughFor = 0; looks = walls.shape.looks; pulse = -1; quiet = 0; wantDark = 0; overIn = 0; breach.clear(); dim(0);
 }
 // seconds until it is over
 export const left = () => state.level.length - state.time;
@@ -58,8 +58,8 @@ export function step(dt) {
   if (state.phase === 'off') return 'off'; if (pulse >= 0) { pulse += dt * 9.5; if (pulse > 17) pulse = -1; } mood.scan = pulse;
   if (flicker > 0 || state.dark !== wantDark) { flicker = Math.max(0, flicker - dt); const blink = flicker > .5 ? .8 : flicker > .32 ? .15 : flicker > .1 ? .9 : null; dim(blink === null ? state.dark + (wantDark - state.dark) * Math.min(1, dt * 14) : wantDark ? blink : 1 - blink); if (!flicker && Math.abs(state.dark - wantDark) < .01) dim(wantDark); }
   if (state.phase === 'scan') {
-    scanFor += dt; if (walls.shape.looks > looks) { looks = walls.shape.looks; if (pulse < 0 || pulse > 6) pulse = .4; events.scanned(); } const n = walls.sectors(state.around); state.part = Math.min(1, field.half ? middle() / ENOUGH.half : n / ENOUGH.round); const wait = hasMotion ? PATIENCE : 5;
-    if (state.part >= 1 || (scanFor > wait && looks > 0) || scanFor > wait * 2) { walls.settle(); state.phase = 'play'; pulse = .4; events.mapped(); tell('Room mapped. They are coming through the walls', 2600); } return 'play';
+    scanFor += dt; if (walls.shape.looks > looks) { looks = walls.shape.looks; if (pulse < 0 || pulse > 6) pulse = .4; events.scanned(); } const n = walls.sectors(state.around); const part = field.half ? middle() / ENOUGH.half : n / ENOUGH.round, sure = walls.shape.looks > 4 && walls.shape.stands?.[2] > 0, wait = hasMotion ? PATIENCE : 5; if (part >= 1) enoughFor += dt; state.part = Math.min(sure ? 1 : .97, part);      // all of it seen, and the way the walls stand known for sure, or as good as it gets
+    if (state.part >= 1 || part >= 1 && enoughFor > 4 || (scanFor > wait && looks > 0) || scanFor > wait * 2) { walls.settle(); state.phase = 'play'; pulse = .4; events.mapped(); tell('Room mapped. They are coming through the walls', 2600); } return 'play';
   }
   state.time += dt; while (next < plan.length && state.time >= plan[next][0]) plan[next++][1]();
   const alive = world.count(), soon = next < plan.length ? plan[next][0] - state.time : 99; quiet = alive || breach.breaches.some(q => q.t < 0) ? 0 : quiet + dt; if (quiet > 1.6 && soon > 2.5 && !state.bossDown && state.time > 4) { quiet = 0; state.level.quiet(can); }

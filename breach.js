@@ -4,7 +4,7 @@
 import * as THREE from './vendor/three.module.js';
 import { stage, painted, picture, light, calm, room, ROOM_GLSL } from './scene.js';
 import { holes, glow, wave, spot as wallColor, onScreen, view } from './film.js';
-import { shape, toward, reach, facing, flatness, isKnown, bounce } from './shape.js';
+import { shape, toward, reach, panel, askew, isKnown, bounce } from './shape.js';
 import { fold } from './view.js';
 import { puff, spark, sparks, flare, fireball, rand, keepOff } from './effects.js';
 import { breakAway } from './marks.js';
@@ -67,8 +67,9 @@ const BREAKS = { wall: 1, stone: .3, plain: 0, wood: -.5, cloth: -.5, ceiling: -
 function walled(to, up, r) { let n = 0; for (let i = 0; i < 9; i++) { const w = i * 2.4, k = r * Math.sqrt(i / 8); n += BREAKS[madeOf(toward(to + Math.cos(w) * k, up + Math.sin(w) * k, beside))] ?? 0; } return n / 9; }
 export function find(turn, spread, R, rise = [-.1, .13]) {
   let best = null, top = -9; for (let i = 0; i < 46; i++) {
-    const to = fold(turn + rand(-spread, spread) * (.4 + i / 46 * 1.5), .28 + R * .08), up = rand(rise[0], rise[1]); toward(to, up, dir); const far = reach(dir); facing(dir, n0); if (breaches.some(q => q.pos.angleTo(dir) < Math.atan((q.R + R) * 1.15 / far))) continue;
-    const s = flatness(dir, R * .95) + (isKnown(dir) ? .4 : 0) - Math.abs(n0.y) * .9 - (far < 5 || far > 34 ? .6 : 0) - Math.max(0, .55 + n0.dot(dir)) * 1.2 - Math.abs(to - turn) / Math.max(.3, spread) * .12 + walled(to, up, R / far) * .6; if (s > top) { top = s; best = { d: dir.clone(), far, n: n0.clone(), R, good: s }; } if (s > 1.7 && i > 8) break; }
+    const to = fold(turn + rand(-spread, spread) * (.4 + i / 46 * 1.5), .28 + R * .08), up = rand(rise[0], rise[1]); toward(to, up, dir); const flat = panel(dir, R, n0), far = panel.far; if (breaches.some(q => q.pos.angleTo(dir) < Math.atan((q.R + R) * 1.15 / far))) continue;
+    const s = flat * 1.3 - .3 + (isKnown(dir) ? .4 : -.6) - (askew(n0) > 3 ? .8 : 0) - Math.abs(n0.y) * .9 - (far < 5 || far > 34 ? .6 : 0) - Math.max(0, .55 + n0.dot(dir)) * 1.2 - Math.abs(to - turn) / Math.max(.3, spread) * .12 + walled(to, up, R / far) * .6; if (s > top) { top = s; best = { d: dir.clone(), far, n: n0.clone(), R, good: s, flat }; } if (s > 1.7 && i > 8) break; }
+  if (best && best.flat < .8) askew(best.n, true);      // no clean piece of wall here: then at least the way walls stand in this room
   return best;
 }
 // Starts hammering on a wall. `then(q)` runs when it bursts. q.from: behind the hole, where things come in.
