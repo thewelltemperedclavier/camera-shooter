@@ -67,7 +67,7 @@ export function load() {
 }
 const spare = () => { let o = list.find(l => l.act === 'off'); if (!o) { let old = -1; for (const l of list) if (l.act === 'lies' && l.age > old) { old = l.age; o = l; } } return o; };
 // One board on a gate. x, y: where on it, in game metres from its middle; out: how far in front of the wall; the rest in real metres
-function nail(g, x, y, out, long, high, thick, turn, act = 'nailed') { const l = spare(); if (!l) return null; Object.assign(l, { act, gate: g, turn, jolt: 0, joltV: 0, hits: 0, age: 0, knocks: 0 }); l.size.set(long, high, thick); l.at.set(x, y, out * ground.unit); fix(l); return l; }
+function nail(g, x, y, out, long, high, thick, turn, act = 'nailed') { const l = spare(); if (!l) return null; Object.assign(l, { act, gate: g, turn, jolt: 0, joltV: 0, hits: 0, age: 0, knocks: 0, wait: 0 }); l.size.set(long, high, thick); l.at.set(x, y, out * ground.unit); fix(l); return l; }
 function fix(l) { const g = l.gate; l.p.copy(g.pos).addScaledVector(g.side, l.at.x).addScaledVector(g.high, l.at.y).addScaledVector(g.n, l.at.z + Math.abs(l.jolt) * .1 * ground.unit); basis.makeBasis(g.side, g.high, g.n); l.q.setFromRotationMatrix(basis).multiply(q1.setFromAxisAngle(v.set(0, 0, 1), l.turn + l.jolt * .5)).multiply(q1.setFromAxisAngle(v.set(1, 0, 0), l.jolt * .35)); }
 
 // ---- the gates
@@ -93,8 +93,8 @@ class Gate {
 }
 function splinters(at, way, n, hard) { const U = ground.unit; for (let i = 0; i < n; i++) spark({ pos: at, v: V(rand(-1, 1), rand(-.2, 1.2), rand(-1, 1)).multiplyScalar(U * .3 * hard).addScaledVector(way, U * rand(.2, .9) * hard), life: rand(.4, .9), fall: 4 * U / 2.6, drag: .6, long: .02, wide: rand(.004, .009) * U, color: [.17, .12, .075] }); }
 
-// Boards up a window. w: from windows().
-export function board(w, events) {
+// Boards up a window, one board after the other. w: from windows(). wait: seconds until the first one goes on; without it they are all there at once.
+export function board(w, events, wait = -1) {
   const o = w.whole, q = pane({ d: V().copy(o.pos).normalize(), far: o.pos.length(), n: w.n }, o.w, o.h, events), U = ground.unit, g = new Gate('window', q, w.pos, w.sill, w.w, w.h), W = g.wide, H = g.tall; gates.push(g); real.uReal.value = U; wood.visible = true;
   for (const y of [-1, 1]) nail(g, 0, y * (w.h + .035 * U), .012, W * 2 + .2 + (y < 0 ? .12 : 0), .085, y < 0 ? .11 : .06, 0, 'frame'); for (const x of [-1, 1]) nail(g, x * (w.w + .035 * U), 0, .01, H * 2 + .1, .085, .055, PI / 2, 'frame');
   // what is left of a larger window round it is boarded up as well, for good
@@ -102,18 +102,26 @@ export function board(w, events) {
   const l = Math.min(2.2, o.left / U), r = Math.min(2.2, o.right / U), under = o.below / U, over = Math.min(.9, o.above / U); more(-W - l / 2, 0, l, H * 2); more(W + r / 2, 0, r, H * 2); more((r - l) / 2, -H - under / 2, W * 2 + l + r, under); more((r - l) / 2, H + over / 2, W * 2 + l + r, over);
   const N = clamp(Math.round(H * 2 / .235), 3, 7); for (let i = 0; i < N; i++) { const l = nail(g, rand(-.05, .05) * U, (-H + (i + .5) / N * H * 2 + rand(-.025, .025)) * U, .055 + (i % 2) * .008, W * 2 + rand(.22, .42), rand(.115, .165), rand(.02, .028), rand(-.075, .075) * (i % 3 ? 1 : 1.9)); if (l) g.planks.push(l); }
   if (H > .5 && W > .4) { const l = nail(g, 0, rand(-.1, .1) * U, .088, Math.min(Math.hypot(W, H) * 2, W * 2.5) * .92, .125, .024, (Math.random() < .5 ? -1 : 1) * Math.min(.62, Math.atan(H / W) * .8)); if (l) g.planks.push(l); }
+  g.ready = 0; if (wait >= 0) { const its = list.filter(l => l.gate === g && l.act !== 'off'), rest = its.filter(l => l.turn < 1.5 && !(l.act === 'frame' && l.at.z < .02 * U)).sort((p, q) => p.at.y - q.at.y || p.at.x - q.at.x), gap = Math.min(.16, 2.3 / rest.length); for (const l of its) l.wait = wait + .001; rest.sort((p, q) => g.planks.indexOf(p) - g.planks.indexOf(q)).forEach((l, i) => { l.wait = wait + .16 + i * gap + rand(0, .03); l.events = events; }); g.ready = wait + .3 + rest.length * gap; }
   return g;
+}
+// Does a shot this way go through a board? Then splinters fly, and this is where. from: how close it has to be, so that only boards before `far` count.
+const o1 = V(), w1 = V();
+export function nick(way, far = 1e9) {
+  let best = null, near = far; const U = ground.unit; for (const l of list) { if (l.act !== 'nailed' && l.act !== 'frame' || l.wait > 0) continue; q1.copy(l.q).invert(); o1.copy(l.p).negate().applyQuaternion(q1); w1.copy(way).applyQuaternion(q1); if (Math.abs(w1.z) < .05) continue; const t = -o1.z / w1.z; if (t < .3 || t > near || Math.abs(o1.x + w1.x * t) > l.size.x * U / 2 || Math.abs(o1.y + w1.y * t) > l.size.y * U / 2) continue; near = t; best = l; }
+  if (!best) return null; best.joltV += rand(-1, 1) * 3; const at = V().copy(way).multiplyScalar(near); a.copy(way).negate(); splinters(at, a, 7, .8); puff(at, rand(.1, .18) * U, { v: a.multiplyScalar(U * rand(.1, .3)).clone(), life: rand(.5, .9), alpha: .4, tint: [.17, .14, .11] }); return at;
 }
 // A hole in a wall, low enough to get through. `then(gate)` runs when it is open.
 export function dig(turn, spread, events, then, time = 2.8) {
   const U = ground.unit, half = .8, at = find(turn, spread, half * U, to => { const D = Math.max(1.2, wall(to)), up = Math.random() < .7 ? rand(.86, 1) : rand(1, 1.5); return Math.atan2(up - ground.eye, D); }); if (!at) return null;
   const q = begin(at, half * U, events, null, time, { night: true }), sill = Math.max(0, (q.pos.y - ground.y) / U - half * .93), g = new Gate('hole', q, q.pos, sill, half * U * .8, half * U * .9); q.then = () => { g.open = true; then?.(g); }; gates.push(g); while (gates.length > 3) gates.shift(); return g;
 }
-export function clear() { gates.length = 0; for (const l of list) l.act = 'off'; if (wood) { wood.visible = false; wood.userData.set = false; } }
+export function clear() { gates.length = 0; for (const l of list) { l.act = 'off'; l.wait = 0; l.gate = l.events = null; } if (wood) { wood.visible = false; wood.userData.set = false; } }
 
 export function step(dt) {
   if (!wood?.visible) return; const U = ground.unit, fall = 9.8 * U / 2.4; let moved = !wood.userData.set; wood.userData.set = true;
   list.forEach((l, i) => {
+    if (l.wait > 0) { l.wait -= dt; if (l.wait <= 0) { l.wait = 0; l.was = ''; if (l.events) { l.joltV = (Math.random() < .5 ? -1 : 1) * rand(3, 6); l.events.nail?.(l.p); for (const x of [-1, 1]) { a.set(x * (l.size.x / 2 - .06) * U, 0, .03 * U).applyQuaternion(l.q).add(l.p); puff(a, rand(.08, .15) * U, { v: V().copy(l.gate.n).multiplyScalar(U * rand(.1, .3)), life: rand(.4, .7), alpha: .4, tint: [.2, .17, .14] }); } l.events = null; } } else { if (l.was !== 'waits') { l.was = 'waits'; wood.setMatrixAt(i, M.makeScale(0, 0, 0)); moved = true; } return; } }
     if (l.act === 'nailed') { if (Math.abs(l.jolt) + Math.abs(l.joltV) > .001) { l.joltV += (-l.jolt * 260 - l.joltV * 14) * dt; l.jolt = clamp(l.jolt + l.joltV * dt, -.5, .5); fix(l); moved = true; } }
     else if (l.act === 'flies') { moved = true; l.age += dt; l.v.y -= fall * dt; l.p.addScaledVector(l.v, dt); const w = l.w.length(); if (w > .01) l.q.premultiply(q1.setFromAxisAngle(v.copy(l.w).divideScalar(w), w * dt)); if (l.age > .1 && bounce(l.p, .05 * U, n1)) { const into = l.v.dot(n1); if (into < 0) { l.v.addScaledVector(n1, -into * 1.3).multiplyScalar(.6); l.w.multiplyScalar(.55); if (l.knocks++ < 2) breaches.at(-1)?.events.plank?.(l.p, -into / U); }
         if (n1.y > .5) { v.set(0, 0, 1).applyQuaternion(l.q); if (v.y < 0) v.negate(); q2.setFromUnitVectors(v, n1); q1.identity().slerp(q2, 1 - Math.exp(-dt * 14)); l.q.premultiply(q1); if (l.v.lengthSq() < .02 * U * U && v.dot(n1) > .97 || l.knocks > 16) { l.act = 'lies'; l.age = 0; } } } if (l.age > 6) l.act = 'lies'; }

@@ -102,6 +102,7 @@ export function gone(at) { for (const v of voices) if (v.at === at) cut(v); }   
 const HUM = { drone: ['rotor', 1, 4.5], dart: ['buzz', .55, 3.5], crawler: ['legs', .9, 4.5], rocket: ['rush', .8, 4], heavy: ['heavy', 1.1, 7] };
 // Every drone has its own rotors: higher when it comes closer or winds up, uneven when it is badly hit.
 function engine(d, dt, t, share) {
+  if (d.kind === 'zombie') return;
   let e = d.engine; if (e && !voices.has(e.fans)) e = d.engine = null; if (!d.alive) { if (e) { cut(e.fans); cut(e.sparks); d.engine = null; } return; }
   const at = d.pos, far = at.length() / span(), hum = HUM[d.kind] ?? HUM.drone; if (!e) { const fans = play(clips[hum[0]] ? hum[0] : 'rotor', { at, follow: true, loop: true, near: hum[2], fade: 1.15, gain: .001, from: rand(0, 1.4) }); if (!fans) return; e = d.engine = { fans, sparks: null, pace: rand(.93, 1.08), far, coming: 0, up: 0 }; }
   e.coming += ((dt ? (e.far - far) / dt : 0) - e.coming) * .3; e.far = far; e.up = Math.min(1, e.up + dt * 3); const worn = 1 - d.hp / d.full;
@@ -115,6 +116,8 @@ export const more = {
   whine: at => at2('whine', at, { follow: true, near: 7 }), land: at => at2('land', at), jump: at => at2('jump', at), hiss: at => at2('hiss', at, { follow: true, near: 7 }), scurry: at => at2('scurry', at, { follow: true }),
   burst: at => { if (!ac || ac.currentTime - burstAt < .06) return; burstAt = ac.currentTime; at2('gunburst', at, { near: 7 }); }, rocket: at => at2('launch', at, { near: 7 }), blast: at => at2('blast', at, { near: 8, fade: .4 }),
   power: on => { play(on ? 'powerdown' : 'powerup'); if (on) play('switch', { wait: .55, pan: .2 }); }, scanned: () => play('scan', { rate: rand(.97, 1.03) }), mapped: () => play('mapped'), bossDown: () => play('cleared', { wait: 1.9 }),
+  // the night with the dead
+  nightfall: () => {}, wave: last => {}, sunrise: () => {}, thunder: wait => {}, nail: at => {}, knock: (at, broke) => {}, plank: (at, hard) => {}, flesh: (at, skull) => {}, moan: at => {}, lunge: at => {}, torn: at => {}, dead: at => {}, thud: at => {}, claw: angle => {},
 };
 export const chargeBig = (at, time) => at2('charge2', at, { follow: true, near: 8, fade: .5, rate: 1, from: Math.max(0, (clips.charge2?.duration ?? 0) - time) });      // it ends as the core goes off
 

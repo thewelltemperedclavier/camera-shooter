@@ -124,7 +124,7 @@ export function shotFrom(from, dist, dir, more) { setRay(dir); aimRay.at(dist, p
 export function hit(target, damage, dir = null, quiet = false) {
   if (target.bolt) { popBolt(target.bolt); return true; }
   const f = target.foe; setRay(target.dir ?? dir); aimRay.at(Math.max(.4, target.dist - (f.skin ?? .45)), p); p.add(r3(.12));
-  if (!quiet) { flare({ pos: p, size: rand(.7, 1.0), kind: 1, life: .09, turn: rand(0, 3), color: [9, 6, 3] }); sparks(p, 11, 5, { life: rand(.25, .5), color: [9, 4.6, 1.4], push: p.clone().normalize().multiplyScalar(-1.6) }); puff(p, .32, { life: .5, alpha: .5, tint: [.3, .29, .28] }); }
+  if (f.struck) f.struck(p, aimRay.direction, quiet); else if (!quiet) { flare({ pos: p, size: rand(.7, 1.0), kind: 1, life: .09, turn: rand(0, 3), color: [9, 6, 3] }); sparks(p, 11, 5, { life: rand(.25, .5), color: [9, 4.6, 1.4], push: p.clone().normalize().multiplyScalar(-1.6) }); puff(p, .32, { life: .5, alpha: .5, tint: [.3, .29, .28] }); }
   return f.hurt(damage, p, target.part);
 }
 function popBolt(b) { b.visible = false; flare({ pos: b.position, size: 1.1, life: .2, color: [9, 2.6, .8] }); flare({ pos: b.position, size: .2, grow: 5, kind: 2, life: .25, color: [3, .9, .3] }); sparks(b.position, 16, 4.5, { color: [8, 2, .5] }); }
@@ -212,7 +212,7 @@ export function step(dt, t, events) {
   for (let i = missiles.length; i--;) {
     const m = missiles[i]; m.t += dt; if (m.t < 0) continue; const k = m.t / m.life, d = m.d; if (d.alive) m.b.copy(d.pos); q.copy(m.a).lerp(m.b, Math.min(1, k * k * .35 + k * .65)); flare({ pos: q, size: 1.1, once: true, hold: true, color: [9, 5, 2] }); if (!m.was) m.was = q.clone();
     for (let j = 0; j < 3; j++) { s.copy(m.was).lerp(q, j / 3); puff(s, .5, { life: rand(.6, 1), alpha: .55, ember: 1.2, tint: [.4, .38, .36], from: .35 }); } spark({ pos: q, v: q.clone().sub(m.was).divideScalar(Math.max(dt, .004)).multiplyScalar(.3), life: .12, fall: 0, long: .09, wide: .03, color: [12, 7, 3] }); m.was.copy(q);
-    if (k >= 1) { missiles.splice(i, 1); if (d.alive) { if (d.doomed) d.die(1.3); else { explode(m.b, 1.3); d.hurt(400, m.b, 'blast'); } } m.landed?.(d); }
+    if (k >= 1) { missiles.splice(i, 1); if (d.alive) { if (d.doomed) { if (d.struck) explode(m.b, 1.1); d.die(1.3); } else { explode(m.b, 1.3); d.hurt(400, m.b, 'blast'); } } m.landed?.(d); }
   }
   for (const w of pieces) if (w.visible) {
     w.v.y -= 6.5 * dt; w.v.multiplyScalar(Math.exp(-dt * .35)); w.position.addScaledVector(w.v, dt); keepOff(w.position, w.v, 1.6); if (shape.on && bounce(w.position, .1, n0)) { const into = w.v.dot(n0); if (into < 0) { if (into < -1.5) sparks(w.position, 5, 2.4, { life: .3, color: [7, 3.4, 1], push: n0.clone() }); w.v.addScaledVector(n0, -into * 1.35).multiplyScalar(.62); w.spin.multiplyScalar(.55); } } w.rotateX(w.spin.x * dt); w.rotateY(w.spin.y * dt); w.rotateZ(w.spin.z * dt); w.left -= dt; const k = w.left / w.life; w.heat.value = Math.max(0, k * 1.5 - .55); w.smoke -= dt;
@@ -235,7 +235,7 @@ export const contacts = [], incoming = []; const spare = [];
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), item = () => spare.pop() ?? { angle: 0, dist: 0, hot: false, edge: null };
 export function survey() {
   spare.push(...contacts, ...incoming); contacts.length = incoming.length = 0; const h = yaw();
-  for (const d of foes) if (d.alive && !d.doomed) { const o = item(); o.angle = wrap(h - yawTo(d.pos)); o.dist = d.pos.length(); o.hot = d.hot; o.big = d.kind === 'heavy'; q.copy(d.pos).applyMatrix4(lens.matrixWorldInverse); o.edge = q.z < 0 && Math.abs(q.y / -q.z) < view.y && Math.abs(q.x / -q.z) < view.x ? null : Math.atan2(q.x, q.z > 0 ? q.y * .3 : q.y); contacts.push(o); }
+  for (const d of foes) if (d.alive && !d.doomed) { const o = item(); o.angle = wrap(h - yawTo(d.pos)); o.dist = d.pos.length(); o.hot = d.hot; o.big = d.kind === 'heavy' || d.strong; q.copy(d.pos).applyMatrix4(lens.matrixWorldInverse); o.edge = q.z < 0 && Math.abs(q.y / -q.z) < view.y && Math.abs(q.x / -q.z) < view.x ? null : Math.atan2(q.x, q.z > 0 ? q.y * .3 : q.y); contacts.push(o); }
   for (const b of bolts) if (b.visible) { const o = item(); o.angle = wrap(h - yawTo(b.position)); o.dist = b.position.length(); incoming.push(o); }
 }
 export const bearing = a => wrap(yaw() - a);

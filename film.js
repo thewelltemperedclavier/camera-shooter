@@ -31,7 +31,7 @@ vec3 lit(vec2 at) { return lamped(caught(), at); }\n`;
 
 // ---- the camera picture as a room with a shape. Every dot of it has a place and a direction it faces, so light falls on
 // walls and furniture the way it would, things cast shadows on them, walls can break open, and what is behind something real is hidden.
-const GLOWS = 8, SHADES = 8, HOLES = 3, fours = n => Array.from({ length: n }, () => new V4());
+const GLOWS = 8, SHADES = 8, HOLES = 4, fours = n => Array.from({ length: n }, () => new V4());
 // ---- haze over the floor, as in a cold night. uFog: how high the floor is, how thick the layer, how dense (0: none), and the time. The dead stand in it too (zombies.js).
 export const haze = { uFog: { value: new V4(-4, .8, 0, 0) }, uFogColor: { value: new V3(.05, .068, .09) } };
 export const HAZE_GLSL = `uniform vec4 uFog; uniform vec3 uFogColor;

@@ -47,7 +47,7 @@ export const laidOut = () => at.done;
 const mark = { t: 9, life: .2, kind: '' }, blow = { t: 9, angle: 0 }; let sight = 1;
 export function hitMark(kind) { mark.t = 0; mark.kind = kind; mark.life = kind === 'kill' ? .48 : .21; }
 export function struck(angle) { blow.t = 0; blow.angle = angle; }
-export function clear() { mark.t = blow.t = 9; sight = 1; }
+export function clear() { mark.t = blow.t = fell = 9; stood = 0; sight = 1; }
 
 // The gunship: how much is left of it, and where to shoot once it opens up.
 const p = new THREE.Vector3(); let shown = 1;
@@ -56,6 +56,12 @@ function boss(b, W, H, t) {
   if (!open) return; b.coreAt(p); onScreen(p, p); if (p.z < 0) return; const r = Math.max(20, .42 / p.z / view.y / 2 * H) * (calm ? 1 : 1 + .06 * Math.sin(t * 11)); put(FRAME, p.x * W, (1 - p.y) * H, r, r, Math.PI / 4, r * .5, 0, INK.amber);
 }
 
+// The dead of this wave: a stroke for each, faint once it has been stopped.
+let fell = 9, stood = 0;
+function tally(s, W, dt) {
+  const y = at.status.y - at.status.h / 2 + (s.words ? 31 : 11), gap = Math.min(10, 150 / s.size); if (s.left < stood) fell = 0; stood = s.left; fell += dt;
+  for (let i = 0; i < s.size; i++) { const on = i < s.left, now = i === s.left && fell < .5 && !calm, k = now ? 1 + 1.4 * (1 - fell / .5) : 1; put(BAR, W / 2 + (i - (s.size - 1) / 2) * gap, y, 1.7 * k, (on ? 7 : 5) * k, .14, 0, 0, now ? INK.amber : s.last ? INK.harm : INK.white, on ? .95 : now ? 1 - fell : .26); }
+}
 // s: see game.js, `display`
 export function draw(s, dt) {
   n = 0; const W = page.w, H = page.h, x = W / 2, y = H / 2; uView.value.set(W, H); uPx.value = W / renderer.domElement.width;
@@ -67,7 +73,7 @@ export function draw(s, dt) {
   else if (s.arm === 3) { bar(-o - 1, 3, 6.5, 1, -.62); bar(o + 1, 3, 6.5, 1, .62); bar(0, 16 + s.spread, 5, .9); bar(0, 23 + s.spread, 3.4, .9); }                                              // a roof, with marks below
   else { bar(-o, 0, 5.5, 1); bar(o, 0, 5.5, 1); bar(0, -o, 1, 5.5); bar(0, o, 1, 5.5); }
   mark.t += dt; if (mark.t < mark.life) { const k = mark.t / mark.life, big = calm ? 1 : 1 + .5 * Math.max(0, 1 - k / .14), a = k < .7 ? 1 : (1 - k) / .3, col = mark.kind === 'kill' ? INK.harm : mark.kind === 'head' ? INK.amber : mark.kind === 'weak' ? INK.glass : INK.white, w = mark.kind === 'kill' ? 2 : mark.kind === 'weak' ? .7 : mark.kind ? 1.6 : 1.2; for (let i = 0; i < 4; i++) { const t = Math.PI / 4 + i * Math.PI / 2, d = 16.7 * big; put(BAR, x + Math.cos(t) * d, y + Math.sin(t) * d, 7.5 * big, w, t, 0, 0, col, a); } }
-  if (s.boss) boss(s.boss, W, H, s.t); const far = Math.min(180, H * .37); blow.t += dt; if (blow.t < 1.1) { const t = blow.angle, R = far; put(BOW, x + Math.sin(t) * R, y - Math.cos(t) * R, 72, 7, t, R, .42, INK.harm, 1 - blow.t / 1.1); }
+  if (s.boss) boss(s.boss, W, H, s.t); else if (s.left) tally(s, W, dt); const far = Math.min(180, H * .37); blow.t += dt; if (blow.t < 1.1) { const t = blow.angle, R = far; put(BOW, x + Math.sin(t) * R, y - Math.cos(t) * R, 72, 7, t, R, .42, INK.harm, 1 - blow.t / 1.1); }
   for (const d of s.contacts) if (d.edge !== null) put(ARROW, x + Math.sin(d.edge) * far, y - Math.cos(d.edge) * far, 17, 7.5, d.edge, .24, 0, d.hot ? (calm || s.t * 11 % 2 < 1 ? INK.harm : INK.white) : INK.signal);
   // buttons
   const f = at.fire, r = at.reload, a = at.aim, k = at.strike; put(DOT, f.x, f.y, f.r, f.r, 0, 0, 0, s.firing ? INK.signal : INK.dark, s.firing ? .69 : .42); put(TICKS, f.x, f.y, f.r, f.r, 0, s.mag, s.rounds, s.rounds <= s.low ? INK.harm : INK.amber);
