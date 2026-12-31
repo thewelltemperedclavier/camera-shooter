@@ -19,7 +19,7 @@ Plain JavaScript with no build step: open `index.html` from any web server. The 
 - `view.js`: how the phone is held and where it points, keeping the game sideways, going dark for the moment the phone flips the page (it only does that with its portrait lock off), and lining the camera picture up with the phone's movement
 - `film.js`: the camera picture inside the 3D scene, people cut out of it so drones can go behind them, and the final film look
 - `scene.js`: the shared renderer, the light of the room (built from the camera as the phone turns), loading and painted materials
-- `arms.js`: the six guns and what each one does. `outlines.js`: their shapes on the buttons
+- `arms.js`: the six guns, what each one does, and the color of its display and buttons
 - `gun.js`: the guns and hands as you see them: aiming, recoil, reloading and changing
 - `cover.js`: the main screen: its painted layers put together live, with flickering fire, drifting smoke and sparks
 - `wall.js`: the plain wall behind the guns when you pick one

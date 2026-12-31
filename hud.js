@@ -20,8 +20,8 @@ vec4 over(vec4 a, vec4 b) { return a + b * (1. - a.a); }
 vec4 flat_(vec3 c, float a) { return vec4(c * a, a); }
 // ---- glass and metal, in light rather than screen colours
 const vec3 SUN = vec3(-.48, .7, .53);      // some light always comes from the upper left, so the buttons can be seen in a dark room
-vec3 behind(vec2 at) { vec2 u = vec2(at.x / uView.x, 1. - at.y / uView.y); return texture2D(t, u).rgb + texture2D(b, u).rgb * uBloom; }
-vec3 through(vec2 at, float s) { return min((behind(at) * 2. + behind(at + vec2(s, .4 * s)) + behind(at + vec2(-.4 * s, s)) + behind(at - vec2(s, .4 * s)) + behind(at + vec2(.4 * s, -s))) / 6., vec3(2.5)); }
+vec3 behind(vec2 at) { return texture2D(t, vec2(at.x / uView.x, 1. - at.y / uView.y)).rgb; }
+vec3 through(vec2 at, float s) { return min((behind(at) * 2. + behind(at + vec2(s, .4 * s)) + behind(at + vec2(-.4 * s, s)) + behind(at - vec2(s, .4 * s)) + behind(at + vec2(.4 * s, -s))) / 6. + texture2D(b, vec2(at.x / uView.x, 1. - at.y / uView.y)).rgb * uBloom, vec3(2.5)); }
 vec3 metal(vec3 n, vec3 v, float rough) { float d = max(dot(n, SUN), 0.); return min(roomShine(v, n, rough), vec3(2.)) * vec3(.5, .51, .54) + (vec3(.2, .207, .22) * (.1 + 1.1 * d * d) + vec3(1., .97, .92) * pow(max(dot(n, normalize(SUN + v)), 0.), 34.) * .8) * uDay; }
 vec3 smoke(float up) { return vec3(.27, .285, .29) * (1. + .3 * up); }
 // a round button. sunk: how far it is pressed in; well: a groove for a ring of light; zoom: how much larger things look through it; lit: light from inside
@@ -32,7 +32,7 @@ vec4 button(vec2 p, float R, float sunk, float well, float zoom, vec3 ink, float
     float q = min(r / ri, 1.), k = q * q * q * q * q; c = through(vAt - p + p * mix(1. / zoom, 1.24, k), 1.3 + 2.4 * k) * smoke(-p.y / R);
     c *= 1. - .5 * well * on(abs(r - ri + 4.1) - 3.2); c *= 1. - (.5 + .2 * sunk) * smoothstep(ri - 7. - 7. * sunk, ri + 2., length(p + vec2(-.57, -.82) * (2.5 + 2. * sunk)));
     c += ink * lit * (.05 + .42 * exp(-5. * q * q) + .3 * k);
-    c += roomShine(v, normalize(vec3(d * q * .8, 1.)), .12) * (.03 + .4 * k * q);
+    if (q > .5) c += roomShine(v, normalize(vec3(d * q * .8, 1.)), .12) * .43 * (k * q - .0156);
     float arc = smoothstep(.72, .87, q) * (1. - smoothstep(.9, .985, q)), s = dot(d, normalize(SUN.xy)); c += vec3(.92, .96, 1.) * arc * (pow(max(s, 0.), 4.) * .62 + pow(max(-s, 0.), 9.) * .2) * uDay * (1. - .5 * sunk); }
   if (r > ri - uPx) {
     float x = clamp((r - ri) / w, 0., 1.); vec3 n = normalize(vec3(d * 1.5 * (smoothstep(.5, 1., x) - 1. + smoothstep(0., .42, x)), 1.)), m = metal(n, v, .26) * (.55 + .45 * smoothstep(1., .82, x));
@@ -44,7 +44,7 @@ vec4 tile(vec2 p, vec2 h, float mine, float left, vec3 ink) {
   float x = abs(p.x) - h.x, y = abs(p.y) - h.y, z = (abs(p.x + p.y) - h.x - h.y + 9.) * .7071, d = max(max(x, y), z), w = 1.1; if (d > 5.) return vec4(0.);
   vec2 o = z > max(x, y) ? vec2(.7071) * sign(p.x + p.y) : x > y ? vec2(sign(p.x), 0.) : vec2(0., sign(p.y)); float e = smoothstep(-10. - w, -w, d), up = -p.y / h.y; vec3 v = normalize(vec3((vAt / uView * 2. - 1.) * vec2(-1., 1.) * uSpan, 1.)), c;
   c = through(vAt + o * e * e * 5., 2.) * smoke(up); c = mix(c, c * .6 + ink * (.035 + .15 * pow(max(-up, 0.), 1.5) + .1 * e * e), mine);
-  c += roomShine(v, normalize(vec3(o * vec2(1., -1.) * e * .8, 1.)), .14) * (.03 + .22 * e * e * e * e) + vec3(.92, .96, 1.) * .035 * uDay * smoothstep(.2, 1., up);
+  if (e > .3) c += roomShine(v, normalize(vec3(o * vec2(1., -1.) * e * .8, 1.)), .14) * .25 * (e * e * e * e - .0081); c += vec3(.92, .96, 1.) * .035 * uDay * smoothstep(.2, 1., up);
   vec2 q = p - vec2(-2.5, h.y - 5.); float l = h.x - 9.5, bar = on(rect(q, vec2(l, 1.))); c = mix(c, q.x + l < left * 2. * l ? ink * (.8 + .5 * mine) : c * .45 + .02, bar);
   if (d > -w - uPx) { vec3 m = metal(normalize(vec3(o * vec2(1., -1.) * .8, 1.)), v, .3); m = mix(mix(m, vec3(.3, .31, .31) * (.35 + .65 * uDay), .55), ink * 1.1 + .05, mine); c = mix(c, m, clamp(.5 + (d + w) / uPx, 0., 1.)); }
   return over(vec4(graded(c, outward(vec2(vAt.x / uView.x, 1. - vAt.y / uView.y))), 1.) * on(d), vec4(0., 0., 0., .38 * exp(-max(d, 0.) * .8) * smoothstep(5., 3., d))); }
