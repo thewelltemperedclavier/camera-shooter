@@ -43,7 +43,7 @@ export const LEVELS = [
   },
   {
     name: 'Infestation', note: 'The dead climb in through your windows', best: 'breach-best-infestation', foes: 'Zombies', ready: 'Room mapped. Night is falling', won: 'You made it to sunrise',
-    survive: 1000, medals: [3500, 7000, 11000],
+    survive: 1000, medals: [4000, 8000, 13000],
     waves: [
       { come: { shamble: 2, reach: 1 }, every: 1.7, hp: 90, apart: 1.7 },
       { come: { shamble: 3, reach: 1, drag: 1 }, every: 1.6, hp: 100, apart: 1.5, hole: 'few' },

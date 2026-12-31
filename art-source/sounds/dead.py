@@ -16,7 +16,7 @@ def trim(x,top=.03): e=np.abs(x)>top; a=int(np.argmax(e)); b=len(x)-int(np.argma
 def voice(x,g,shift=1.,deep=.55,low=.5,drive=1.8,room_=small,wet_=-13,fade=(.03,.16)):
     x=trim(norm(x)); y=rattle(x,g,g.uniform(28,40),deep); y=norm(throat(sat(norm(y),drive),shift))+under(x,g,low); y=squash(norm(y),-16,3,.004,.12,3); y=wide(ends(y,*fade)); y=np.concatenate([y,np.zeros((int(.25*R),2))]); return ends(wet(y,room_,wet_)[:len(y)],.002,.12)
 # (which recording, speed at the start and at the end, how the mouth is)
-MOANS=[('zombie',1,.9,.8,1.),('zombie',2,.86,.7,.92),('zombie',4,.74,.6,.95),('zombie',3,.66,.55,1.05),('zombie',5,.62,.5,.9),('zombie',4,1.0,.84,1.2),('zombie',2,1.02,.92,1.12),('zombie',1,.74,.62,.88)]
+MOANS=[('zombie',1,.9,.8,1.),('zombie',2,.86,.7,.92),('zombie',4,.74,.6,.95),('zombie',3,.66,.55,1.05),('zombie',5,.62,.5,.9),('zombie',4,.82,.68,.98),('zombie',2,1.02,.92,1.12),('zombie',1,.74,.62,.88)]
 def moan(i):
     g=np.random.default_rng(3000+i); k,j,a,b,s=MOANS[i]; x=bent(V(k,j),a,b,.8); x=x[:int(2.6*R)]; return voice(x,g,s,.5+.2*g.random(),.55)
 def lunge(i):      # it throws itself at you
@@ -91,6 +91,7 @@ def bellnote(f,sec,g):      # a large cracked bell
 def wave(last=0):      # the next ones are coming
     sec=3.4+.6*last; n=int(sec*R); t=tm(n); g=np.random.default_rng(3520+last); m=np.zeros((n,2)); at=.62; k=int(at*R); sw=shape(bp(noise(k,g,True),200,2600,1),(np.arange(k)/k)**3.2); put(m,sw,0,-9); put(m,wide(lp(V('zombie',1)[::-1][:k],1600))*((np.arange(min(k,len(V('zombie',1))))/k)**2)[:,None],0,-12)
     for q,(a,v) in enumerate(((at,0),)+(((at+.62,-1.),) if last else ())): put(m,wide(norm(bellnote(73.4 if q==0 else 69.3,2.7,g))),a,-3+v); put(m,norm(rec(H+f"drum-{'massive' if last else 'big'}.flac",0,2.2,.75)),a,-3+v); put(m,norm(rec(B+'boom-hit-medium.flac',0,1.5,.8)),a,-8+v)
+    if last: b=brute(1); put(m,wet(np.concatenate([b,np.zeros((R,2))]),crypt,-4),at+.75,-7,-.2)      # and something large answers
     return ends(wet(m,crypt,-10)[:n],.02,1.1)
 def dawn():      # the sun is up: a warm chord opens, birds, a rooster
     sec=6.2; n=int(sec*R); t=tm(n); g=np.random.default_rng(3540); m=np.zeros((n,2))
@@ -98,7 +99,7 @@ def dawn():      # the sun is up: a warm chord opens, birds, a rooster
         a=.12*q; l=n-int(a*R); u=tm(l); v=sum(np.sin(2*np.pi*f*c*u*(1+.0011*d)+g.uniform(0,6))*c**-1.35 for c in range(1,7) for d in (-1,1)); e=np.minimum(1,u/1.3)*np.exp(-np.maximum(0,u-2.8)/1.3); put(m,wide(lp(shape(v,e),900+2600*q/6)),a,-15-1.2*q,(-1)**q*.35)
     m=norm(m)*.8; b=wide(norm(rec(OG+'bird-2.mp3',0,None,1.))); put(m,wet(b,yard,-8),1.7,-13,-.5); put(m,wet(wide(norm(rec(OG+'bird-4.mp3',0,None,1.))),yard,-8),3.,-15,.55); put(m,wet(wide(lp(norm(rec(FS+'rooster-2.mp3',0,None,.97)),3200)),yard,-2),2.2,-14,.3); return ends(wet(m,hall,-12)[:n],.03,1.4)
 def thunder(i):
-    x=wide(norm(rec(OG+'thunder-1.mp3',[0,.35][i],None,[.82,.68][i]))); n=min(len(x),int(4.8*R)); m=lp(x[:n],[1500,800][i],1); return ends(wet(m,yard,-12)[:n],[.004,.25][i],1.4)
+    x=wide(norm(rec(OG+'thunder-1.mp3',[0,.35][i],None,[.82,.68][i]))); n=min(len(x),int(4.8*R)); m=lp(x[:n],[2800,900][i],1); g=np.random.default_rng(3560+i); k=int(.9*R); c=noise(k,g,True)*(np.random.default_rng(5).random((k,1))**24); put(m,shape(bp(c,600,3800,1),np.exp(-tm(k)/.22)),.0,-9 if not i else -20); return ends(wet(m,yard,-12)[:n],[.004,.25][i],1.4)
 def all_dead():
     for i in range(8): out(f'moan{i}',moan(i),-15)
     for i in range(4): out(f'lunge{i}',lunge(i),-12.5)
@@ -118,7 +119,7 @@ def all_dead():
     for i in range(3): out(f'claw{i}',claw(i),-12)
     for i in range(4): out(f'foot{i}',foot(i),-23)
     for i in range(2): out(f'drag{i}',foot(i,1),-24)
-    out('night',night(),-23); out('dusk',dusk(),-12); out('wave',wave(),-12); out('wavelast',wave(1),-11); out('dawn',dawn(),-13)
+    out('night',night(),-23); out('dusk',dusk(),-14); out('wave',wave(),-12); out('wavelast',wave(1),-11); out('dawn',dawn(),-13)
     for i in range(2): out(f'thunder{i}',thunder(i),-15)
 if __name__=='__main__':
     import sys, pack; pack.LOOPS.add('night'); all_dead(); pack.pack(sys.argv[1],dict(OUT),'sounds3','5',[n for n in OUT if not n.startswith(('night','dusk','wave','dawn','thunder'))])

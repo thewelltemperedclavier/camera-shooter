@@ -68,7 +68,7 @@ const can = { wall, scouts, darts, crawlers, gunship, lightsOut };      // what 
 // ---- the dead: wave after wave
 let crowd = [], comeIn = 0, waveFor = 0, pause = 0, boarded = false, wantNight = 0, sun = 0, bolt = 9, boltIn = 0;      // crowd: who still comes in this wave. bolt: seconds since the last lightning
 // The room is measured, and night falls.
-function nightfall() { wantNight = 1; pause = 5; boltIn = 9; events.nightfall(); }
+function nightfall() { floor.learn(); wantNight = 1; pause = 5; boltIn = 9; events.nightfall(); }      // the fog lies on the floor, so that has to be known now
 // The windows are nailed shut. They are looked for only now, so that as much as possible of the room is known.
 function shutters() {
   boarded = true; floor.learn(); const list = gates.windows().slice(0, WAVES.windows), ready = Math.max(0, ...list.map((w, i) => gates.board(w, events, .12 + i * .28).ready)); if (list.length) lightning(.8); pause = ready + 1.1; tell(list.length > 1 ? 'Your windows are boarded up' : list.length ? 'Your window is boarded up' : 'Hold out until sunrise', 2600);
