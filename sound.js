@@ -77,7 +77,7 @@ export const wall = at => { play(any('wall', 5), { at, rate: rand(.92, 1.08) });
 export const metal = (at, weak = false) => { play(any('metal', 5), { at, rate: weak ? rand(1.25, 1.45) : rand(.93, 1.07), gain: weak ? .7 : 1 }); };
 
 // ---- the drones
-export const charge = (at, big) => { if (big) { chargeBig(at); return; } play('charge', { at, follow: true }); };
+export const charge = (at, big) => { if (big) { chargeBig(at, big); return; } play('charge', { at, follow: true }); };
 export const fire = at => { play(any('cannon', 3), { at, gain: 1.35, rate: rand(.96, 1.04) }); };
 export const pass = at => { play(any('flyby', 3), { at, near: 9, rate: rand(.95, 1.05) }); };      // a shot coming in, just before it lands
 export const fizz = at => { play(any('fizz', 2), { at, rate: rand(.94, 1.06) }); };
@@ -103,7 +103,7 @@ export const more = {
   burst: at => { if (!ac || ac.currentTime - burstAt < .06) return; burstAt = ac.currentTime; at2('gunburst', at, { near: 7 }); }, rocket: at => at2('launch', at, { near: 7 }), blast: at => at2('blast', at, { near: 8, fade: .4 }),
   power: on => { play(on ? 'powerdown' : 'powerup'); if (on) play('switch', { wait: .55, pan: .2 }); }, scanned: () => play('scan', { rate: rand(.97, 1.03) }), mapped: () => play('mapped'), bossDown: () => play('cleared', { wait: 1.9 }),
 };
-export const chargeBig = at => at2('charge2', at, { follow: true, near: 8, fade: .5 });
+export const chargeBig = (at, time) => at2('charge2', at, { follow: true, near: 8, fade: .5, rate: 1, from: Math.max(0, (clips.charge2?.duration ?? 0) - time) });      // it ends as the core goes off
 
 let skip = 0, since = 0;
 export function step(drones, dt) {

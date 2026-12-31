@@ -2,7 +2,7 @@
 // Positions are in metres round the phone. Turning the phone turns the view.
 import * as THREE from './vendor/three.module.js';
 import { stage, lens, painted, picture, model, light, calm } from './scene.js';
-import { fireball, puff, flare, spark, sparks, tracer, hole, clearEffects, stepEffects, rand } from './effects.js';
+import { fireball, puff, flare, spark, sparks, tracer, hole, clearEffects, stepEffects, rand, keepOff } from './effects.js';
 import { lamp, glow, shade, wave, onScreen, view, spot as wallColor } from './film.js';
 import { look, hasMotion } from './view.js';
 import { shape, bounce, facing, reach } from './shape.js';
@@ -164,7 +164,7 @@ export function step(dt, t, events) {
     if (k >= 1) { missiles.splice(i, 1); if (d.alive) { if (d.doomed) d.die(1.3); else { explode(m.b, 1.3); d.hurt(400, m.b, 'blast'); } } m.landed?.(d); }
   }
   for (const w of pieces) if (w.visible) {
-    w.v.y -= 6.5 * dt; w.v.multiplyScalar(Math.exp(-dt * .35)); w.position.addScaledVector(w.v, dt); if (shape.on && bounce(w.position, .1, n0)) { const into = w.v.dot(n0); if (into < 0) { if (into < -1.5) sparks(w.position, 5, 2.4, { life: .3, color: [7, 3.4, 1], push: n0.clone() }); w.v.addScaledVector(n0, -into * 1.35).multiplyScalar(.62); w.spin.multiplyScalar(.55); } } w.rotateX(w.spin.x * dt); w.rotateY(w.spin.y * dt); w.rotateZ(w.spin.z * dt); w.left -= dt; const k = w.left / w.life; w.heat.value = Math.max(0, k * 1.5 - .55); w.smoke -= dt;
+    w.v.y -= 6.5 * dt; w.v.multiplyScalar(Math.exp(-dt * .35)); w.position.addScaledVector(w.v, dt); keepOff(w.position, w.v, 1.6); if (shape.on && bounce(w.position, .1, n0)) { const into = w.v.dot(n0); if (into < 0) { if (into < -1.5) sparks(w.position, 5, 2.4, { life: .3, color: [7, 3.4, 1], push: n0.clone() }); w.v.addScaledVector(n0, -into * 1.35).multiplyScalar(.62); w.spin.multiplyScalar(.55); } } w.rotateX(w.spin.x * dt); w.rotateY(w.spin.y * dt); w.rotateZ(w.spin.z * dt); w.left -= dt; const k = w.left / w.life; w.heat.value = Math.max(0, k * 1.5 - .55); w.smoke -= dt;
     if (w.smoke < 0 && k > .25) { w.smoke = .045; puff(w.position, rand(.26, .42), { v: V(0, .25, 0), life: rand(.6, 1), alpha: .6, ember: Math.max(0, k * 2 - 1) * 1.6, tint: [.13, .12, .115], from: .5 }); if (k > .55) flare({ pos: w.position, size: .42 * k, life: .09, color: [1.6 * k, .42 * k, .06 * k] }); } w.scale.setScalar(w.big * Math.min(1, k * 5)); if (w.left < 0) w.visible = false;
   }
   // light from the explosions, on drones, gun and the room itself

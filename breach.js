@@ -5,7 +5,7 @@ import * as THREE from './vendor/three.module.js';
 import { stage, painted, picture, light, calm, room, ROOM_GLSL } from './scene.js';
 import { holes, glow, wave, spot as wallColor, onScreen, view } from './film.js';
 import { shape, toward, reach, facing, flatness, isKnown, bounce } from './shape.js';
-import { puff, spark, sparks, flare, fireball, rand } from './effects.js';
+import { puff, spark, sparks, flare, fireball, rand, keepOff } from './effects.js';
 
 const V3 = THREE.Vector3, V = (x = 0, y = 0, z = 0) => new V3(x, y, z), UP = V(0, 1, 0), X = V(1, 0, 0), MAX = 3;
 const edge = (a, s) => 1 + .12 * Math.sin(a * 3 + s) + .08 * Math.sin(a * 5 + s * 2.1) + .06 * Math.sin(a * 9 + s * 3.7) + .045 * Math.sin(a * 17 + s * 5.3) + .03 * Math.sin(a * 29 + s * 7.1);      // the same as in film.js
@@ -16,9 +16,9 @@ const fire = { value: new V3(1, .42, .13) }, look = { uCity: { value: null }, uF
 // ---- cracks: red says where one is, green how soon it shows
 function crackPicture() {
   const N = 512, k = document.createElement('canvas'); k.width = k.height = N; const g = k.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, N, N); g.lineCap = 'round';
-  const run = (x, y, way, long, wide, soon) => { for (let l = 0; l < long;) { const s = rand(7, 19); way += rand(-.5, .5); const nx = x + Math.cos(way) * s, ny = y + Math.sin(way) * s; g.strokeStyle = `rgb(255,${Math.round(255 * soon)},0)`; g.lineWidth = wide * (1 - l / long) + .8; g.beginPath(); g.moveTo(x, y); g.lineTo(nx, ny); g.stroke(); if (wide > 1.2 && Math.random() < .3) run(nx, ny, way + rand(.5, 1.1) * (Math.random() < .5 ? -1 : 1), (long - l) * rand(.3, .6), wide * .55, soon * .72); x = nx; y = ny; l += s; } };
-  for (let i = 0; i < 12; i++) { const w = i / 12 * 6.283 + rand(-.2, .2); run(N / 2, N / 2, w, rand(130, 245), rand(2.6, 4.6), 1); }
-  for (const r of [52, 88, 135]) for (let i = 0; i < 7; i++) if (Math.random() < .7) { const w = rand(0, 6.283); run(N / 2 + Math.cos(w) * r, N / 2 + Math.sin(w) * r, w + 1.57, r * rand(.5, .9), 1.7, .8); }
+  const run = (x, y, way, long, wide, soon) => { for (let l = 0; l < long;) { const s = rand(7, 19); way += rand(-.5, .5); const nx = x + Math.cos(way) * s, ny = y + Math.sin(way) * s; g.strokeStyle = `rgb(255,${Math.round(255 * soon)},0)`; g.lineWidth = wide * (1 - l / long) + .55; g.beginPath(); g.moveTo(x, y); g.lineTo(nx, ny); g.stroke(); if (wide > 1.2 && Math.random() < .3) run(nx, ny, way + rand(.5, 1.1) * (Math.random() < .5 ? -1 : 1), (long - l) * rand(.3, .6), wide * .55, soon * .72); x = nx; y = ny; l += s; } };
+  for (let i = 0; i < 13; i++) { const w = i / 13 * 6.283 + rand(-.2, .2); run(N / 2, N / 2, w, rand(120, 245), rand(1.5, 3.1), 1); } for (let i = 0; i < 26; i++) { const w = rand(0, 6.283), r = rand(18, 120), x = N / 2 + Math.cos(w) * r, y = N / 2 + Math.sin(w) * r, k = rand(2, 6) * (1.3 - r / 130); g.fillStyle = 'rgb(255,215,0)'; g.beginPath(); for (let j = 0; j < 6; j++) { const b = j / 6 * 6.283, q = k * rand(.5, 1.2); g.lineTo(x + Math.cos(b) * q * 1.4, y + Math.sin(b) * q); } g.fill(); }      // and chips that came off
+  for (const r of [52, 88, 135]) for (let i = 0; i < 7; i++) if (Math.random() < .7) { const w = rand(0, 6.283); run(N / 2 + Math.cos(w) * r, N / 2 + Math.sin(w) * r, w + 1.57, r * rand(.5, .9), 1.2, .8); }
   const t = new THREE.CanvasTexture(k); t.anisotropy = 4; return t;
 }
 
@@ -95,13 +95,13 @@ export function step(dt, t) {
   if (!bricks?.visible) return; let moved = false;
   lumps.forEach((l, i) => {
     if (l.awake) { moved = true; l.age += dt; l.v.y -= 13 * dt; l.p.addScaledVector(l.v, dt); const w = l.w.length(); if (w > .01) l.q.premultiply(tq.setFromAxisAngle(a.copy(l.w).divideScalar(w), w * dt));
-      if (l.age > .12 && bounce(l.p, .09, n0)) { const into = l.v.dot(n0); if (into < 0) { if (into < -2.2 && l.knocks++ < 2) breaches.at(-1)?.events.brick?.(l.p, -into); l.v.addScaledVector(n0, -into * 1.32).multiplyScalar(.66); l.w.multiplyScalar(.6).add(b.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(-into * .5)); } if (n0.y > .5 && l.v.lengthSq() < .5 || l.age > 7) l.awake = false; } }
+      keepOff(l.p, l.v, 1.3); if (l.age > .12 && bounce(l.p, .09, n0)) { const into = l.v.dot(n0); if (into < 0) { if (into < -2.2 && l.knocks++ < 2) breaches.at(-1)?.events.brick?.(l.p, -into); l.v.addScaledVector(n0, -into * 1.32).multiplyScalar(.66); l.w.multiplyScalar(.6).add(b.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(-into * .5)); } if (n0.y > .5 && l.v.lengthSq() < .5 || l.age > 7) l.awake = false; } }
     M.compose(l.p, l.q, l.on ? l.size : S.set(0, 0, 0)); if (l.awake || !l.set || l.set !== l.on) { bricks.setMatrixAt(i, M); l.set = l.on; moved = true; }
   });
   if (moved) bricks.instanceMatrix.needsUpdate = true;
 }
 // Does a shot this way fly out through a hole?
-export function through(d) { for (const q of breaches) { if (q.open < .5) continue; const k = q.pos.dot(q.n) / d.dot(q.n); if (!(k > 0)) continue; a.copy(d).multiplyScalar(k).sub(q.pos); const x = a.dot(q.side), y = a.dot(q.high); if (Math.hypot(x, y) < q.R * edge(Math.atan2(y, x), q.seed) * .96) return true; } return false; }
+export function through(d) { for (const q of breaches) { if (q.open < .5) continue; const k = q.pos.dot(q.n) / d.dot(q.n); if (!(k > 0) || reach(d) < k * .74) continue; a.copy(d).multiplyScalar(k).sub(q.pos); const x = a.dot(q.side), y = a.dot(q.high); if (Math.hypot(x, y) < q.R * edge(Math.atan2(y, x), q.seed) * .96) return true; } return false; }
 // Is a hole behind this part of the screen, further away than `dist`? Then a person there has to be cut out.
 export function behind(x0, y0, x1, y1, dist) { for (const q of breaches) { if (q.pos.length() < dist) continue; onScreen(q.pos, a); if (a.z < 0) continue; const m = q.R * 1.7 / a.z / view.y / 2; if (a.x > x0 - m && a.x < x1 + m && a.y > y0 - m && a.y < y1 + m) return true; } return false; }
 export function rehearse(on) { if (!bricks) return; if (on) { begin({ d: V(0, 0, -1), far: 5, n: V(0, 0, 1) }, .95, {}, null, .001); step(.02, 0); step(.02, 0); } else clear(); }

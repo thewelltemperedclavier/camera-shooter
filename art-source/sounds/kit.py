@@ -23,7 +23,7 @@ def bell(x, f, gain, q=1.):      # one round bump or dip in the tone
 def tm(n): return np.arange(n)/R
 def shape(x, e): return x*(e[:, None] if x.ndim == 2 else e)
 def fall(n, tau, hold=0): t = tm(n); return np.exp(-np.maximum(0, t-hold)/tau)
-def ends(x, a=.0005, b=.01): n = len(x); e = np.ones(n); i = max(1, int(a*R)); j = max(1, int(b*R)); e[:i] = np.linspace(0, 1, i); e[-j:] *= np.linspace(1, 0, j)**1.5; return shape(x, e)
+def ends(x, a=.0005, b=.01): n = len(x); e = np.ones(n); i = max(1, min(n, int(a*R))); j = max(1, min(n, int(b*R))); e[:i] = np.linspace(0, 1, i); e[-j:] *= np.linspace(1, 0, j)**1.5; return shape(x, e)
 def sat(x, drive): return np.tanh(x*drive)/np.tanh(drive)
 def squash(x, thr=-18, ratio=4, att=.001, rel=.06, make=0):      # a compressor
     from scipy.ndimage import maximum_filter1d

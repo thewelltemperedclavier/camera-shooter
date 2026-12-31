@@ -43,7 +43,7 @@ vec3 shine(vec3 c, vec3 P, vec3 N, vec3 d, float far) {      // c: light from th
   vec3 skin = min(c / (uMean * 2.4 + .035), vec3(1.)), add = vec3(0.); float shadow = 1.;
   for (int i = 0; i < ${SHADES}; i++) { if (i >= uShadeN) break; vec4 e = uShade[i]; float r = abs(e.w); vec3 L = e.xyz - P; float q = dot(L, L); shadow *= 1. - min(.72, r * r / (q + r * r * .25) * max(0., dot(N, L) / sqrt(q) * .85 + .1) * .8); if (e.w > 0. && N.y > .2 && L.y > 0.) { float w = r * (.8 + L.y * .22); shadow *= 1. - .55 * exp(-dot(L.xz, L.xz) / (w * w)) / (1. + L.y * .28) * N.y; } }
   c *= shadow; vec3 night = vec3(dot(c, vec3(.2126, .7152, .0722))) * vec3(.42, .6, 1.) * .045 + c * .012; c = mix(c, night, uDark);
-  if (uTorch.w > 0.) { float m = dot(d, uTorch.xyz), k = smoothstep(.915, .985, m) * .75 + smoothstep(.975, .998, m) * .7 + smoothstep(.6, .95, m) * .05; add += vec3(1., .95, .86) * k * uTorch.w * max(.12, dot(N, -d)) / (.55 + far * far * .028); }
+  if (uTorch.w > 0.) { float m = dot(d, uTorch.xyz), k = smoothstep(.915, .985, m) * .75 + smoothstep(.975, .998, m) * .7 + smoothstep(.6, .95, m) * .05; add += vec3(1., .95, .86) * k * uTorch.w * max(.12, dot(N, -d)) / (.8 + far * far * .022); }
   for (int i = 0; i < ${GLOWS}; i++) { if (i >= uGlowN) break; vec3 L = uGlow[i].xyz - P; float q = dot(L, L); add += uGlowColor[i] * uGlow[i].w * max(0., dot(N, L) / sqrt(q) * .86 + .14) / (.3 + q); }
   return c + skin * add; }
 vec3 scanned(vec3 c, vec3 P, vec3 N, float far) {      // the lines that run over the room when it is measured
@@ -54,13 +54,13 @@ const WITH_RAY = 'varying vec3 vRay; uniform mat3 uLook; uniform vec2 uSpan; ';
 const flatLook = new THREE.ShaderMaterial({ uniforms: shown, depthWrite: false, vertexShader: ACROSS + 'void main() { vUv = position.xy * .5 + .5; vPic = uPic * vec3(position.xy, 1.); gl_Position = vec4(position.xy, .99999, 1.); }', fragmentShader: PICTURE + FLAT + 'void main() { gl_FragColor = vec4(lit(vUv), 1.); }' });
 const solidLook = new THREE.ShaderMaterial({ uniforms: { ...shown, ...solid }, vertexShader: ACROSS + WITH_RAY + 'void main() { vUv = position.xy * .5 + .5; vPic = uPic * vec3(position.xy, 1.); vRay = uLook * vec3(position.xy * uSpan, -1.); gl_Position = vec4(position.xy, .5, 1.); }', fragmentShader: PICTURE + SOLID + `
 void main() {
-  vec3 d = normalize(vRay); vec4 s = texture2D(uShape, round_(d)); float far = uScale / max(s.r, .02); vec3 P = d * far, N = normalize(s.gba + vec3(0., 1e-4, 0.)), c = caught(); float heat = 0., cracked = 0.;
+  vec3 d = normalize(vRay); vec4 s = texture2D(uShape, round_(d)); float far = uScale / max(s.r, .02); vec3 P = d * far, N = normalize(s.gba + vec3(0., 1e-4, 0.)), c = caught(); float heat = 0., cracked = 0., chipped = 0.;
   for (int i = 0; i < ${HOLES}; i++) {
-    if (i >= uHoleN) break; vec4 h = uHole[i], n = uHoleFace[i], f = uHoleForm[i]; vec3 q = P - h.xyz; float R = h.w, off = dot(q, n.xyz); if (abs(off) > R * .55 || dot(q, q) > R * R * 9.) continue;
+    if (i >= uHoleN) break; vec4 h = uHole[i], n = uHoleFace[i], f = uHoleForm[i]; float R = h.w, on = dot(d, n.xyz); if (on > -.06) continue; on = dot(h.xyz, n.xyz) / on; vec3 q = d * on - h.xyz; if (far < on * .74 || dot(q, q) > R * R * 9.) continue;      // where the line of sight meets the wall. A curtain just before it goes too, a chair well before it stays.
     vec3 side = normalize(cross(abs(n.y) > .8 ? vec3(1., 0., 0.) : vec3(0., 1., 0.), n.xyz)), high = cross(n.xyz, side); vec2 p = vec2(dot(q, side), dot(q, high)); float r = length(p) / R, a = atan(p.y, p.x), e = edgeOf(a, n.w);
-    if (r < e * f.x) discard; float k = texture2D(uCrack, p / R * .2 + .5).r * smoothstep(f.y * 2.4, f.y * 1.5, r + (1. - texture2D(uCrack, p / R * .2 + .5).g) * .5); cracked = max(cracked, k); heat = max(heat, k * f.z * .3 * smoothstep(1.9, .6, r));
+    if (r < e * f.x) discard; vec2 at = p / R * .2 + .5; vec2 t = texture2D(uCrack, at).rg; float shown = smoothstep(f.y * 2.4, f.y * 1.5, r + (1. - t.g) * .5), k = t.r * shown; cracked = max(cracked, k); chipped = max(chipped, (texture2D(uCrack, at + vec2(-.0022, .003)).r * shown - k)); heat = max(heat, k * f.z * .3 * smoothstep(1.9, .6, r));
     if (f.x > 0.) { float x = r - e * f.x; c *= mix(vec3(.16, .13, .11), vec3(1.), smoothstep(-.02, .5, x)) ; heat = max(heat, f.z * exp(-x * 13.) * .3); } }
-  c *= 1. - cracked * .88; c = shine(c, P, N, d, far) + vec3(3.2, .75, .1) * heat; if (uScan >= 0.) c = scanned(c, P, N, far);
+  c *= (1. - cracked * .84) * (1. + max(0., chipped) * .3); c = shine(c, P, N, d, far) + vec3(3.2, .75, .1) * heat; if (uScan >= 0.) c = scanned(c, P, N, far);
   gl_FragColor = vec4(c, 1.); gl_FragDepth = deep(far / length(vRay)); }` });
 export const holes = solid;                                 // breach.js fills in the holes
 const picture = new THREE.Mesh(wideTriangle, flatLook);
