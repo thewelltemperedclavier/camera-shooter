@@ -6,13 +6,13 @@ import * as breach from './breach.js';
 import { setOpenings } from './crawl.js';
 import * as world from './world.js';
 import { mood } from './film.js';
-import { hasMotion, field, face, fold } from './view.js';
+import { hasMotion, field, face, fold, WIDE } from './view.js';
 import { light, room, calm } from './scene.js';
 import { rand } from './effects.js';
 
 // ---- Rules, easy to change
 export const LENGTH = 105;                                    // seconds, after the scan
-const HP = { scout: 75, crawler: 60, gunship: 1700 }, ENOUGH = { round: 14, half: 10 }, PATIENCE = 16;      // parts of the room, out of 24 all round or 12 in front, to scan before it starts, and the longest wait for that
+const HP = { scout: 75, crawler: 60, gunship: 1700 }, ENOUGH = { round: 14, half: 8 }, PATIENCE = 16;       // parts of the room, out of 24 all round or 10 in front, to scan before it starts, and the longest wait for that
 const PLAN = [
   [1.4, () => wall(.3, .95, q => scouts(2, q))],
   [7, () => darts(2)],
@@ -44,9 +44,11 @@ export function end() { state.phase = 'off'; state.boss = null; walls.shape.on =
 // All of it drawn once out of sight, so nothing stutters the first time.
 export function rehearse(on) { foes.rehearse(on); breach.rehearse(on); if (!on) world.reset(); }
 
-// In 180, the half that is played in is the one they have shown most of, near where they started. Returns how many of its 12 parts are measured.
+// In front only: what is played in is the part of the room they have shown most of, near where they started. Returns how many of its 10 parts
+// are measured.
+const PARTS = 2 * Math.round(WIDE / Math.PI * 12);
 function middle() {
-  let top = -99, seen = 0; for (let i = 0; i < 24; i++) { let n = 0; for (let k = 0; k < 12; k++) n += state.around[(i + k) % 24]; const to = (i + 6) / 12 * Math.PI - Math.PI, off = Math.abs(Math.atan2(Math.sin(to - start), Math.cos(to - start))) / Math.PI * 12, v = n - off * .6; if (v > top) { top = v; seen = n; field.front = to; } } return seen;
+  let top = -99, seen = 0; for (let i = 0; i < 24; i++) { let n = 0; for (let k = 0; k < PARTS; k++) n += state.around[(i + k) % 24]; const to = (i + PARTS / 2) / 12 * Math.PI - Math.PI, off = Math.abs(Math.atan2(Math.sin(to - start), Math.cos(to - start))) / Math.PI * 12, v = n - off * .6; if (v > top) { top = v; seen = n; field.front = to; } } return seen;
 }
 
 // ---- the light in the room. dark: 0 to 1. In the dark there is a flashlight on the gun.

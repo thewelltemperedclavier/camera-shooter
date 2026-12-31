@@ -16,7 +16,7 @@ vec2 round_(vec3 d) { return vec2(atan(d.x, -d.z) * .15915494 + .5, asin(clamp(d
 let worker = null, loading = null, map = null, faces = null, grid = null, known = null, pixels = null, away = false, lastAsk = 0, took = 300, strips = [], nextId = 1;
 export function load(onProgress = () => {}) {
   return loading ??= new Promise((ok, no) => {
-    const parts = {}, give = why => { worker?.terminate(); worker = null; loading = null; no(new Error(why)); }; try { worker = new Worker(new URL('surveyor.js?v=10', document.baseURI)); } catch (e) { give(String(e)); return; }
+    const parts = {}, give = why => { worker?.terminate(); worker = null; loading = null; no(new Error(why)); }; try { worker = new Worker(new URL('surveyor.js?v=11', document.baseURI)); } catch (e) { give(String(e)); return; }
     worker.onerror = e => give(e.message); let up = false;
     worker.onmessage = ({ data: m }) => {
       if (m.type === 'loading') { parts[m.file] = m.part; onProgress(Math.min(99, Math.round(Object.values(parts).reduce((a, b) => a + b, 0) * 100))); }

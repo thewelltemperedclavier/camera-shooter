@@ -4,7 +4,7 @@ A first-person shooter played through your phone's camera, held sideways. The ca
 
 There are four guns, and you can change between them at any time: a rifle, a shotgun, a rail gun that shoots through everything in line, and a launcher whose grenades bounce off your walls.
 
-On the start screen you also choose whether enemies come from the half in front of you (180°) or from all round (360°).
+On the start screen you also choose whether enemies stay in front of you, within 140°, or come from all round (360°).
 
 Level 1 is 60 seconds of drones. In level 2 the game first measures the shape of the room from the camera picture, then the machines break in through its walls: drones, diving darts, crawlers that run over the real walls and furniture, and a gunship at the end.
 

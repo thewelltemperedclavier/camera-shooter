@@ -27,7 +27,7 @@ const part = (name, material) => new THREE.Mesh(G[name], material), hide = x => 
 // Somewhere free in the room round a direction: not closer than `lo`, not further than `hi`, with room for all of something with
 // radius r, `tall` times as high as it is wide.
 export function freeSpot(turn, spread, lo, hi, out, up = [-.07, .2], r = .72, tall = .6) {
-  let best = -9; for (let i = 0; i < 14; i++) { toward(fold(turn + rand(-spread, spread), .3), rand(up[0], up[1]), dir); const far = space(dir, r, tall); if (far > best) { best = far; out.copy(dir).multiplyScalar(clamp(rand(lo, hi), 1.5, Math.max(1.5, far))); } if (far > lo) break; } return out;
+  let best = -9; for (let i = 0; i < 14; i++) { toward(fold(turn + rand(-spread, spread), (r + .3) / lo), rand(up[0], up[1]), dir); const far = space(dir, r, tall); if (far > best) { best = far; out.copy(dir).multiplyScalar(clamp(rand(lo, hi), 1.5, Math.max(1.5, far))); } if (far > lo) break; } return out;
 }
 // Just inside the room in front of a hole, where a machine is once all of it has come through.
 const inFront = (door, how, r, tall, out) => { out.copy(door.pos).addScaledVector(door.n, how); const l = out.length(); dir.copy(out).divideScalar(l); return out.setLength(clamp(space(dir, r, tall), 1.8, l)); };
@@ -66,7 +66,7 @@ function think(s, dt, t) {
 // Looks for something to hide behind near a direction: k.hide is behind it, k.peek beside or above it, in full view.
 function shelter(k, here) {
   let tries = 0; for (const x of cover(performance.now())) {
-    if (angle(x.turn, here) > 1.1 || angle(x.turn, view()) > 1.5 || !inField(x.turn, .3)) continue; if (++tries > 8) break; const far = Math.min(x.far - BODY - .3, x.near + 1.5), out = (x.dy ? .62 : .95) / far, back = (x.dy ? .55 : .8) / far;
+    if (angle(x.turn, here) > 1.1 || angle(x.turn, view()) > 1.5 || !inField(x.turn, .42)) continue; if (++tries > 8) break; const far = Math.min(x.far - BODY - .3, x.near + 1.5), out = (x.dy ? .62 : .95) / far, back = (x.dy ? .55 : .8) / far;
     toward(x.turn + x.dx * out, x.rise + x.dy * out + (x.dx ? .03 : 0), dir); const free = space(dir, BODY + .05, FLAT); if (free < x.near + .35) continue; k.peek.copy(dir).multiplyScalar(Math.min(far, free)); toward(x.turn - x.dx * back, x.rise - x.dy * back + (x.dx ? .03 : 0), k.hide).multiplyScalar(far); return true;
   } return false;
 }

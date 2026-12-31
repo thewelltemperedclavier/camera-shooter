@@ -56,7 +56,7 @@ function pick(i, quiet) {
 }
 row(document.querySelector('#pick .guns'), (b, i) => b.addEventListener('click', () => { if (i !== chosen) pick(i); })); row($('guns'), (b, i) => b.addEventListener('pointerdown', e => { e.preventDefault(); if (playing) change(i); })); pick(chosen, true);
 
-// ---- 180 or 360: whether they come from the half in front of the player only, or from all round
+// ---- whether they come from in front of the player only, or from all round
 function around(half, quiet) { view.field.half = half; document.querySelectorAll('#field button').forEach(b => b.setAttribute('aria-pressed', !!b.dataset.half === half)); if (!quiet) try { localStorage.setItem('camera-shooter-half', half ? '1' : ''); } catch { /* private mode */ } }
 document.querySelectorAll('#field button').forEach(b => b.addEventListener('click', () => { sfx.unlock(); sfx.dry(); around(!!b.dataset.half); })); { let half = false; try { half = !!localStorage.getItem('camera-shooter-half'); } catch { /* private mode */ } around(half, true); }
 
