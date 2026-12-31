@@ -38,7 +38,7 @@ export class Foe {
 // Ends something that is frozen solid. What breaks makes others close to it colder.
 function crumble(f, dir = null) { cold.shatter(f, dir); f.crumbles?.(); const at = f.pos.clone(); f.gone(); f.broken = true; for (const o of foes) if (o !== f && o.alive && !o.doomed && o.pos.distanceTo(at) < cold.RULES.near * (f.size + o.size)) cold.chill(o, cold.RULES.spreads); }
 // Damage from a shot or a blast. Returns true when that is the end of it.
-const harm = (f, damage, at, part, dir = null) => { if (f.iced > 0) { crumble(f, dir); return true; } return f.hurt(damage, at, part); };
+const harm = (f, damage, at, part, dir = null) => { if (f.iced > 0) { crumble(f, dir); return true; } return f.hurt(damage * (1 + f.cold * cold.RULES.brittle), at, part); };
 
 // ---- the drone: painted hull, four fans, a sensor eye and lit emitters. Its pieces fly apart when it is destroyed.
 const MAX = 6, DRONE_R = .62, SIZE = 1.18, PARTS = ['body', 'arm0', 'arm1', 'arm2', 'arm3'];

@@ -13,6 +13,7 @@ export const RULES = {
   solid: 4.4,                  // seconds something stays frozen solid
   warms: .15,                  // how much of the cold leaves it in a second
   slows: .62, strong: .52,     // how much slower it is just before it freezes. The gunship and a brute never freeze solid, they only get this much slower
+  brittle: 1,                  // how much more a hit does to something just before it freezes, or to a large one that is as cold as it gets: 1 is twice as much
   jerk: .24, hangs: .28,       // how long a shock holds it, in seconds, and how fast it still moves meanwhile
   spreads: .5, near: 1.7,      // how much colder the others get when one breaks, and how close they have to be: as many times its own size
 };

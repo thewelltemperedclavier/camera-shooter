@@ -268,4 +268,5 @@ export function present(live, now, dt, { hidden = false, fallen = 0, rehearse = 
   let from = frame.texture, m = pick; for (const s of steps) { m.uniforms.t.value = from; m.uniforms.p.value.set(1 / (s.width * 2), 1 / (s.height * 2)); run(m, s); from = s.texture; m = down; }
   for (let i = steps.length - 1; i > 0; i--) { up.uniforms.t.value = steps[i].texture; up.uniforms.p.value.set(1 / steps[i].width, 1 / steps[i].height); up.uniforms.k.value = .92; run(up, steps[i - 1]); }
   last.t.value = frame.texture; last.b.value = steps[0].texture; last.uBloom.value = .42; last.uHurt.value = mood.hurt; last.uLow.value = mood.low; last.uFilm.value = mood.film; last.uFlash.value = mood.flash; if (!quiet) run(finish, null); lampN = 0; touch.uniforms.t.value = frame.texture;
+  if (rehearse) for (const w of waves) w.age = 9;      // what was only tried out must not bend the first pictures of the game
 }
