@@ -3,6 +3,7 @@ import * as THREE from './vendor/three.module.js';
 import * as walls from './shape.js';
 import * as foes from './foes.js';
 import * as breach from './breach.js';
+import { setOpenings } from './crawl.js';
 import * as world from './world.js';
 import { mood } from './film.js';
 import { hasMotion, field, face, fold } from './view.js';
@@ -53,7 +54,7 @@ function dim(dark) { state.dark = dark; mood.dark = dark; mood.torch = dark * 1.
 function lightsOut(on) { wantDark = on ? 1 : 0; flicker = calm ? 0 : .75; events.power(on); tell(on ? 'Lights out' : 'Power is back', 1500); }
 
 // ---- who comes, and from where
-const from = new THREE.Vector3();
+const from = new THREE.Vector3(); setOpenings(breach.breaches);
 // A way in: mostly the hole nearest to where the player looks, so that it is seen.
 function door(q) { const open = breach.breaches.filter(o => o.open > .5); if (!q && open.length) { const off = o => Math.abs(Math.atan2(Math.sin(Math.atan2(o.pos.x, -o.pos.z) - view()), Math.cos(Math.atan2(o.pos.x, -o.pos.z) - view()))); open.sort((a, b) => off(a) - off(b)); q = Math.random() < .65 ? open[0] : open[Math.floor(Math.random() * open.length)]; } if (q) return q; walls.toward(fold(view() + rand(-1.2, 1.2), .3), .5, from); return { from: from.clone().multiplyScalar(walls.reach(from) + 1), pos: from.clone().multiplyScalar(walls.reach(from)), n: from.clone().negate(), R: 1 }; }
 function wall(spread, R, then, time) { const at = breach.find(view(), spread, R); if (at) breach.begin(at, R, events, then, time); else then(door()); }

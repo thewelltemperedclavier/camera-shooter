@@ -1,26 +1,27 @@
 // The shape of the real room round the player, for level 2. It is measured in the background from the camera picture (surveyor.js);
-// here it is kept for the graphics chip (one picture of everything round the player: one over the distance, and which way each
-// surface faces) and for the rules (the same, smaller). The phone turns but its place isn't known, so the room can be taken as any
+// here it is kept for the graphics chip (two pictures of everything round the player: one over the distance, and a smaller one of the
+// way each surface faces) and for the rules (the same, small). The phone turns but its place isn't known, so the room can be taken as any
 // size without looking different: distances are stretched so that there is enough of it to fight in.
 import * as THREE from './vendor/three.module.js';
 import { renderer, target, light } from './scene.js';
-import { cam } from './view.js';
+import { cam, fold } from './view.js';
 
 const V3 = THREE.Vector3, V4 = THREE.Vector4, MW = 2048, MH = 1024, GW = 512, GH = 256;
 export const COPY = { w: 350, h: 196 };                     // dots of the small copy of the camera picture that gets measured
 export const shape = { ready: false, on: false, scale: 2, looks: 0, seen: 0, ms: 0 };
-export const uniforms = { uShape: { value: null }, uScale: { value: 2 }, uLook: light.uLook };
-export const GLSL = `uniform sampler2D uShape; uniform float uScale;
+export const uniforms = { uShape: { value: null }, uFacing: { value: null }, uScale: { value: 2 }, uLook: light.uLook };
+export const GLSL = `uniform sampler2D uShape, uFacing; uniform float uScale;
 vec2 round_(vec3 d) { return vec2(atan(d.x, -d.z) * .15915494 + .5, asin(clamp(d.y, -1., 1.)) * .31830989 + .5); }\n`;
 
-let worker = null, loading = null, map = null, grid = null, known = null, pixels = null, away = false, lastAsk = 0, took = 300, strips = [], nextId = 1;
+let worker = null, loading = null, map = null, faces = null, grid = null, known = null, pixels = null, away = false, lastAsk = 0, took = 300, strips = [], nextId = 1;
 export function load(onProgress = () => {}) {
   return loading ??= new Promise((ok, no) => {
-    const parts = {}, give = why => { worker?.terminate(); worker = null; loading = null; no(new Error(why)); }; try { worker = new Worker(new URL('surveyor.js?v=9', document.baseURI)); } catch (e) { give(String(e)); return; }
+    const parts = {}, give = why => { worker?.terminate(); worker = null; loading = null; no(new Error(why)); }; try { worker = new Worker(new URL('surveyor.js?v=10', document.baseURI)); } catch (e) { give(String(e)); return; }
     worker.onerror = e => give(e.message); let up = false;
     worker.onmessage = ({ data: m }) => {
       if (m.type === 'loading') { parts[m.file] = m.part; onProgress(Math.min(99, Math.round(Object.values(parts).reduce((a, b) => a + b, 0) * 100))); }
-      if (m.type === 'ready') { up = true; pixels = new Uint8Array(COPY.w * COPY.h * 4); map = target(MW, MH, { type: THREE.HalfFloatType, wrapS: THREE.RepeatWrapping }); renderer.initRenderTarget(map); uniforms.uShape.value = map.texture; worker.postMessage({ type: 'blank' }); }
+      if (m.type === 'ready') { up = true; pixels = new Uint8Array(COPY.w * COPY.h * 4); map = target(MW, MH, { type: THREE.HalfFloatType, format: THREE.RedFormat, wrapS: THREE.RepeatWrapping }); faces = target(GW, GH, { type: THREE.UnsignedByteType, wrapS: THREE.RepeatWrapping }); for (const t of [map, faces]) renderer.initRenderTarget(t); uniforms.uShape.value = map.texture; uniforms.uFacing.value = faces.texture; worker.postMessage({ type: 'blank' }); }
+      if (m.type === 'nothing') { pixels = m.pixels; away = false; }
       if (m.type === 'room') { arrived(m); if (m.fresh && !shape.ready) { shape.ready = true; while (strips.length) step(); ok(); } }
       if (m.type === 'failed') { if (up) { console.warn('a measurement failed', m.text); away = false; pixels ??= new Uint8Array(COPY.w * COPY.h * 4); } else give(m.text); }
     };
@@ -29,26 +30,35 @@ export function load(onProgress = () => {}) {
 }
 function arrived(m) {
   grid = m.grid; known = m.seen; if (m.pixels) { pixels = m.pixels; if (m.id !== away) { away = false; return; } away = false; shape.looks++; took += (m.ms[0] + m.ms[1] - took) * .4; shape.ms = took; }
-  if (m.fresh) strips.length = 0; let n = 0; for (let i = GW * 80; i < GW * 180; i++) if (known[i]) n++; shape.seen = n / (GW * 100);
-  const rows = Math.max(24, Math.floor(60000 / m.w)); for (let y = 0; y < m.h; y += rows) strips.push({ m, y, h: Math.min(rows, m.h - y) });      // handed to the graphics chip a bit at a time, one bit per drawn picture
+  if (m.fresh) { strips.length = 0; floorAt = -1; } let n = 0; for (let i = GW * 80; i < GW * 180; i++) if (known[i]) n++; shape.seen = n / (GW * 100);
+  const rows = Math.max(24, Math.floor(150000 / m.w)); for (let y = 0; y < m.h; y += rows) strips.push({ to: map, x: m.x, y: m.y + y, w: m.w, h: Math.min(rows, m.h - y), wide: MW, data: m.data, from: y * m.w, form: gl => gl.RED, type: gl => gl.HALF_FLOAT, n: 1 }); if (m.small) strips.push({ to: faces, ...m.small, wide: GW, data: m.faces, from: 0, form: gl => gl.RGBA, type: gl => gl.UNSIGNED_BYTE, n: 4 });      // handed to the graphics chip a bit at a time, one bit per drawn picture
 }
 // Call once per drawn picture.
 export function step() {
-  const s = strips.shift(); if (!s) return; const { m, y, h } = s, gl = renderer.getContext(), st = renderer.state; st.activeTexture(gl.TEXTURE0); st.bindTexture(gl.TEXTURE_2D, renderer.properties.get(map.texture).__webglTexture);
-  st.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); st.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); st.pixelStorei(gl.UNPACK_ALIGNMENT, 4); st.pixelStorei(gl.UNPACK_ROW_LENGTH, m.w); const first = Math.min(m.w, MW - m.x);
-  gl.texSubImage2D(gl.TEXTURE_2D, 0, m.x, m.y + y, first, h, gl.RGBA, gl.HALF_FLOAT, m.data, y * m.w * 4); if (first < m.w) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, m.y + y, m.w - first, h, gl.RGBA, gl.HALF_FLOAT, m.data, (y * m.w + first) * 4); st.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+  const p = strips.shift(); if (!p) return; const gl = renderer.getContext(), st = renderer.state, first = Math.min(p.w, p.wide - p.x); st.activeTexture(gl.TEXTURE0); st.bindTexture(gl.TEXTURE_2D, renderer.properties.get(p.to.texture).__webglTexture);
+  st.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); st.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); st.pixelStorei(gl.UNPACK_ALIGNMENT, 2); st.pixelStorei(gl.UNPACK_ROW_LENGTH, p.w);
+  gl.texSubImage2D(gl.TEXTURE_2D, 0, p.x, p.y, first, p.h, p.form(gl), p.type(gl), p.data, p.from * p.n); if (first < p.w) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, p.y, p.w - first, p.h, p.form(gl), p.type(gl), p.data, (p.from + first) * p.n); st.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); st.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
 }
 // Forget the room, for a new round that may be played somewhere else.
-export function forget() { if (!worker || !shape.ready) return; away = false; strips.length = 0; shape.looks = shape.seen = 0; lastAsk = 0; shape.scale = uniforms.uScale.value = 2; worker.postMessage({ type: 'blank' }); }
+export function forget() { if (!worker || !shape.ready) return; away = false; closer.fill(0); strips.length = 0; shape.looks = shape.seen = 0; lastAsk = 0; shape.scale = uniforms.uScale.value = 2; worker.postMessage({ type: 'blank' }); }
 
 // ---- asking for the next look. Often while much of what is in view is new, seldom after that: measuring takes a lot of work.
 const m3 = new THREE.Matrix4(), ray = new V3();
 const fresh = () => { let n = 0; for (let j = -2; j <= 2; j++) for (let i = -3; i <= 3; i++) { ray.set(i / 3.6 * cam.half, j / 2.6 * cam.half * cam.h / cam.w, -1).applyQuaternion(cam.q).normalize(); if (!known[cell(ray)]) n++; } return n / 35; };
-// copy(pixels, then): fetches a small copy of the camera picture. people: boxes in it that hold someone.
-export function ask(now, copy, people) {
-  if (!shape.on || !shape.ready || away || !pixels) return; const k = fresh(), wait = k > .12 ? took * .6 : Math.max(1700, took * 7); if (now - lastAsk < wait) return;
+// A closer look measures a part of the picture, enlarged. It shows single shelves and the edges of a table. `closer` keeps when each
+// direction last had one, in 64 x 32 parts.
+const NEAR = [[0, -.5], [0, .3], [-.5, -.5], [.5, -.5], [-.5, .3], [.5, .3]], closer = new Float64Array(64 * 32), was = new THREE.Quaternion();
+const part = (X, Y) => { ray.set(X * cam.half, Y * cam.half * cam.h / cam.w, -1).applyQuaternion(cam.q).normalize(); return Math.min(31, Math.floor((Math.asin(ray.y) / Math.PI + .5) * 32)) * 64 + (Math.floor((Math.atan2(ray.x, -ray.z) / 2 / Math.PI + .5) * 64) & 63); };
+const covers_ = ([x, y], use) => { for (let j = -1; j <= 1; j++) for (let i = -2; i <= 2; i++) use(part(x + i * .19, y + j * .36)); };
+// The part of the picture that needs a closer look most, or null.
+function nextPart(now) { let best = null, most = 6; for (const p of NEAR) { let n = 0; covers_(p, k => { if (!closer[k] || now - closer[k] > 45000) n++; }); if (n > most) { most = n; best = p; } } return best; }
+// copy(pixels, then, part): fetches a small copy of the camera picture, or of a part of it. people: boxes in it that hold someone.
+export function ask(now, copy, people, hurry = false) {
+  const still = 1 - Math.abs(was.dot(cam.q)) < 4e-5; was.copy(cam.q); if (!shape.on || !shape.ready || away || !pixels) return;
+  const k = fresh(), near = k < .12 && still ? nextPart(now) : null, wait = k > .12 || near && hurry ? took * .6 : near ? Math.max(650, took * 3) : Math.max(1700, took * 7); if (now - lastAsk < wait) return;
   const px = pixels, id = nextId++, e = m3.makeRotationFromQuaternion(cam.q).elements, m = [e[0], e[4], e[8], e[1], e[5], e[9], e[2], e[6], e[10]], half = cam.half, tall = half * cam.h / cam.w; pixels = null; away = id;
-  if (copy(px, got => worker.postMessage({ type: 'look', id, pixels: got, m, half, tall, people }, [got.buffer]))) lastAsk = now; else { pixels = px; away = false; }
+  const look = near ? { half: half / 2, tall: tall / 2, ox: near[0] * half, oy: near[1] * tall, closer: true } : { half, tall, ox: 0, oy: 0, closer: false }, L = near ? .25 + near[0] / 2 : 0, B = near ? .25 + near[1] / 2 : 0, w = near ? .5 : 1; if (near) { people = people.map(([l, t, r, b]) => [(l - L) / w, (t - (1 - B - w)) / w, (r - L) / w, (b - (1 - B - w)) / w]); covers_(near, k => { closer[k] = now; }); }
+  if (copy(px, got => worker.postMessage({ type: 'look', id, pixels: got, m, people, ...look }, [got.buffer]), [L, B, w, w])) lastAsk = now; else { pixels = px; away = false; }
 }
 // Stretch the room so that its far side is about 8 m away. Done once, when the round starts.
 export function settle() {
@@ -105,5 +115,24 @@ export function cover(now) {
   for (let i = covers.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)), t = covers[i]; covers[i] = covers[j]; covers[j] = t; } covers.length = Math.min(covers.length, 60); return covers;
 }
 const WAYS = [[5, 0], [-5, 0], [0, 5]];
+// Somewhere for a crawler to run to, round a direction (`turn` to the right): the best of some places tried at random. It likes the tops
+// and fronts of furniture better than bare walls and floor, and not the same again (`was`). Returns which of these it is.
+const PULL = { top: 3.1, front: 2.6, floor: 1, wall: 1.1 }; let floor = -1.3, floorAt = -1;
+function lowest() {      // how high the floor is, in metres: the lowest level place there is much of
+  if (floorAt === shape.looks) return floor; floorAt = shape.looks; const list = []; for (let y = 46; y < 118; y += 3) { const s = Math.sin(((y + .5) / GH - .5) * Math.PI); for (let x = y % 5; x < GW; x += 5) { const i = y * GW + x; if (known[i] >= 60 && grid[i * 4 + 2] > .9) list.push(s / grid[i * 4]); } }
+  if (list.length > 20) { list.sort((a, b) => a - b); floor = list[Math.floor(list.length * .12)]; } return floor;
+}
+export function perch(turn, spread, out, was = '', low = -.62, high = .34) {
+  let best = -9, kind = 'wall'; if (!grid) { toward(turn, 0, out); return kind; } const ground = lowest() * shape.scale;
+  for (let t = 0; t < 40; t++) {
+    toward(fold(turn + (Math.random() * 2 - 1) * spread, .12), low + Math.random() * (high - low), spot); const i = cell(spot), x = i % GW, y = (i - x) / GW; if (known[i] < 60) continue; const r = shape.scale / grid[i * 4], up = grid[i * 4 + 2]; if (r < 2 || r > 10) continue;
+    facing(spot, n0); const on = -n0.dot(spot), w = Math.max(2, Math.round(.4 / r / (2 * Math.PI / GW))); if (on < .13 || up < -.5) continue; let flat = 0, out_ = 0;
+    // is it flat under all of the body, and does it stand out from what is beside and above it?
+    for (const [dx, dy] of ROUND) for (let k = 1; k < 7; k++) { const X = (x + dx * w * k + GW * 2) % GW, Y = y + dy * w * k; if (Y < 0 || Y >= GH) break; const j = Y * GW + X; if (known[j] < 60) break; const e = ((Y + .5) / GH - .5) * Math.PI, h = ((X + .5) / GW - .5) * 2 * Math.PI, g = -(n0.x * Math.sin(h) * Math.cos(e) + n0.y * Math.sin(e) - n0.z * Math.cos(h) * Math.cos(e)), step = shape.scale / grid[j * 4] * g - r * on; if (k === 1 && Math.abs(step) < .16) flat++; if (step > .45 && g > .1) { out_ = Math.max(out_, 1.15 - k * .1); break; } if (step < -.3) break; }
+    if (flat < 2) continue; const height = spot.y * r - ground, k = up > .8 ? height > .3 * shape.scale ? 'top' : 'floor' : out_ > 0 ? 'front' : 'wall', v = PULL[k] + flat * .25 + out_ * .5 + Math.random() * 1.7 - (k === was ? 1.3 : 0) - Math.abs(r - 4.5) * .12;
+    if (v > best) { best = v; kind = k; out.copy(spot); } }
+  if (best < -8) toward(fold(turn), -.1, out); return kind;
+}
+const ROUND = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 export const toward = (turn, rise, out) => out.set(Math.sin(turn) * Math.cos(rise), Math.sin(rise), -Math.cos(turn) * Math.cos(rise));
 export const peek = () => ({ grid, known });                // for tests

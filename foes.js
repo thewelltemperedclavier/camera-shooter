@@ -3,7 +3,8 @@
 import * as THREE from './vendor/three.module.js';
 import { stage, painted, picture, model, light, calm } from './scene.js';
 import { Foe, foes, addPieces, fling, explode, smack, bolt, spawn, yaw, yawTo, r3, shineAt } from './world.js';
-import { shape, reach, facing, cover, toward, isKnown, space } from './shape.js';
+import { shape, reach, facing, cover, toward, isKnown, space, perch } from './shape.js';
+import { Walker, HIPS, SIZE, RISE, frame } from './crawl.js';
 import { shade, wave } from './film.js';
 import { look, fold, inField } from './view.js';
 import { flare, puff, spark, sparks, rand } from './effects.js';
@@ -88,50 +89,52 @@ class Dart extends Foe {
 export const darts = Array.from({ length: 8 }, () => new Dart());
 export function swarm(door, n) { const home = freeSpot(-yawTo(door.pos), .35, 3.4, 5, V(), [0, .17], 1.5, .6); let i = 0; for (const x of darts) if (!x.alive && i < n) x.start(door, i++, n, home); return i; }
 
-// ---- crawlers: six legs that really stand on the walls and furniture. They run in bursts, crouch, and jump at the player.
-const legs = {}, SIZE = 1.3, FEMUR = .30 * SIZE, TIBIA = .43 * SIZE, HIPS = [], RISE = .2 * SIZE; for (const s of [1, -1]) for (const z of [.175, 0, -.175]) HIPS.push({ at: V(s * (z ? .165 : .188), 0, z), rest: V(s * .47, -.17, z * 2.25), group: (s > 0 ? 0 : 1) ^ (z ? 0 : 1) });
+// ---- crawlers: six legs that really stand on the walls and furniture (crawl.js). They climb out of the holes, run from one thing to the
+// next in bursts, crouch, and jump at the player.
+const legs = {}, FEMUR = .30 * SIZE, TIBIA = .43 * SIZE;
 class Crawler extends Foe {
-  constructor() { super(); Object.assign(this, { kind: 'crawler', name: 'Crawler', r: .56, size: .7, skin: .25, dir: V(0, 0, -1), n: V(0, 1, 0), head: V(0, 0, 1), goal: V(), from: V(), to: V(), arc: V(), feet: HIPS.map(() => ({ at: V(), from: V(), to: V(), t: 1 })), glow: { value: new THREE.Color() } }); }
-  build() { this.mesh = hide(new THREE.Group()); this.mesh.add(part('crawler', skin), part('crawlerlit', lit(this.glow))); this.mesh.scale.setScalar(SIZE); }
-  // door: { from, pos, n, R }, where it comes out; it jumps from there to the wall, floor or furniture near it
-  start(door, hp, late = 0) { const from = door.from; Object.assign(this, { alive: true, doomed: 0, hp, full: hp, sore: 0, t: 0, runs: 0, hot: false, flick: rand(0, 9) }); this.pos.copy(from); this.n.copy(from).normalize().negate(); this.head.set(0, -1, 0); this.pickSpot(-yawTo(from), .7, this.to); this.leap(this.to, .85, a.copy(door.n).multiplyScalar(1.7).add(b.copy(door.pos).sub(from)).sub(c.copy(this.to).sub(from).multiplyScalar(.5)).multiplyScalar(1)); this.left += late; for (const f of this.feet) { f.at.copy(from); f.t = 1; } this.mesh.visible = true; }
-  pickSpot(turn, spread, out) { for (let i = 0; i < 12; i++) { toward(fold(turn + rand(-spread, spread)), rand(-.42, .4), dir); if (isKnown(dir) && reach(dir) > 2.4) break; } return out.copy(dir).multiplyScalar(reach(dir)); }
-  // arc: how far the middle of the jump bends away from the straight line
-  leap(to, time, arc = null) { this.mode = 'leap'; this.from.copy(this.pos); this.to.copy(to); this.time = time; this.left = time; arc ? this.arc.copy(arc) : this.arc.set(0, .7, 0); }
+  constructor() { super(); Object.assign(this, { kind: 'crawler', name: 'Crawler', r: .52, size: .7, skin: .25, walker: new Walker(), from: V(), to: V(), arc: V(), goal: V(), glow: { value: new THREE.Color() } }); }
+  build() { this.mesh = hide(new THREE.Group()); this.mesh.add(part('crawler', skin), part('crawlerlit', lit(this.glow))); this.mesh.matrixAutoUpdate = false; }
+  // door: where it comes from. late: how long it waits before that
+  start(door, hp, late = 0) { Object.assign(this, { alive: true, doomed: 0, hp, full: hp, sore: 0, t: 0, runs: 0, hot: false, place: '', door, mode: 'wait', left: late }); this.pos.copy(door.from); }
+  // Through a hole it climbs round the broken edge of the wall and on to the wall; if there is none, it drops into the room.
+  enter() {
+    const o = this.door, w = this.walker; this.mesh.visible = true; let best = -9, at = 0; for (const f of w.feet) { f.at.copy(this.pos); f.t = 1; f.held = false; }
+    if (o.edge) for (let i = 0; i < 14; i++) { const x = rand(0, 6.283), r = o.edge(x); a.copy(o.pos).addScaledVector(o.side, Math.cos(x) * (r + .7)).addScaledVector(o.high, Math.sin(x) * (r + .7)); const l = a.length(); a.divideScalar(l); if (!isKnown(a) || !inField(Math.atan2(a.x, -a.z), .1)) continue; const v = 1 - Math.abs(reach(a) - l) + facing(a, b).dot(o.n) + rand(0, .8) - (o.ways?.some(y => angle(x, y) < .7) ? 1 : 0); if (v > best) { best = v; at = x; } }
+    if (best < .6) { this.pickSpot(-yawTo(o.from), .7); w.up.copy(o.n); w.head.set(0, -1, 0); w.at.copy(o.from); this.leap(this.goal, .8, b.copy(o.pos).sub(o.from).addScaledVector(o.n, 1.7).sub(c.copy(this.to).sub(o.from).multiplyScalar(.5))); return; }
+    (o.ways ??= []).push(at); if (o.ways.length > 4) o.ways.shift(); const r = o.edge(at), out = V().copy(o.side).multiplyScalar(Math.cos(at)).addScaledVector(o.high, Math.sin(at)), rim = o.pos.clone().addScaledVector(out, r - .02), end = o.pos.clone().addScaledVector(out, r + .6).normalize();
+    w.follow([rim.clone().addScaledVector(out, .95).addScaledVector(o.n, -.4), rim.clone().addScaledVector(o.n, -.4), rim, end.clone().multiplyScalar(reach(end))], [o.n.clone().negate(), out.clone().negate(), o.n.clone()], end); this.pickSpot(Math.atan2(end.x, -end.z), .8); w.goal.copy(this.goal); this.mode = 'run'; this.left = 5;
+  }
+  pickSpot(turn, spread) { this.place = perch(turn, spread, this.goal, this.place); }
+  // to: a direction. arc: how far the middle of the jump bends away from the straight line
+  leap(to, time, arc = null) { this.mode = 'leap'; dir.copy(to).normalize(); this.from.copy(this.walker.at); facing(dir, this.to).multiplyScalar(RISE).addScaledVector(dir, reach(dir)); this.goal.copy(dir); this.time = this.left = time; arc ? this.arc.copy(arc) : this.arc.set(0, .7, 0); }
+  rest(time) { this.mode = 'rest'; this.left = time; this.walker.halt(); }
   die(big) {
-    this.gone(); explode(this.pos, .62 * big); this.mesh.updateMatrixWorld(); a.copy(this.n).multiplyScalar(2).add(r3(1)); fling(G.crawler, this.mesh.matrixWorld, a, r3(7), 3.2);
-    for (let i = 0; i < 3; i++) { m.compose(this.feet[i * 2].at, q.setFromAxisAngle(UP, i), a.setScalar(SIZE)); fling(i % 2 ? G.femur : G.tibia, m, r3(2.4).addScaledVector(this.n, 2.2).add(V(0, 1.4, 0)), r3(12), 2.6); }
+    const w = this.walker, x = this.mesh.matrixWorld; this.gone(); if (this.mode === 'wait') return; explode(this.pos, .62 * big); this.mesh.updateMatrixWorld(true); a.copy(w.up).multiplyScalar(2).add(r3(1)); fling(G.crawler, x, a, r3(7), 3.2);
+    for (let i = 0; i < 3; i++) { m.compose(w.feet[i * 2].at, q.setFromAxisAngle(UP, i), a.setScalar(SIZE)); fling(i % 2 ? G.femur : G.tibia, m, r3(2.4).addScaledVector(w.up, 2.2).add(V(0, 1.4, 0)), r3(12), 2.6); }
   }
   step(dt, t, events) {
-    this.t += dt; this.left -= dt; let body = RISE, crouch = 0;
-    if (this.mode === 'leap' || this.mode === 'pounce') {
-      const k = clamp(1 - this.left / this.time, 0, 1); b.copy(this.pos); this.pos.lerpVectors(this.from, this.to, this.mode === 'pounce' ? k * k * .4 + k * .6 : k); if (this.mode === 'pounce') this.pos.y += Math.sin(k * Math.PI) * .5; else this.pos.addScaledVector(this.arc, Math.sin(k * Math.PI));
-      if (this.mode === 'pounce') { a.copy(this.pos).normalize().negate(); this.n.lerp(V(0, .75, 0).addScaledVector(a, .4).normalize(), 1 - Math.exp(-dt * 7)).normalize(); this.head.copy(a); if (this.pos.length() < .95 || k >= 1) { this.gone(); events.struck(yawTo(this.from), 'crawler'); smack(this.pos.setLength(1.6), 1.5); return; } }
-      else { dir.copy(this.to).normalize(); facing(dir, a); this.n.lerp(a, 1 - Math.exp(-dt * (3 + k * 10))).normalize(); if (k >= 1) { this.dir.copy(this.to).normalize(); this.mode = 'rest'; this.left = rand(.25, .6); events.land(this.pos); puff(this.pos, .5, { life: .7, alpha: .35, tint: [.5, .47, .43] }); } }
-    } else if (this.mode === 'run') {
-      // along the room towards the goal, always on its surface
-      const far = reach(this.dir), speed = (2.1 + this.runs * .16) * smooth(this.left * 5) * smooth((this.time - this.left) * 6 + .2); a.copy(this.goal).addScaledVector(this.dir, -this.goal.dot(this.dir)); const off = a.length(); if (off > 1e-4) a.divideScalar(off); b.copy(this.pos);
-      a.addScaledVector(c.crossVectors(this.dir, a), Math.sin(this.t * 5 + this.flick) * .5).normalize(); this.dir.addScaledVector(a, speed * dt / far).normalize(); const now = reach(this.dir);
-      if (Math.abs(now - far) > .75) { a.copy(this.dir).addScaledVector(a, .55 / now).normalize(); this.leap(b.copy(a).multiplyScalar(reach(a)), .34 + Math.abs(now - far) * .035); events.jump(this.pos); }
-      else { facing(this.dir, a); this.n.lerp(a, 1 - Math.exp(-dt * 9)).normalize(); c.copy(this.dir).multiplyScalar(now); this.head.lerp(d.copy(c).sub(b).normalize(), 1 - Math.exp(-dt * 10)); this.pos.copy(c); if (off < .06 || this.left < 0) { this.mode = 'rest'; this.left = rand(.35, .9); } }
-    } else {      // standing still: it looks at the player, and at last crouches to jump
-      const now = reach(this.dir); this.pos.copy(this.dir).multiplyScalar(now); facing(this.dir, a); this.n.lerp(a, 1 - Math.exp(-dt * 6)).normalize(); this.head.lerp(a.copy(this.pos).normalize().negate(), 1 - Math.exp(-dt * 7));
-      if (this.mode === 'crouch') { crouch = smooth(1 - this.left / this.time); if (this.left < 0) { this.mode = 'pounce'; this.from.copy(this.pos).addScaledVector(this.n, RISE); this.pos.copy(this.from); this.to.copy(this.pos).setLength(.5); this.time = this.left = clamp(this.pos.length() / 6.2, .62, 1.3); events.jump(this.pos); } }
-      else if (this.left < 0) { if (++this.runs > 3 && angle(-yawTo(this.pos), view()) < .75 || this.runs > 7) { this.mode = 'crouch'; this.time = this.left = 1; this.hot = true; events.hiss(this.pos); } else { this.pickSpot(this.runs > 1 ? view() : -yawTo(this.pos), this.runs > 1 ? .5 : .8, a); this.goal.copy(a).normalize(); this.mode = 'run'; this.time = this.left = rand(.8, 1.7); events.scurry?.(this.pos); } }
+    this.t += dt; this.left -= dt; const w = this.walker, x = this.mesh; let low = 0; if (this.mode === 'wait') { if (this.left > 0) return; this.enter(); events.scurry?.(this.pos); }
+    const flying = this.mode === 'leap' || this.mode === 'pounce';
+    if (flying) {
+      const k = clamp(1 - this.left / this.time, 0, 1), pounce = this.mode === 'pounce'; b.copy(w.at); w.at.lerpVectors(this.from, this.to, pounce ? k * k * .4 + k * .6 : k); if (pounce) w.at.y += Math.sin(k * Math.PI) * .5; else w.at.addScaledVector(this.arc, Math.sin(k * Math.PI)); w.v.copy(w.at).sub(b).divideScalar(Math.max(dt, .001));
+      if (pounce) { a.copy(w.at).normalize().negate(); w.up.lerp(c.set(0, .75, 0).addScaledVector(a, .4).normalize(), 1 - Math.exp(-dt * 7)).normalize(); w.head.copy(a); if (w.at.length() < .95 || k >= 1) { this.pos.copy(w.at); this.gone(); events.struck(yawTo(this.from), 'crawler'); smack(this.pos.setLength(1.6), 1.5); return; } }
+      else { w.lean(facing(this.goal, a), dt, 3 + k * 12); if (w.v.lengthSq() > 1) w.head.lerp(c.copy(w.v).normalize(), 1 - Math.exp(-dt * 8)); if (k >= 1) { w.stand(this.goal, w.head); this.rest(rand(.25, .6)); events.land(this.pos); puff(this.pos, .5, { life: .7, alpha: .35, tint: [.5, .47, .43] }); } }
+      frame(w.up, w.head, q); w.turned.slerp(q, 1 - Math.exp(-dt * 13)); x.matrix.compose(w.at, w.turned, one);
+    } else {
+      if (this.mode === 'run') { const said = w.step(dt, 2.3 + this.runs * .18); if (said === 'jump') { w.body(dt); this.leap(w.leapTo, .3 + Math.min(.5, w.leapTo.distanceTo(w.pos) * .05)); events.jump(this.pos); } else if (said === 'there' || this.left < 0 && w.mode === 'run') this.rest(rand(.35, .9)); }
+      else {      // standing still: it looks at the player, and at last crouches to jump
+        w.step(dt, 0); w.head.lerp(a.copy(w.pos).normalize().negate(), 1 - Math.exp(-dt * 7));
+        if (this.mode === 'crouch') { low = smooth(1 - this.left / this.time); if (this.left < 0) { this.mode = 'pounce'; this.from.copy(w.at); this.to.copy(w.at).setLength(.5); this.time = this.left = clamp(w.at.length() / 6.2, .62, 1.3); events.jump(this.pos); } }
+        else if (this.left < 0) { if (++this.runs > 3 && angle(-yawTo(this.pos), view()) < .75 || this.runs > 7) { this.mode = 'crouch'; this.time = this.left = 1; this.hot = true; events.hiss(this.pos); } else { this.pickSpot(this.runs > 1 ? view() : -yawTo(this.pos), this.runs > 1 ? .55 : .8); w.go(this.goal); this.mode = 'run'; this.left = 4; events.scurry?.(this.pos); } }
+      }
+      x.matrix.copy(w.body(dt, low, Math.sin(this.t * 17) * .012 * (this.mode === 'run' ? 1 : .2)));
     }
-    this.sore = Math.max(0, this.sore - dt * 6); const flying = this.mode === 'leap' || this.mode === 'pounce', x = this.mesh, w = 1 - this.hp / this.full;
-    // the body: its back along the way the surface faces, its head forward
-    c.copy(this.n); a.copy(this.head).addScaledVector(c, -this.head.dot(c)); if (a.lengthSq() < 1e-3) a.crossVectors(c, UP); a.normalize(); b.crossVectors(c, a); m.makeBasis(b, c, a); q.setFromRotationMatrix(m); x.quaternion.slerp(q, 1 - Math.exp(-dt * 14)); body *= 1 - crouch * .55; x.position.copy(this.pos); if (!flying) x.position.addScaledVector(c, body + Math.sin(this.t * 17) * .012 * (this.mode === 'run' ? 1 : .2)); x.updateMatrixWorld();
-    if (!flying) { shade(x.position, .52, 0); }
-    const heat = crouch + (this.mode === 'pounce' ? 1 : 0), pulse = .8 + .2 * Math.sin(this.t * (6 + heat * 26)); this.glow.value.setRGB(5 + heat * 9 + this.sore * 8, .6 + heat * 2.2 + this.sore * 5, .08 + heat * .5).multiplyScalar(pulse); e.set(0, .005, .37).applyMatrix4(x.matrixWorld); flare({ pos: e, size: .3 + heat * .55, once: true, hold: true, color: [1.1 + heat * 2, .12 + heat * .35, .02] }); if (heat > .1) shineAt(e, .4, heat * .7, 1, .2, .05, 1.4);
-    if (w > .4 && Math.random() < dt * 9) { a.copy(x.position).add(r3(.12)); puff(a, .28, { life: .7, alpha: .5, tint: [.12, .11, .1], v: V(0, .4, 0) }); }
-    HIPS.forEach((h, i) => {
-      const f = this.feet[i]; a.copy(h.rest); if (flying) a.set(h.rest.x * (this.mode === 'pounce' ? 1.1 : .9), .06, h.rest.z * 1.3 + (this.mode === 'pounce' && h.rest.z > .1 ? .22 : 0)); a.applyMatrix4(x.matrixWorld);
-      if (flying) { f.at.lerp(a, 1 - Math.exp(-dt * 22)); f.t = 1; } else {
-        const l = a.length(); dir.copy(a).divideScalar(l); const far = reach(dir); if (Math.abs(far - l) < .5) a.copy(dir).multiplyScalar(far); if (f.t >= 1 && f.at.distanceTo(a) > (this.mode === 'run' ? .2 : .1) && this.feet.every((o, j) => o.t >= 1 || HIPS[j].group === h.group)) { f.from.copy(f.at); f.to.copy(a); if (this.mode === 'run') f.to.addScaledVector(b.copy(this.head), .13); f.t = 0; }
-        if (f.t < 1) { f.t = Math.min(1, f.t + dt / .1); f.at.lerpVectors(f.from, f.to, smooth(f.t)).addScaledVector(this.n, Math.sin(f.t * Math.PI) * .13); } }
-      a.copy(h.at).applyMatrix4(x.matrixWorld); leg(a, f.at, c.copy(this.n));
-    });
+    x.updateMatrixWorld(true); this.pos.copy(w.at); this.sore = Math.max(0, this.sore - dt * 6); if (!flying) shade(w.at, .5, 0);
+    const worn = 1 - this.hp / this.full, heat = low + (this.mode === 'pounce' ? 1 : 0), pulse = .8 + .2 * Math.sin(this.t * (6 + heat * 26)); this.glow.value.setRGB(5 + heat * 9 + this.sore * 8, .6 + heat * 2.2 + this.sore * 5, .08 + heat * .5).multiplyScalar(pulse); e.set(0, .005, .37).applyMatrix4(x.matrixWorld); flare({ pos: e, size: .3 + heat * .55, once: true, hold: true, color: [1.1 + heat * 2, .12 + heat * .35, .02] }); if (heat > .1) shineAt(e, .4, heat * .7, 1, .2, .05, 1.4);
+    if (worn > .4 && Math.random() < dt * 9) { a.copy(w.at).add(r3(.12)); puff(a, .28, { life: .7, alpha: .5, tint: [.12, .11, .1], v: V(0, .4, 0) }); }
+    if (flying) HIPS.forEach((h, i) => { const f = w.feet[i], pounce = this.mode === 'pounce'; a.set(h.rest.x * (pounce ? 1.1 : .9), .06, h.rest.z * 1.3 + (pounce && h.rest.z > .1 ? .22 : 0)).applyMatrix4(x.matrixWorld); f.at.lerp(a, 1 - Math.exp(-dt * 22)); f.t = 1; f.held = false; }); else w.walk(dt, x.matrixWorld, this.mode === 'run');
+    HIPS.forEach((h, i) => leg(a.copy(h.at).applyMatrix4(x.matrixWorld), w.feet[i].at, c.copy(w.up)));
   }
 }
 // One leg from the hip to the foot, bent upwards at the knee. Adds it to what is drawn this time.

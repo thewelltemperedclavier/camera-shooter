@@ -1,6 +1,6 @@
 // Runs in the background: works out from a small copy of the camera picture how far away everything in it is, and puts that
 // together, look by look, into one map of the whole room round the player. Distances here are in metres.
-importScripts('engine.js?v=9');
+importScripts('engine.js?v=10');
 
 const W = 350, H = 196, CW = 200, CH = 112;                 // dots of the copy, and the coarser dots the model answers with
 const MW = 2048, MH = 1024, GW = 512, GH = 256;             // the map: once round and from straight down to straight up. The game's own rules use the smaller one
@@ -13,7 +13,7 @@ for (let x = 0; x < MW; x++) { const a = ((x + .5) / MW - .5) * 2 * Math.PI; lon
 for (let y = 0; y < MH; y++) { const e = ((y + .5) / MH - .5) * Math.PI; latS[y] = Math.sin(e); latC[y] = Math.cos(e); }
 // Where nothing has been seen yet: a plain room, 7 by 7 metres, with the phone 1.4 m above the floor.
 function blank() {
-  sure.fill(0); for (let y = 0, i = 0; y < MH; y++) for (let x = 0; x < MW; x++, i++) {
+  sure.fill(0); close.fill(0); kind.fill(0); seen.fill(0); main = -1; for (let y = 0, i = 0; y < MH; y++) for (let x = 0; x < MW; x++, i++) {
     const X = lonS[x] * latC[y], Y = latS[y], Z = -lonC[x] * latC[y], a = Math.abs(X) / 3.5, b = Math.abs(Z) / 3.5, c = Y < 0 ? -Y / 1.4 : Y / 1.3, m = Math.max(a, b, c); near[i] = m;
     face[i * 3] = m === a ? -Math.sign(X) * 32767 : 0; face[i * 3 + 1] = m === c && m !== a ? -Math.sign(Y) * 32767 : 0; face[i * 3 + 2] = m === b && m !== a && m !== c ? -Math.sign(Z) * 32767 : 0; }
 }
@@ -23,13 +23,13 @@ const input = new Float32Array(W * H * 3), tone = new Float32Array(CW * CH * 3);
 // What the model says is a little rough. Every dot is replaced by the flat surface that fits the dots of about the same distance round
 // it, which also tells which way the surface faces. One over the depth is a straight slope across the picture on any flat surface.
 const depth = new Float32Array(CW * CH), flat = new Float32Array(CW * CH), nx = new Float32Array(CW * CH), ny = new Float32Array(CW * CH), nz = new Float32Array(CW * CH);
-function smooth(sx, sy) {      // sx, sy: how far to the side and up one dot reaches at 1 m
+function smooth(sx, sy, ox, oy) {      // sx, sy: how far to the side and up one dot reaches at 1 m; ox, oy: where the middle of the copy is at 1 m
   for (let y = 0, i = 0; y < CH; y++) for (let x = 0; x < CW; x++, i++) {
-    const v = depth[i], cut = 1 / (v * .07 + .006); let w0 = 0, wx = 0, wy = 0, wv = 0, xx = 0, xy = 0, yy = 0, xv = 0, yv = 0;
-    for (let j = -8; j <= 8; j += 2) { const yy_ = y + j; if (yy_ < 1 || yy_ > CH - 2) continue; for (let k = -8; k <= 8; k += 2) {
+    const v = depth[i], cut = 1 / (v * .055 + .005); let w0 = 0, wx = 0, wy = 0, wv = 0, xx = 0, xy = 0, yy = 0, xv = 0, yv = 0;
+    for (let j = -6; j <= 6; j += 2) { const yy_ = y + j; if (yy_ < 1 || yy_ > CH - 2) continue; for (let k = -6; k <= 6; k += 2) {
       const xx_ = x + k; if (xx_ < 1 || xx_ > CW - 2) continue; const u = depth[yy_ * CW + xx_], e = (u - v) * cut, w = 1 / (1 + e * e * e * e) / (1 + (j * j + k * k) * .02); w0 += w; wx += w * k; wy += w * j; wv += w * u; xx += w * k * k; xy += w * k * j; yy += w * j * j; xv += w * k * u; yv += w * j * u; } }
     const mx = wx / w0, my = wy / w0, mv = wv / w0, a = xx / w0 - mx * mx + .4, b = xy / w0 - mx * my, c = yy / w0 - my * my + .4, d = xv / w0 - mx * mv, e = yv / w0 - my * mv, q = a * c - b * b, gx = (d * c - e * b) / q, gy = (e * a - d * b) / q;
-    const f = Math.max(v * .8, Math.min(v * 1.25, mv - gx * mx - gy * my)); flat[i] = f; const X = (x + .5 - CW / 2) * sx, Y = (CH / 2 - y - .5) * sy, A = gx / sx, B = -gy / sy, C = f - A * X - B * Y, l = 1 / Math.hypot(A, B, C); nx[i] = -A * l; ny[i] = -B * l; nz[i] = C * l;
+    const f = Math.max(v * .9, Math.min(v * 1.11, mv - gx * mx - gy * my)); flat[i] = f; const X = (x + .5 - CW / 2) * sx + ox, Y = (CH / 2 - y - .5) * sy + oy, A = gx / sx, B = -gy / sy, C = f - A * X - B * Y, l = 1 / Math.hypot(A, B, C); nx[i] = -A * l; ny[i] = -B * l; nz[i] = C * l;
   }
 }
 // The same at the size of the picture. Where something near stands before something far, the colours of the picture say which dot
@@ -50,52 +50,103 @@ function sharpen(px) {
 }
 
 // ---- adding a look to the map. m: 3 x 3 numbers that turn directions seen by the camera into directions in the room; half: how far
-// to the side it sees at 1 m; tall: the same upwards; people: boxes [left, top, right, bottom] in parts of the picture that hold
-// someone. People move, so what was behind them is kept.
-const ratios = new Float32Array(4096);
-function add(m, half, tall, people) {
+// to the side it sees at 1 m; tall: the same upwards; ox, oy: where its middle is at 1 m, for a closer look at a part of the picture;
+// people: boxes [left, top, right, bottom] in parts of the copy that hold someone. People move, so what was behind them is kept.
+// A closer look (a part of the picture, enlarged) shows single shelves and the edges of a table, but the model takes everything in it to
+// be nearer and deeper than it is. What is already known says how the two go together: known = look * scale + shift.
+function align(n) {
+  trust.fill(1, 0, n); let s = 1, t = 0; for (let k = 0; k < 8; k++) {
+    let a = 0, b = 0, c = 0, d = 0, e = 0; for (let i = 0; i < n; i++) { const u = known1[i], g = trust[i]; a += g; b += g * u; c += g * u * u; d += g * known2[i]; e += g * u * known2[i]; } c += a * .0004; e += a * .00024;
+    s = Math.max(.25, Math.min(1.1, (a * e - b * d) / (a * c - b * b))); t = (d - s * b) / a; for (let i = 0; i < n; i++) miss[i] = ratios[i] = Math.abs(s * known1[i] + t - known2[i]); const M = ratios.subarray(0, n).sort()[n >> 1] * 2 + 1e-5; for (let i = 0; i < n; i++) trust[i] = 1 / (1 + (miss[i] / M) ** 2); }
+  return [s, t];
+}
+const ratios = new Float32Array(4096), known1 = new Float32Array(4096), known2 = new Float32Array(4096), trust = new Float32Array(4096), miss = new Float32Array(4096), close = new Uint8Array(MW * MH);      // close: places that had a closer look
+function add(m, half, tall, people, closer = false, ox = 0, oy = 0) {
   const D = [0, 0, 0], ray = (X, Y) => { for (let i = 0; i < 3; i++) D[i] = m[i * 3] * X + m[i * 3 + 1] * Y - m[i * 3 + 2]; return D; }, mid = Math.atan2(-m[2], m[8]); let lo = 9, hi = -9, bottom = 9, top = -9;
-  for (let i = 0; i <= 24; i++) for (const [X, Y] of [[i / 12 - 1, 1], [i / 12 - 1, -1], [1, i / 12 - 1], [-1, i / 12 - 1], [i / 12 - 1, 0]]) { ray(X * half, Y * tall); let a = Math.atan2(D[0], -D[2]) - mid; a = Math.atan2(Math.sin(a), Math.cos(a)); const e = Math.atan2(D[1], Math.hypot(D[0], D[2])); lo = Math.min(lo, a); hi = Math.max(hi, a); bottom = Math.min(bottom, e); top = Math.max(top, e); }
-  for (const s of [1, -1]) { const z = m[5] * s, X = m[3] * s / -z, Y = m[4] * s / -z; if (z < 0 && Math.abs(X) < half && Math.abs(Y) < tall) { lo = -Math.PI; hi = Math.PI; if (s > 0) top = Math.PI / 2; else bottom = -Math.PI / 2; } }      // straight up or down is in view
+  for (let i = 0; i <= 24; i++) for (const [X, Y] of [[i / 12 - 1, 1], [i / 12 - 1, -1], [1, i / 12 - 1], [-1, i / 12 - 1], [i / 12 - 1, 0]]) { ray(X * half + ox, Y * tall + oy); let a = Math.atan2(D[0], -D[2]) - mid; a = Math.atan2(Math.sin(a), Math.cos(a)); const e = Math.atan2(D[1], Math.hypot(D[0], D[2])); lo = Math.min(lo, a); hi = Math.max(hi, a); bottom = Math.min(bottom, e); top = Math.max(top, e); }
+  for (const s of [1, -1]) { const z = m[5] * s, X = m[3] * s / -z, Y = m[4] * s / -z; if (z < 0 && Math.abs(X - ox) < half && Math.abs(Y - oy) < tall) { lo = -Math.PI; hi = Math.PI; if (s > 0) top = Math.PI / 2; else bottom = -Math.PI / 2; } }      // straight up or down is in view
   if (hi - lo > 5.5) { lo = -Math.PI; hi = Math.PI; } const y0 = Math.max(0, Math.floor((bottom / Math.PI + .5) * MH) - 1), y1 = Math.min(MH, Math.ceil((top / Math.PI + .5) * MH) + 1), wide = hi - lo > 6 ? MW : Math.min(MW, Math.ceil((hi - lo) / 2 / Math.PI * MW) + 3), x0 = ((Math.floor(((mid + lo) / 2 / Math.PI + .5) * MW) - 1) % MW + MW) % MW;
   const fx = W / 2 / half, fy = H / 2 / tall, skip = (px, py) => { for (const p of people) if (px > p[0] * W && px < p[2] * W && py > p[1] * H && py < p[3] * H) return true; return false; };
   // The model may judge the whole room a little larger or smaller from one look to the next. The part already known sets that right.
-  let n = 0; for (let y = y0 + 3; y < y1 && n < 4096; y += 7) for (let k = 3; k < wide && n < 4096; k += 7) {
-    const x = (x0 + k) % MW, i = y * MW + x; if (sure[i] < 90) continue; const X = lonS[x] * latC[y], Y = latS[y], Z = -lonC[x] * latC[y], cz = m[2] * X + m[5] * Y + m[8] * Z; if (cz > -.2) continue; const u = (m[0] * X + m[3] * Y + m[6] * Z) / -cz * fx + W / 2, v = H / 2 - (m[1] * X + m[4] * Y + m[7] * Z) / -cz * fy;
-    if (u < 8 || v < 8 || u > W - 8 || v > H - 8 || people.length && skip(u, v)) continue; ratios[n++] = near[i] / (fine[Math.floor(v) * W + Math.floor(u)] * -cz); }
-  let scale = 1; if (n > 60) { const s = ratios.subarray(0, n).sort(); scale = Math.max(.6, Math.min(1.6, s[n >> 1])) ** .9; }
+  let n = 0; const every = closer ? 5 : 7; for (let y = y0 + 3; y < y1 && n < 4096; y += every) for (let k = 3; k < wide && n < 4096; k += every) {
+    const x = (x0 + k) % MW, i = y * MW + x; if (sure[i] < 90) continue; const X = lonS[x] * latC[y], Y = latS[y], Z = -lonC[x] * latC[y], cz = m[2] * X + m[5] * Y + m[8] * Z; if (cz > -.2) continue; const u = ((m[0] * X + m[3] * Y + m[6] * Z) / -cz - ox) * fx + W / 2, v = H / 2 - ((m[1] * X + m[4] * Y + m[7] * Z) / -cz - oy) * fy;
+    if (u < 8 || v < 8 || u > W - 8 || v > H - 8 || people.length && skip(u, v)) continue; known1[n] = fine[Math.floor(v) * W + Math.floor(u)]; known2[n] = near[i] / -cz; ratios[n] = known2[n] / known1[n]; n++; }
+  let scale = 1, shift = 0; if (closer) { if (n < 150) return null; [scale, shift] = align(n); } else if (n > 60) { const s = ratios.subarray(0, n).sort(); scale = Math.max(.6, Math.min(1.6, s[n >> 1])) ** .9; }
   for (let y = y0; y < y1; y++) for (let k = 0; k < wide; k++) {
     const x = (x0 + k) % MW, i = y * MW + x, X = lonS[x] * latC[y], Y = latS[y], Z = -lonC[x] * latC[y], cz = m[2] * X + m[5] * Y + m[8] * Z; if (cz > -.1) continue;
-    const u = (m[0] * X + m[3] * Y + m[6] * Z) / -cz * fx + W / 2, v = H / 2 - (m[1] * X + m[4] * Y + m[7] * Z) / -cz * fy, e = Math.min(u, v, W - u, H - v) - 5; if (e <= 0) continue; const held = people.length > 0 && skip(u, v); if (held && sure[i] > 60) continue;
-    const a = Math.max(0, Math.min(W - 2, Math.floor(u - .5))), b = Math.max(0, Math.min(H - 2, Math.floor(v - .5))), f = u - .5 - a, g = v - .5 - b, q = b * W + a, now = ((fine[q] * (1 - f) + fine[q + 1] * f) * (1 - g) + (fine[q + W] * (1 - f) + fine[q + W + 1] * f) * g) * -cz * scale, old = near[i];
-    const off = Math.abs(now - old) / Math.max(now, old), t = Math.min(1, Math.max(0, (off - .07) / .1)), known = sure[i], w = known ? Math.min(1, e / 26) * (.42 + .58 * t) : 1, c = from[Math.floor(v) * W + Math.floor(u)], j = i * 3; near[i] = old + (now - old) * w;
-    const A = nx[c], B = ny[c], C = nz[c], P = m[0] * A + m[1] * B + m[2] * C, Q = m[3] * A + m[4] * B + m[5] * C, R = m[6] * A + m[7] * B + m[8] * C; let p = face[j] * (1 - w) + P * 32767 * w, r = face[j + 1] * (1 - w) + Q * 32767 * w, s = face[j + 2] * (1 - w) + R * 32767 * w; const l = 32767 / (Math.sqrt(p * p + r * r + s * s) || 1);
-    face[j] = p * l; face[j + 1] = r * l; face[j + 2] = s * l; sure[i] = held ? 40 : Math.min(255, Math.max(known, e < 12 ? 70 : 120) + 25);
+    const u = ((m[0] * X + m[3] * Y + m[6] * Z) / -cz - ox) * fx + W / 2, v = H / 2 - ((m[1] * X + m[4] * Y + m[7] * Z) / -cz - oy) * fy, e = Math.min(u, v, W - u, H - v) - 5; if (e <= 0) continue; const held = people.length > 0 && skip(u, v); if (held && sure[i] > 60) continue;
+    const a = Math.max(0, Math.min(W - 2, Math.floor(u - .5))), b = Math.max(0, Math.min(H - 2, Math.floor(v - .5))), f = u - .5 - a, g = v - .5 - b, q = b * W + a, now = (((fine[q] * (1 - f) + fine[q + 1] * f) * (1 - g) + (fine[q + W] * (1 - f) + fine[q + W + 1] * f) * g) * scale + shift) * -cz, old = near[i];
+    const off = Math.abs(now - old) / Math.max(now, old), t = Math.min(1, Math.max(0, (off - .07) / .1)), known = sure[i], w = known ? Math.min(1, e / 26) * (closer ? .8 : close[i] ? (off > .16 ? 1 : .12) : .42 + .58 * t) : 1, c = from[Math.floor(v) * W + Math.floor(u)], j = i * 3; near[i] = old + (now - old) * w;
+    const A = nx[c], B = ny[c], C = nz[c], P = m[0] * A + m[1] * B + m[2] * C, Q = m[3] * A + m[4] * B + m[5] * C, R = m[6] * A + m[7] * B + m[8] * C; const g1 = face[j] * P + face[j + 1] * Q + face[j + 2] * R > 27000 ? w : w > .4 ? 1 : 0; let p = face[j] * (1 - g1) + P * 32767 * g1, r = face[j + 1] * (1 - g1) + Q * 32767 * g1, s = face[j + 2] * (1 - g1) + R * 32767 * g1; const l = 32767 / (Math.sqrt(p * p + r * r + s * s) || 1);
+    face[j] = p * l; face[j + 1] = r * l; face[j + 2] = s * l; sure[i] = held ? 40 : Math.min(255, Math.max(known, e < 12 ? 70 : 120) + 25); if (closer && e > 6) close[i] = 1; else if (!closer && w === 1) close[i] = 0;
   }
   return { x: x0, y: y0, w: wide, h: y1 - y0, scale, shared: n };
 }
 
-// ---- handing it over: the changed part for the graphics chip, as half-size numbers, and the small map for the rules
+// ---- handing it over: the changed part for the graphics chip, as half-size numbers
 const F = new Float32Array(1), I = new Uint32Array(F.buffer), halfOf = v => { F[0] = v; const x = I[0], e = (x >>> 23 & 255) - 112, s = x >>> 16 & 0x8000; return e <= 0 ? s : e >= 31 ? s | 0x7bff : s | e << 10 | x >>> 13 & 1023; };
-const FACE = new Uint16Array(65536); for (let i = -32768; i < 32768; i++) FACE[i + 32768] = halfOf(i / 32767);
 function pack({ x, y, w, h }) {
-  const out = new Uint16Array(w * h * 4); for (let j = 0, o = 0; j < h; j++) for (let k = 0; k < w; k++, o += 4) { const i = (y + j) * MW + (x + k) % MW, f = i * 3; out[o] = halfOf(near[i]); out[o + 1] = FACE[face[f] + 32768]; out[o + 2] = FACE[face[f + 1] + 32768]; out[o + 3] = FACE[face[f + 2] + 32768]; } return out;
+  const out = new Uint16Array(w * h); for (let j = 0, o = 0; j < h; j++) { const Yc = latC[y + j], Ys = latS[y + j], v = Math.min(GH - 1, y + j >> 2), v2 = Math.max(0, Math.min(GH - 1, v + ((y + j & 3) < 2 ? -1 : 1))) * GW, v1 = v * GW; for (let k = 0; k < w; k++, o++) {
+    const X = (x + k) % MW, raw = near[(y + j) * MW + X], u = X >> 2, u2 = u + ((X & 3) < 2 ? -1 : 1) & GW - 1, dx = lonS[X] * Yc, dz = -lonC[X] * Yc, a = v1 + u; let best = .07 * raw, d = raw;
+    // the flat surface of the nearest place in the small map, or of one next to it when that fits what was measured here much better
+    for (let c = 0; c < 4; c++) { const b = c === 0 ? a : c === 1 ? v1 + u2 : c === 2 ? v2 + u : v2 + u2; if (c && kind[b] === kind[a] && Math.abs(off[b] - off[a]) < off[a] * .02) continue; const K = kind[b] * 3; if (!K) continue; const p = -(WAYS[K] * dx + WAYS[K + 1] * Ys + WAYS[K + 2] * dz) / off[b], e = Math.abs(p - raw) + (c ? raw * .012 : 0); if (e < best) { best = e; d = p; } }
+    out[o] = halfOf(d); } } return out;
 }
-const STEP = MW / GW;
-function small() {
-  for (let y = 0, o = 0; y < GH; y++) for (let x = 0; x < GW; x++, o++) { const i = (y * STEP + STEP / 2) * MW + x * STEP + STEP / 2, f = i * 3; grid[o * 4] = near[i]; grid[o * 4 + 1] = face[f] / 32767; grid[o * 4 + 2] = face[f + 1] / 32767; grid[o * 4 + 3] = face[f + 2] / 32767; seen[o] = sure[i]; }
+// The way surfaces face, for light: from the small map, a little rounded where two of them meet. As colours, 0 to 255.
+function soft({ x, y, w, h }) {
+  const out = new Uint8Array(w * h * 4); for (let j = 0, o = 0; j < h; j++) for (let i = 0; i < w; i++, o += 4) { const g = (y + j) * GW + (x + i) % GW, v = grid[g * 4], most = v * .1; let X = 0, Y = 0, Z = 0;
+    for (let b = Math.max(0, y + j - 2), B = Math.min(GH - 1, y + j + 2); b <= B; b++) for (let a = -2; a <= 2; a++) { const q = (b * GW + (x + i + a + GW & GW - 1)) * 4, d = grid[q] - v; if (d > most || d < -most) continue; X += grid[q + 1]; Y += grid[q + 2]; Z += grid[q + 3]; }
+    const l = 127 / (Math.sqrt(X * X + Y * Y + Z * Z) || 1); out[o] = 128 + X * l; out[o + 1] = 128 + Y * l; out[o + 2] = 128 + Z * l; out[o + 3] = 255; } return out;
 }
 
-async function look({ pixels: px, m, half, tall, people }) {
+// ---- from what was measured to clean surfaces, in the small map. Rooms and furniture are mostly made of level tops and upright fronts
+// that stand square to each other, and the phone knows which way is up. Every place takes the flat surface that most places round it
+// agree on and that fits its own distance. So tops, fronts and walls come out flat, with a straight edge where they meet.
+const G = GW * GH, gx = new Float32Array(G), gy = new Float32Array(G), gz = new Float32Array(G), raw = new Float32Array(G), rawFace = new Float32Array(G * 3), kind = new Uint8Array(G), off = new Float32Array(G), kind2 = new Uint8Array(G), off2 = new Float32Array(G), STEP = MW / GW;
+for (let y = 0, i = 0; y < GH; y++) for (let x = 0; x < GW; x++, i++) { const a = ((x + .5) / GW - .5) * 2 * Math.PI, e = ((y + .5) / GH - .5) * Math.PI; gx[i] = Math.sin(a) * Math.cos(e); gy[i] = Math.sin(e); gz[i] = -Math.cos(a) * Math.cos(e); }
+// kind: 0 nothing flat, 1 faces up, 2 faces down, 3 to 38 upright, in steps of 10 degrees from the way most of the room faces. WAYS: that way.
+// off: how far the surface, made endless, passes the phone.
+const KINDS = 39, WAYS = new Float32Array(KINDS * 3), votes = new Float32Array(KINDS), sums = new Float32Array(KINDS), met = new Uint8Array(KINDS), turns = new Float32Array(45); let main = -1;
+const NEXT = []; for (const r of [1, 2]) for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4 + (r - 1) * .39; NEXT.push([Math.round(Math.cos(a) * r), Math.round(Math.sin(a) * r)]); }
+const lies = (k, o) => -(WAYS[k * 3] * gx[o] + WAYS[k * 3 + 1] * gy[o] + WAYS[k * 3 + 2] * gz[o]);      // times one over `off`: one over how far away that surface is here
+function square() {      // the way most upright surfaces face, out of a quarter of the way round
+  turns.fill(0); for (let y = 76; y < 184; y += 2) for (let x = 0; x < GW; x += 2) { const o = y * GW + x; if (seen[o] < 60 || Math.abs(rawFace[o * 3 + 1]) > .35) continue; const h = Math.atan2(rawFace[o * 3], rawFace[o * 3 + 2]) / Math.PI * 90; turns[Math.floor((h % 45 + 45) % 45)]++; }
+  let top = 0, to = 0; for (let k = 0; k < 45; k++) { let s = 0, m = 0; for (let j = -4; j <= 4; j++) { const v = turns[(k + j + 45) % 45] * (5 - Math.abs(j)); s += v; m += v * j; } if (s > top) { top = s; to = k + .5 + m / s; } }
+  if (main < 0) main = to; else { let d = (to - main) % 45; if (d > 22.5) d -= 45; if (d < -22.5) d += 45; main = (main + d * (Math.abs(d) > 8 ? .5 : .25) + 45) % 45; }
+  WAYS[4] = 1; WAYS[7] = -1; for (let k = 0; k < 36; k++) { const a = (main / 90 + k / 18) * Math.PI; WAYS[9 + k * 3] = Math.sin(a); WAYS[11 + k * 3] = Math.cos(a); }
+}
+function clean(x0, w, y0, y1) {
+  for (let y = y0; y < y1; y++) for (let k = 0; k < w; k++) { const x = (x0 + k) % GW, o = y * GW + x, i = (y * STEP + STEP / 2) * MW + x * STEP + STEP / 2; raw[o] = near[i]; rawFace[o * 3] = face[i * 3] / 32767; rawFace[o * 3 + 1] = face[i * 3 + 1] / 32767; rawFace[o * 3 + 2] = face[i * 3 + 2] / 32767; seen[o] = sure[i]; }
+  square();
+  for (let y = y0; y < y1; y++) for (let j = 0; j < w; j++) {
+    const o = y * GW + (x0 + j) % GW, X = rawFace[o * 3], Y = rawFace[o * 3 + 1], Z = rawFace[o * 3 + 2]; let k = 0; if (Y > .72) k = 1; else if (Y < -.72) k = 2; else if (Math.abs(Y) < .5) { let t = Math.round(Math.atan2(X, Z) / Math.PI * 18 - main / 5); t = (t % 36 + 36) % 36; const u = t % 9; if (u < 3) t -= u; else if (u > 6) t = (t + 9 - u) % 36; k = 3 + t; }
+    if (k) { const at = lies(k, o); if (at < .07) k = 0; else off[o] = at / raw[o]; } kind[o] = k; }
+  for (const s of [1, 2, 1]) {      // which surface: the one most places round here agree on
+    for (let y = y0; y < y1; y++) for (let j = 0; j < w; j++) {
+      const x = (x0 + j) % GW, o = y * GW + x, v = raw[o], cut = 1 / (v * .035), a = gx[o], b = gy[o], c = gz[o]; let n = 0;
+      for (let i = -1; i < 16; i++) { let q = o; if (i >= 0) { const Y = y + NEXT[i][1] * s; if (Y < 0 || Y >= GH) continue; q = Y * GW + (x + NEXT[i][0] * s + GW & GW - 1); } const k = kind[q]; if (!k) continue; const K = k * 3, e = 1 - Math.abs(-(WAYS[K] * a + WAYS[K + 1] * b + WAYS[K + 2] * c) / off[q] - v) * cut; if (e <= 0) continue; if (!votes[k]) met[n++] = k; votes[k] += e; sums[k] += e * off[q]; }
+      let best = 0, at = 0; for (let i = 0; i < n; i++) { const k = met[i], K = k * 3, g = votes[k] * (.55 + .45 * Math.max(0, WAYS[K] * rawFace[o * 3] + WAYS[K + 1] * rawFace[o * 3 + 1] + WAYS[K + 2] * rawFace[o * 3 + 2])); if (g > best) { best = g; at = k; } }
+      if (best > 1.1) { kind2[o] = at; off2[o] = sums[at] / votes[at]; } else { kind2[o] = kind[o]; off2[o] = off[o]; } for (let i = 0; i < n; i++) votes[met[i]] = sums[met[i]] = 0;
+    } adopt(x0, w, y0, y1); }
+  for (const s of [2, 5, 10, 5, 2]) {      // and exactly where: places on the same surface agree
+    for (let y = y0; y < y1; y++) for (let j = 0; j < w; j++) { const x = (x0 + j) % GW, o = y * GW + x, k = kind[o], f = off[o]; kind2[o] = k; if (!k) continue; let n = 1, t = f; const most = f * .04; for (let i = 0; i < 16; i++) { const Y = y + NEXT[i][1] * s; if (Y < 0 || Y >= GH) continue; const q = Y * GW + (x + NEXT[i][0] * s + GW & GW - 1), d = off[q] - f; if (kind[q] === k && d < most && d > -most) { t += off[q]; n++; } } off2[o] = t / n; } adopt(x0, w, y0, y1); }
+  for (let y = y0; y < y1; y++) for (let j = 0; j < w; j++) { const o = y * GW + (x0 + j) % GW, K = kind[o] * 3, v = raw[o], p = K ? lies(kind[o], o) / off[o] : 0, g = o * 4; if (K && Math.abs(p - v) < v * .07) { grid[g] = p; grid[g + 1] = WAYS[K]; grid[g + 2] = WAYS[K + 1]; grid[g + 3] = WAYS[K + 2]; } else { kind[o] = 0; grid[g] = v; grid[g + 1] = rawFace[o * 3]; grid[g + 2] = rawFace[o * 3 + 1]; grid[g + 3] = rawFace[o * 3 + 2]; } }
+}
+function adopt(x0, w, y0, y1) { for (let y = y0; y < y1; y++) { const r = y * GW, a = Math.min(w, GW - x0); kind.set(kind2.subarray(r + x0, r + x0 + a), r + x0); off.set(off2.subarray(r + x0, r + x0 + a), r + x0); if (a < w) { kind.set(kind2.subarray(r, r + w - a), r); off.set(off2.subarray(r, r + w - a), r); } } }
+// The same part of the small map as a part of the large one
+const smaller = ({ x, y, w, h }) => { const y0 = y >> 2; return { x: x >> 2, y: y0, w: Math.min(GW, (w >> 2) + 2), h: Math.min(GH, (y + h >> 2) + 1) - y0 }; };
+const finish = part => { const p = smaller(part); clean(p.x, p.w, p.y, p.y + p.h); return { data: pack(part), faces: soft(p), small: p }; };
+
+async function look({ pixels: px, m, half, tall, people, closer, ox, oy }) {
   for (let i = 0, o = 0; o < input.length; i += 4) { input[o++] = px[i]; input[o++] = px[i + 1]; input[o++] = px[i + 2]; }
   const t = performance.now(), tensor = new Tensor(input, [1, H, W, 3]), out = await model.run([tensor]); tensor.delete(); const z = out[0].toTypedArray(); for (let i = 0; i < depth.length; i++) depth[i] = 1 / Math.max(.15, Math.min(20, z[i])); out[0].delete();
   for (let x = 0; x < CW; x++) { depth[x] = depth[CW + x]; depth[(CH - 1) * CW + x] = depth[(CH - 2) * CW + x]; } for (let y = 0; y < CH; y++) { depth[y * CW] = depth[y * CW + 1]; depth[y * CW + CW - 1] = depth[y * CW + CW - 2]; }      // the outermost dots are never right
-  const t1 = performance.now(); smooth(2 * half / CW, 2 * tall / CH); sharpen(px); const part = add(m, half, tall, people), data = pack(part); small(); return { ...part, data, ms: [t1 - t, performance.now() - t1] };
+  const t1 = performance.now(); smooth(2 * half / CW, 2 * tall / CH, ox, oy); sharpen(px); const part = add(m, half, tall, people, closer, ox, oy); if (!part) return null; const done = finish(part); return { ...part, ...done, ms: [t1 - t, performance.now() - t1] };
 }
 onmessage = async ({ data: m }) => {
   try {
     if (m.type === 'load') { const [file] = await start(.12, ['room.tflite.gz', .88]); model = await compile(file); blank(); postMessage({ type: 'ready' }); }
-    if (m.type === 'blank') { blank(); small(); const g = grid.slice(), s = seen.slice(), part = { x: 0, y: 0, w: MW, h: MH }, data = pack(part); postMessage({ type: 'room', ...part, data, grid: g, seen: s, fresh: true }, [g.buffer, s.buffer, data.buffer]); }
-    if (m.type === 'look') { const r = await look(m), g = grid.slice(), s = seen.slice(); postMessage({ type: 'room', ...r, grid: g, seen: s, pixels: m.pixels, id: m.id }, [g.buffer, s.buffer, r.data.buffer, m.pixels.buffer]); }
+    if (m.type === 'blank') { blank(); const part = { x: 0, y: 0, w: MW, h: MH }, done = finish(part), g = grid.slice(), s = seen.slice(); postMessage({ type: 'room', ...part, ...done, grid: g, seen: s, fresh: true }, [g.buffer, s.buffer, done.data.buffer, done.faces.buffer]); }
+    if (m.type === 'look') { const r = await look(m); if (!r) { postMessage({ type: 'nothing', pixels: m.pixels, id: m.id }, [m.pixels.buffer]); return; } const g = grid.slice(), s = seen.slice(); postMessage({ type: 'room', ...r, grid: g, seen: s, pixels: m.pixels, id: m.id }, [g.buffer, s.buffer, r.data.buffer, r.faces.buffer, m.pixels.buffer]); }
   } catch (e) { postMessage({ type: 'failed', text: String(e?.stack || e) }); }
 };

@@ -54,7 +54,7 @@ const WITH_RAY = 'varying vec3 vRay; uniform mat3 uLook; uniform vec2 uSpan; ';
 const flatLook = new THREE.ShaderMaterial({ uniforms: shown, depthWrite: false, vertexShader: ACROSS + 'void main() { vUv = position.xy * .5 + .5; vPic = uPic * vec3(position.xy, 1.); gl_Position = vec4(position.xy, .99999, 1.); }', fragmentShader: PICTURE + FLAT + 'void main() { gl_FragColor = vec4(lit(vUv), 1.); }' });
 const solidLook = new THREE.ShaderMaterial({ uniforms: { ...shown, ...solid }, vertexShader: ACROSS + WITH_RAY + 'void main() { vUv = position.xy * .5 + .5; vPic = uPic * vec3(position.xy, 1.); vRay = uLook * vec3(position.xy * uSpan, -1.); gl_Position = vec4(position.xy, .5, 1.); }', fragmentShader: PICTURE + SOLID + `
 void main() {
-  vec3 d = normalize(vRay); vec4 s = texture2D(uShape, round_(d)); float far = uScale / max(s.r, .02); vec3 P = d * far, N = normalize(s.gba + vec3(0., 1e-4, 0.)), c = caught(); float heat = 0., cracked = 0., chipped = 0.;
+  vec3 d = normalize(vRay); vec2 at_ = round_(d); float far = uScale / max(texture2D(uShape, at_).r, .02); vec3 P = d * far, N = normalize(texture2D(uFacing, at_).rgb * 2. - 1.), c = caught(); float heat = 0., cracked = 0., chipped = 0.;
   for (int i = 0; i < ${HOLES}; i++) {
     if (i >= uHoleN) break; vec4 h = uHole[i], n = uHoleFace[i], f = uHoleForm[i]; float R = h.w, on = dot(d, n.xyz); if (on > -.06) continue; on = dot(h.xyz, n.xyz) / on; vec3 q = d * on - h.xyz; if (far < on * .74 || dot(q, q) > R * R * 9.) continue;      // where the line of sight meets the wall. A curtain just before it goes too, a chair well before it stays.
     vec3 side = normalize(cross(abs(n.y) > .8 ? vec3(1., 0., 0.) : vec3(0., 1., 0.), n.xyz)), high = cross(n.xyz, side); vec2 p = vec2(dot(q, side), dot(q, high)); float r = length(p) / R, a = atan(p.y, p.x), e = edgeOf(a, n.w);
@@ -197,9 +197,9 @@ export function glance(crop, pixels, then) {
   copies.viewport.set(0, 0, COPY.w, COPY.h); run(copy, copies); if (crop) { u.part.value.copy(crop); u.dot_.value.set(1 / C, 1 / C); copies.viewport.set(COPY.w, 0, C, C); run(copy, copies); }
   return fetchCopy(crop ? 1 : 0, crop ? COPY.w + C : COPY.w, crop ? C : COPY.h, pixels, then);
 }
-// The whole picture again, a little larger, for measuring the room.
-export function survey(pixels, then) {
-  if (job || !videoTexture) return false; const u = copy.uniforms, { w, h } = SURVEY; u.t.value = videoTexture; u.m.value.set(...TURNS[cam.turn]); u.part.value.set(0, 0, 1, 1); u.dot_.value.set(1 / w, 1 / h); copies.viewport.set(0, 0, w, h); run(copy, copies); return fetchCopy(2, w, h, pixels, then, true);
+// The whole picture again, a little larger, for measuring the room, or a part of it: [left, bottom, width, height].
+export function survey(pixels, then, part) {
+  if (job || !videoTexture) return false; const u = copy.uniforms, { w, h } = SURVEY; u.t.value = videoTexture; u.m.value.set(...TURNS[cam.turn]); u.part.value.set(...part); u.dot_.value.set(1 / w, 1 / h); copies.viewport.set(0, 0, w, h); run(copy, copies); return fetchCopy(2, w, h, pixels, then, true);
 }
 function fetchCopy(which, wide, high, pixels, then, other = false) {
   const store = stores[which] ??= gl.createBuffer(), size = wide * high * 4; gl.bindBuffer(gl.PIXEL_PACK_BUFFER, store); gl.bufferData(gl.PIXEL_PACK_BUFFER, size, gl.STREAM_READ); gl.readPixels(0, 0, wide, high, gl.RGBA, gl.UNSIGNED_BYTE, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);

@@ -69,7 +69,7 @@ export function find(turn, spread, R, rise = [-.1, .13]) {
 // Starts hammering on a wall. `then(q)` runs when it bursts. q.from: behind the hole, where things come in.
 export function begin(at, R, events, then, time = 1.35) {
   if (breaches.length >= MAX) { const old = breaches.shift(); stage.remove(old.rim); old.rim?.geometry.dispose(); old.city.visible = false; } const n = at.n.clone(); if (Math.abs(n.y) < .5) { n.y *= .25; n.normalize(); } const side = V().crossVectors(Math.abs(n.y) > .8 ? X : UP, n).normalize(), high = V().crossVectors(n, side), pos = at.d.clone().multiplyScalar(at.far);
-  const q = { pos, n, side, high, R, seed: rand(0, 6.28), t: -time, time, hits: 0, crack: 0, open: 0, heat: 0, rim: null, city: cities.find(m => !breaches.some(o => o.city === m)), then, events, from: pos.clone().addScaledVector(n, -1.5), smoke: 0 }; breaches.push(q); return q;
+  const seed = rand(0, 6.28), q = { pos, n, side, high, R, seed, t: -time, time, hits: 0, crack: 0, open: 0, heat: 0, rim: null, city: cities.find(m => !breaches.some(o => o.city === m)), then, events, edge: w => edge(w, seed) * R, from: pos.clone().addScaledVector(n, -1.5), smoke: 0 }; breaches.push(q); return q;
 }
 const inside = (q, k, out) => { const w = rand(0, 6.283), r = Math.sqrt(Math.random()) * q.R * k; return out.copy(q.pos).addScaledVector(q.side, Math.cos(w) * r).addScaledVector(q.high, Math.sin(w) * r); };
 const dust = () => [.17 + wallColor.r * .55, .16 + wallColor.g * .55, .15 + wallColor.b * .55];
