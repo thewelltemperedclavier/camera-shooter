@@ -5,6 +5,7 @@ import * as THREE from './vendor/three.module.js';
 import { renderer, calm, light, room, ROOM_GLSL } from './scene.js';
 import { onScreen, view, GRADE, last, shown as picture } from './film.js';
 import { size as page, WIDE } from './view.js';
+import { SWEEP } from './world.js';
 
 const MAX = 220, box = new Float32Array(MAX * 4), form = new Float32Array(MAX * 4), ink = new Float32Array(MAX * 4); let n = 0;
 const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
@@ -109,7 +110,7 @@ export function draw(s, dt) {
   else { bar(-o, 0, 5.5, 1); bar(o, 0, 5.5, 1); bar(0, -o, 1, 5.5); bar(0, o, 1, 5.5); }
   mark.t += dt; if (mark.t < mark.life) { const k = mark.t / mark.life, big = calm ? 1 : 1 + .5 * Math.max(0, 1 - k / .14), a = k < .7 ? 1 : (1 - k) / .3, col = mark.kind === 'kill' ? INK.harm : mark.kind === 'head' ? INK.amber : mark.kind === 'weak' ? INK.glass : INK.white, w = mark.kind === 'kill' ? 2 : mark.kind === 'weak' ? .7 : mark.kind ? 1.6 : 1.2; for (let i = 0; i < 4; i++) { const t = Math.PI / 4 + i * Math.PI / 2, d = 16.7 * big; put(BAR, x + Math.cos(t) * d, y + Math.sin(t) * d, 7.5 * big, w, t, 0, 0, col, a); } }
   if (s.boss) boss(s.boss, W, H, s.t); else if (s.left) tally(s, W, dt); const far = Math.min(180, H * .37); blow.t += dt; if (blow.t < 1.1) { const t = blow.angle, R = far; put(BOW, x + Math.sin(t) * R, y - Math.cos(t) * R, 72, 7, t, R, .42, INK.harm, 1 - blow.t / 1.1); }
-  for (const d of s.contacts) if (d.edge !== null) put(ARROW, x + Math.sin(d.edge) * far, y - Math.cos(d.edge) * far, 17, 7.5, d.edge, .24, 0, d.hot ? (calm || s.t * 11 % 2 < 1 ? INK.harm : INK.white) : INK.signal);
+  for (const d of s.contacts) if (d.edge !== null) put(ARROW, x + Math.sin(d.edge) * far, y - Math.cos(d.edge) * far, 17, 7.5, d.edge, .24, 0, d.hot ? (calm || s.t * 11 % 2 < 1 ? INK.harm : INK.white) : INK.signal, d.alpha);
   // the buttons. `ease` lets each of them move and light up softly
   uDay.value = Math.max(.12, Math.min(1, .25 + room.level * .75) * room.dim); const f = at.fire, r = at.reload, a = at.aim, k = at.strike, beat = calm ? .7 : .5 + .5 * Math.sin(s.t * 7), own = s.inks[s.arm]; kick = s.firing || s.shot < .12 ? 1 : kick * Math.exp(-dt * 9); const low = s.rounds <= s.low;
   put(BUTTON, f.x, f.y, f.r, f.r, 0, 2 + ease('fire', s.firing, dt), 1, own, 1 + ease('fired', s.firing, dt) * .8 + kick * .5 * Math.exp(-s.shot * 22)); put(TICKS, f.x, f.y, f.r - 5.6, f.r - 5.6, 0, s.mag, s.rounds, low ? INK.harm : own, 1);
@@ -120,7 +121,8 @@ export function draw(s, dt) {
   for (let i = 0; i < 5; i++) put(PIP, at.hp.x - at.hp.r + 7.5 + i * 18, at.hp.y, 7.5, at.hp.h / 2, 0, Math.max(0, Math.min(1, s.health / 20 - i)), 0, s.health < 35 ? INK.harm : INK.white);
   // radar: the player in the middle, always facing up. The rim turns with the phone, like a compass.
   const q = at.radar, R = q.r - 4.7, REACH = s.reach; put(BUTTON, q.x, q.y, q.r, q.r, 0, 0, 1, INK.glass, 1); put(DIAL, q.x, q.y, q.r, q.r, 0, s.yaw, s.sees, INK.glass); if (s.front !== null) put(SHUT, q.x, q.y, q.r, q.r, s.front, 0, 0, INK.glass); const blip = (o, h, w, turn, c, alpha) => { const d = Math.min(1, o.dist / REACH) * (R - 4); put(turn === null ? DOT : BAR, q.x + Math.sin(o.angle) * d, q.y - Math.cos(o.angle) * d, h, turn === null ? h : w, turn ?? 0, 0, .3, c, alpha); };
-  for (const p of s.people) blip(p, 2, 2, 0, INK.white, p.down ? .35 : 1); for (const d of s.contacts) { if (d.hot) blip(d, 5.6 + Math.sin(s.t * 14) * .8, 0, null, INK.harm, .45); blip(d, 3, 3, Math.PI / 4, d.hot ? INK.harm : INK.signal, 1); } for (const d of s.incoming) blip(d, 1.7, 0, null, INK.amber, 1); put(ARROW, q.x, q.y, 3.4, 4, 0, .3, 0, INK.white);
+  if (s.sonar !== null && s.sonar < SWEEP * 1.25) { const k = s.sonar / SWEEP, r = Math.min(1, k) * (R - 3); put(FILL, q.x, q.y, r + 1, r + 1, 0, 0, 1, INK.glass, k < 1 ? .85 : .85 - (k - 1) * 3.4); }      // in the dark it only looks now and then
+  for (const p of s.people) blip(p, 2, 2, 0, INK.white, p.down ? .35 : 1); for (const d of s.contacts) { if (d.hot) blip(d, 5.6 + Math.sin(s.t * 14) * .8, 0, null, INK.harm, .45); blip(d, 3, 3, Math.PI / 4, d.hot ? INK.harm : INK.signal, d.alpha); } for (const d of s.incoming) blip(d, 1.7, 0, null, INK.amber, 1); put(ARROW, q.x, q.y, 3.4, 4, 0, .3, 0, INK.white);
   if (s.scan) for (let i = 0; i < 24; i++) { const w = (i + .5) / 24 * Math.PI * 2 - Math.PI + s.yaw, o = R * .82; if (s.front !== null && Math.cos(w - s.front) < Math.cos(WIDE)) continue; put(BAR, q.x + Math.sin(w) * o, q.y - Math.cos(w) * o, 5, s.scan[i] ? 3.4 : 1, w, 0, 0, s.scan[i] ? INK.signal : INK.glass, s.scan[i] ? 1 : .4); }
   g.instanceCount = n; for (const b of slots) { b.clearUpdateRanges(); b.addUpdateRange(0, n * 4); b.needsUpdate = true; } renderer.setRenderTarget(null); renderer.render(scene, eye);
 }

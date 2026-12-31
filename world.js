@@ -135,9 +135,9 @@ export function rail(from, dist, dir = null, marks = [], big = 1) {
 const see = (f, l) => { for (const [x, y] of [[0, 0], [0, .5], [.5, 0], [-.5, 0], [0, -.5]]) { s.copy(f.pos).addScaledVector(acrossIt, x * f.r); s.y += y * f.r; if (!shape.on || open_(s.normalize(), l - f.r * .5)) return true; } return false; };
 export function reachOut(first, wide, hops, leap) {
   setRay(); let a = first, off = wide; acrossIt.set(-aimRay.direction.z, 0, aimRay.direction.x).normalize();
-  if (!a) { for (const f of foes) if (f.alive && !f.doomed && f.mesh?.visible) { const l = f.pos.length(), way = Math.max(0, q.copy(f.pos).divideScalar(l).angleTo(aimRay.direction) - f.r * .5 / l); if (way < off && see(f, l)) { off = way; a = { foe: f, dist: l, part: f.kind === 'zombie' ? 'torso' : undefined, dir: f.pos.clone().normalize() }; } } for (const b of bolts) if (b.visible) { const l = b.position.length(), way = q.copy(b.position).divideScalar(l).angleTo(aimRay.direction); if (way < off * .7) { off = way; a = { bolt: b, dist: l, dir: b.position.clone().normalize() }; } } }
+  if (!a) { for (const f of foes) if (f.alive && !f.doomed && f.mesh?.visible) { const l = f.pos.length(), way = Math.max(0, q.copy(f.pos).divideScalar(l).angleTo(aimRay.direction) - f.r * .5 / l); if (way < off && see(f, l)) { off = way; a = { foe: f, dist: l, part: f.main, dir: f.pos.clone().normalize() }; } } for (const b of bolts) if (b.visible) { const l = b.position.length(), way = q.copy(b.position).divideScalar(l).angleTo(aimRay.direction); if (way < off * .7) { off = way; a = { bolt: b, dist: l, dir: b.position.clone().normalize() }; } } }
   if (!a) return []; const list = [a], at = V(); a.at = aimRay.direction.clone(); (a.dir ? a.at.copy(a.dir) : a.at).multiplyScalar(a.dist); at.copy(a.at); if (a.foe) at.lerp(a.foe.pos, .5);
-  while (list.length <= hops) { let next = null, near = leap * further(); for (const f of foes) { if (!f.alive || f.doomed || !f.mesh?.visible || list.some(o => o.foe === f)) continue; const d = f.pos.distanceTo(at) - f.r * .5; if (d < near) { near = d; next = f; } } if (!next) break; at.copy(next.pos); list.push({ foe: next, dist: at.length(), part: next.kind === 'zombie' ? 'torso' : undefined, dir: at.clone().normalize(), at: at.clone() }); } return list;
+  while (list.length <= hops) { let next = null, near = leap * further(); for (const f of foes) { if (!f.alive || f.doomed || !f.mesh?.visible || list.some(o => o.foe === f)) continue; const d = f.pos.distanceTo(at) - f.r * .5; if (d < near) { near = d; next = f; } } if (!next) break; at.copy(next.pos); list.push({ foe: next, dist: at.length(), part: next.main, dir: at.clone().normalize(), at: at.clone() }); } return list;
 }
 // Draws the lightning: from the gun to the first of them, or to `far` straight ahead, and on from one to the next.
 const flashes = [];
@@ -280,9 +280,17 @@ export function rehearseRoom() { const at = V(0, 0, -4), n = V(0, 0, 1); mark('w
 // the view, the way to it on the screen, 0 up, clockwise; null when it is in view. The same lists are filled again for every picture.
 export const contacts = [], incoming = []; const spare = [];
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), item = () => spare.pop() ?? { angle: 0, dist: 0, hot: false, edge: null };
-export function survey() {
+// sonar: seconds since the radar last looked, when it only does that now and then (battle.js); far: how far it reaches.
+export const SWEEP = .9;
+export function survey(t, sonar = null, far = 9) {
   spare.push(...contacts, ...incoming); contacts.length = incoming.length = 0; const h = yaw();
-  for (const d of foes) if (d.alive && !d.doomed) { const o = item(); o.angle = wrap(h - yawTo(d.pos)); o.dist = d.pos.length(); o.hot = d.hot; o.big = d.kind === 'heavy' || d.strong; q.copy(d.pos).applyMatrix4(lens.matrixWorldInverse); o.edge = q.z < 0 && Math.abs(q.y / -q.z) < view.y && Math.abs(q.x / -q.z) < view.x ? null : Math.atan2(q.x, q.z > 0 ? q.y * .3 : q.y); contacts.push(o); }
+  if (sonar !== null) {
+    for (const d of foes) {
+      if (!d.alive || d.doomed) { d.echo = null; continue; } const l = d.pos.length(), unseen = d.cloak > .5; if (sonar < (d.heard ?? 9)) d.pinged = false; d.heard = sonar; if (!d.pinged && sonar / SWEEP * far > Math.min(l, far * .98)) { d.pinged = true; if (!unseen) d.echo = { yaw: yawTo(d.pos), dist: l, at: t }; }
+      const e = d.echo, k = e ? 1 - (t - e.at) / 2.8 : 0; if (k > 0 || d.hot) { const o = item(); o.angle = wrap(h - (d.hot ? yawTo(d.pos) : e.yaw)); o.dist = d.hot ? l : e.dist; o.hot = d.hot; o.big = !!d.strong; o.alpha = d.hot ? 1 : k; q.copy(d.pos).applyMatrix4(lens.matrixWorldInverse); o.edge = !d.hot || q.z < 0 && Math.abs(q.y / -q.z) < view.y && Math.abs(q.x / -q.z) < view.x ? null : Math.atan2(q.x, q.z > 0 ? q.y * .3 : q.y); contacts.push(o); } }
+    for (const b of bolts) if (b.visible) { const o = item(); o.angle = wrap(h - yawTo(b.position)); o.dist = b.position.length(); incoming.push(o); } return;
+  }
+  for (const d of foes) if (d.alive && !d.doomed && !(d.cloak > .5)) { const o = item(); o.alpha = 1; o.angle = wrap(h - yawTo(d.pos)); o.dist = d.pos.length(); o.hot = d.hot; o.big = d.kind === 'heavy' || d.strong; q.copy(d.pos).applyMatrix4(lens.matrixWorldInverse); o.edge = q.z < 0 && Math.abs(q.y / -q.z) < view.y && Math.abs(q.x / -q.z) < view.x ? null : Math.atan2(q.x, q.z > 0 ? q.y * .3 : q.y); contacts.push(o); }
   for (const b of bolts) if (b.visible) { const o = item(); o.angle = wrap(h - yawTo(b.position)); o.dist = b.position.length(); incoming.push(o); }
 }
 export const bearing = a => wrap(yaw() - a);

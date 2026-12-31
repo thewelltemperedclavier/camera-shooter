@@ -1,6 +1,6 @@
-// Plays a level from levels.js. First the room is measured. Then it goes one of two ways. A level with a `plan`: machines break in through
+// Plays a level from levels.js. First the room is measured. Then it goes one of three ways. A level with a `plan`: machines break in through
 // the walls by a timetable. A level with `waves`: night falls, the player's windows are boarded up, and the dead come wave after wave until
-// the sun is up.
+// the sun is up. A level with `waves` that is `dark`: the power fails, and all kinds of enemies come wave after wave until the leader is down.
 import * as THREE from './vendor/three.module.js';
 import * as walls from './shape.js';
 import * as foes from './foes.js';
@@ -8,6 +8,8 @@ import * as breach from './breach.js';
 import * as floor from './floor.js';
 import * as gates from './gates.js';
 import * as dead from './zombies.js';
+import * as cloaker from './cloaker.js';
+import * as splitter from './splitter.js';
 import { setOpenings } from './crawl.js';
 import * as world from './world.js';
 import { mood, haze } from './film.js';
@@ -17,29 +19,31 @@ import { rand } from './effects.js';
 
 // ---- Rules for every level, easy to change
 const ENOUGH = { round: 14, half: 8 }, PATIENCE = 16;         // parts of the room, out of 24 all round or 10 in front, to scan before it starts, and the longest wait for that in seconds
+const SONAR = 3.8, DEAD_LIGHT = 2.2;                          // in the dark: seconds between two looks of the radar, and how long the leader puts the flashlight out
 const WAVES = { most: 7, pause: 2.6, longest: 55, windows: 3 };      // how many of the dead at once, seconds between two waves, how long one can last before the next comes anyway, and how many windows are used
 
 // over: it is decided, and only its last moments are still shown. wave, size, left: which wave it is, how many come in it, and how many of them are still to be stopped.
-export const state = { phase: 'off', level: null, time: 0, part: 0, boss: null, bossDown: false, over: false, dark: 0, night: 0, flash: 0, wave: 0, size: 0, left: 0, around: new Uint8Array(24), loaded: false };
+export const state = { phase: 'off', level: null, time: 0, part: 0, boss: null, bossDown: false, over: false, dark: 0, night: 0, flash: 0, wave: 0, size: 0, left: 0, around: new Uint8Array(24), loaded: false, torch: 1, sonar: null };      // torch: how bright the flashlight is, of what it can be. sonar: seconds since the radar last looked, in the dark, or null
 let start = 0, plan = [], next = 0, events = null, tell = () => {}, scanFor = 0, enoughFor = 0, looks = 0, pulse = -1, quiet = 0, wantDark = 0, flicker = 0, overIn = 0, loading = null;
 const view = () => -world.yaw(), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 export { gates as gatesForTests };
 export function load(extra, onProgress) {
   let p = 0; const say = v => { p = Math.max(p, v); onProgress(p); };
-  return loading ??= Promise.all([walls.load(say), foes.load(), breach.load(), dead.load(), gates.load(), ...extra]).then(() => { state.loaded = true; }).catch(e => { loading = null; throw e; });
+  return loading ??= Promise.all([walls.load(say), foes.load(), breach.load(), dead.load(), cloaker.load(), splitter.load(), gates.load(), ...extra]).then(() => { state.loaded = true; }).catch(e => { loading = null; throw e; });
 }
 // level: from levels.js. keep: the same room as the last round, so its measurements still hold
 export function begin(level, e, say, keep) {
-  clear(); state.level = level; plan = level.plan?.(can) ?? []; events = e; tell = say; walls.shape.on = true; keep = keep && walls.shape.looks > 2; if (!keep) { walls.forget(); face(); start = field.front; } next = 0; Object.assign(state, { phase: 'scan', time: 0, part: 0, boss: null, bossDown: false, over: false, wave: 0, size: 0, left: 0 }); scanFor = enoughFor = 0; looks = walls.shape.looks; pulse = -1; quiet = 0; overIn = 0;
+  clear(); state.level = level; plan = level.plan?.(can) ?? []; events = e; tell = say; cloaker.listen({ ...e, call: called }); walls.shape.on = true; keep = keep && walls.shape.looks > 2; if (!keep) { walls.forget(); face(); start = field.front; } next = 0; Object.assign(state, { phase: 'scan', time: 0, part: 0, boss: null, bossDown: false, over: false, wave: 0, size: 0, left: 0 }); scanFor = enoughFor = 0; looks = walls.shape.looks; pulse = -1; quiet = 0; overIn = 0;
   if (keep) opens(true);
 }
 // seconds until it is over, in a level with a plan
 export const left = () => state.level.length - state.time;
 export function end() { state.phase = 'off'; state.boss = null; walls.shape.on = false; mood.scan = -1; clear(); }
-function clear() { breach.clear(); gates.clear(); floor.forget(); crowd = []; boarded = false; sun = 0; wantDark = flicker = 0; wantNight = state.night = state.flash = 0; bolt = 9; breach.night.uDawn.value = breach.night.uFlash.value = 0; dim(0); }
+let outIn = 0, darkFor = 0, blinkIn = 0;      // in the dark: seconds until the lights fail, until the flashlight is back, and until the lights flicker
+function clear() { breach.clear(); splitter.clear(); gates.clear(); floor.forget(); crowd = []; boarded = false; sun = 0; wantDark = flicker = 0; wantNight = state.night = state.flash = 0; bolt = 9; outIn = darkFor = 0; blinkIn = 14; state.torch = 1; state.sonar = null; breach.night.uDawn.value = breach.night.uFlash.value = 0; dim(0); }
 // All of it drawn once out of sight, so nothing stutters the first time.
-export function rehearse(on) { if (on) world.rehearseRoom(); foes.rehearse(on); breach.rehearse(on); gates.rehearse(on); dead.rehearse(on); if (!on) world.reset(); }
+export function rehearse(on) { if (on) world.rehearseRoom(); foes.rehearse(on); breach.rehearse(on); gates.rehearse(on); dead.rehearse(on); cloaker.rehearse(on); splitter.rehearse(on); if (!on) world.reset(); }
 
 // In front only: what is played in is the part of the room they have shown most of, near where they started. Returns how many of its 10 parts
 // are measured.
@@ -50,7 +54,7 @@ function middle() {
 
 // ---- the light in the room. dark: 0 to 1, the lights are out. night: 0 to 1, only the moon shines in. In both there is a flashlight on the gun.
 function dim(dark) {
-  state.dark = dark; const n = state.night, k = n * n * (3 - 2 * n), U = floor.ground.unit, fog = haze.uFog.value; mood.dark = dark; mood.night = .9 * k; mood.torch = Math.max(dark * 1.7, k * 1.1); light.uTorchOn.value = Math.max(dark * 1.5, k); room.dim = 1 - Math.max(.9 * dark, .68 * k); dead.night.uMoon.value = k; fog.x = floor.ground.y; fog.y = .24 * U; fog.z = 1.5 / U * k;
+  state.dark = dark; const n = state.night, k = n * n * (3 - 2 * n), U = floor.ground.unit, fog = haze.uFog.value, pitch = state.level?.dark ? dark : 0; mood.dark = dark; mood.pitch = pitch; mood.night = .9 * k; mood.torch = Math.max(dark * 1.7, k * 1.1) * state.torch; light.uTorchOn.value = Math.max(dark * 1.5, k) * state.torch; room.dim = 1 - Math.max(.9 * dark + .05 * pitch, .68 * k); dead.night.uMoon.value = k; fog.x = floor.ground.y; fog.y = (pitch ? .9 : .24) * U; fog.z = (pitch ? .34 * pitch : 1.5 * k) / U; if (pitch) haze.uFogColor.value.set(.0014, .0019, .0027); else haze.uFogColor.value.set(.05, .068, .09);
 }
 function lightsOut(on) { wantDark = on ? 1 : 0; flicker = calm ? 0 : .75; events.power(on); tell(on ? 'Lights out' : 'Power is back', 1500); }
 
@@ -68,6 +72,17 @@ const can = { wall, scouts, darts, crawlers, gunship, lightsOut };      // what 
 // ---- the dead: wave after wave
 let crowd = [], comeIn = 0, waveFor = 0, pause = 0, boarded = false, wantNight = 0, sun = 0, bolt = 9, boltIn = 0;      // crowd: who still comes in this wave. bolt: seconds since the last lightning
 // The room is measured, and night falls.
+// The power fails, and stays off.
+function blackout() { floor.learn(); boarded = true; pause = 4.4; outIn = 1.5; }
+function stepDark(dt) {
+  if (outIn > 0 && (outIn -= dt) <= 0) { lightsOut(true); state.sonar = 0; events.blackout?.(); }
+  if (state.sonar !== null && !state.over && (state.sonar += dt) > SONAR) { state.sonar = 0; events.ping?.(); }
+  if (darkFor > 0) { darkFor -= dt; const k = darkFor > DEAD_LIGHT - .3 ? Math.random() < .5 ? .7 : 0 : darkFor > .45 ? 0 : darkFor <= 0 ? 1 : calm ? 1 - darkFor / .45 : Math.random() < .45 ? .8 : .1; if (k !== state.torch) { state.torch = k; dim(state.dark); } if (darkFor <= 0) events.torch?.(true); }
+  if (!calm && !state.over && state.dark === 1 && !flicker && (blinkIn -= dt) < 0) { blinkIn = rand(13, 24); flicker = .42; events.buzz?.(); }      // for a blink there is light, and nothing can hide
+}
+// The leader calls the others and puts the player's flashlight out.
+function called(at, z) { events.call?.(at, z); darkFor = DEAD_LIGHT; events.torch?.(false); const more = state.level.waves[state.wave - 1].calls?.[z.called - 1]; if (more) { const list = crowdOf(more); crowd.push(...list); state.size += list.length; comeIn = .8; } }
+function powerBack() { state.over = true; overIn = 5; crowd = []; state.left = 0; state.sonar = null; darkFor = 0; state.torch = 1; for (const f of world.foes) if (f.alive) { f.doomed ||= 1; f.die(1); } lightsOut(false); events.restored?.(); }
 function nightfall() { floor.learn(); wantNight = 1; pause = 5; boltIn = 9; events.nightfall(); }      // the fog lies on the floor, so that has to be known now
 // The windows are nailed shut. They are looked for only now, so that as much as possible of the room is known.
 function shutters() {
@@ -76,22 +91,27 @@ function shutters() {
 function lightning(k) { if (calm) return; state.flash = k; bolt = 0; boltIn = rand(14, 26); events.thunder(rand(.25, 1.1)); }
 // Somewhere else to come in: a hole in the wall, near where the player looks.
 function hole() { return breach.breaches.length < 4 ? gates.dig(view(), field.half ? .7 : 1.1, events, null, 2.6) : null; }
+// What else can come in a wave, through a hole that is already open.
+const MACHINES = { scout: (q, hp) => foes.scout(q, 0, rand(2.4, 3.2), hp.scout), dart: q => foes.swarm(q, 1), crawler: (q, hp) => foes.crawl(q, hp.crawler, 0), splitter: (q, hp) => splitter.send(q, hp.splitter) };
 const HEAVY = { gait: 'shamble', strong: true, big: 1.24 };
+const LATE = { run: .8, splitter: .2, brute: .7, cloaker: .5, alpha: .3 }, crowdOf = come => { const l = []; for (const [kind, n] of Object.entries(come)) for (let i = 0; i < n; i++) l.push({ kind, when: (LATE[kind] ?? 0) + rand(0, 1.1) }); return l.sort((a, b) => a.when - b.when); };
 function nextWave() {
-  const L = state.level, w = L.waves[state.wave++]; crowd = []; for (const [kind, n] of Object.entries(w.come)) for (let i = 0; i < n; i++) crowd.push({ kind, when: (kind === 'run' ? .8 : kind === 'brute' ? .7 : 0) + rand(0, 1.1) }); crowd.sort((a, b) => a.when - b.when); state.size = state.left = crowd.length; waveFor = 0; pause = WAVES.pause; comeIn = .3;
-  if (!gates.gates.length || w.hole === true || w.hole === 'few' && gates.gates.length < 2) { const windows = gates.gates.length; if (hole()) comeIn = windows ? .6 : .2; } dead.rules.apart = w.apart ?? 1; if (state.wave > 1 && Math.random() < .6) lightning(.55); events.wave(state.wave, state.wave === L.waves.length);
+  const L = state.level, w = L.waves[state.wave++]; crowd = crowdOf(w.come); state.size = state.left = crowd.length; waveFor = 0; pause = WAVES.pause; comeIn = .3;
+  if (!gates.gates.length || w.hole === true || w.hole === 'few' && gates.gates.length < 2) { const windows = gates.gates.length; if (hole()) comeIn = windows ? .6 : .2; } dead.rules.apart = w.apart ?? 1; if (state.wave > 1 && !L.dark && Math.random() < .6) lightning(.55); events.wave(state.wave, state.wave === L.waves.length);
 }
 // Which way the next one comes: where few are waiting, and rather where the player looks.
 function gate() { let best = null, low = 99; for (const g of gates.gates) { const v = g.queue.length * 1.1 + Math.abs(wrap(Math.atan2(g.x, -g.z) - view())) * .35 + rand(0, 1.3); if (v < low) { low = v; best = g; } } return best; }
 function send(o) {
-  const w = state.level.waves[state.wave - 1], strong = o.kind === 'brute', as = strong ? { ...HEAVY, hp: w.brute ?? 1000 } : { gait: o.kind, hp: w.hp * rand(.9, 1.1) }, g = gate(); let z = null; if (g) z = dead.send(g, as);
+  const L = state.level, w = L.waves[state.wave - 1]; if (MACHINES[o.kind]) { const open = gates.gates.filter(g => g.open), q = open.length ? open[Math.floor(Math.random() * open.length)].q : null; if (!q && gates.gates.length) return null; return MACHINES[o.kind](door(q), L.hp) ?? true; }
+  const hidden = o.kind === 'cloaker' || o.kind === 'alpha', strong = o.kind === 'brute' || o.kind === 'alpha', as = hidden ? { as: 'cloaker', hp: strong ? w.alpha ?? 1300 : L.hp.cloaker, ...(strong ? { strong, big: 1.15 } : {}) } : strong ? { ...HEAVY, hp: w.brute ?? 1000 } : { gait: o.kind, hp: w.hp * rand(.9, 1.1) }, g = gate(); let z = null; if (g) z = dead.send(g, as);
+  else if (hidden) { const a = fold(view() + rand(-.9, .9), .4), d = Math.max(1.8, floor.wall(a) - .7), x = Math.sin(a) * d, y = -Math.cos(a) * d; z = dead.spawn({ ...as, inside: true, x, z: y, turn: Math.atan2(-x, -y) }); }
   else { const a = fold(view() + rand(-.8, .8), .4), d = Math.max(1.6, Math.min(3.4, floor.wall(a) - .7)), x = Math.sin(a) * d, y = -Math.cos(a) * d; z = dead.raise({ ...as, x, z: y, turn: Math.atan2(-x, -y) }); } if (z && strong) state.boss = z; return z;
 }
 function sunrise() { state.over = true; overIn = 5.4; wantNight = 0; crowd = []; dead.sunrise(); state.left = 0; events.sunrise(); }
 function stepWaves(dt) {
-  floor.step(dt); if (!boarded) { if (state.time > 1.25) shutters(); return; } const here = world.count(); state.left = crowd.length + here; if (state.over) return; waveFor += dt;
+  floor.step(dt); if (!boarded) { if (state.time > 1.25) shutters(); return; } const here = world.count(); state.left = crowd.length + here; if (state.over) return; waveFor += dt; if (state.level.dark && state.wave === state.level.waves.length && state.boss?.act === 'dying' && state.boss.t > .5) { powerBack(); return; }
   if (crowd.length) { if ((comeIn -= dt) <= 0 && here < WAVES.most && send(crowd[0])) { crowd.shift(); comeIn = state.level.waves[state.wave - 1].every * rand(.7, 1.3); } return; }
-  if (state.wave && here && waveFor < WAVES.longest) { pause = state.wave === state.level.waves.length ? 1.3 : WAVES.pause; return; } if ((pause -= dt) > 0) return; if (state.wave === state.level.waves.length) sunrise(); else nextWave();
+  if (state.wave && here && waveFor < WAVES.longest) { pause = state.wave === state.level.waves.length ? 1.3 : WAVES.pause; return; } if ((pause -= dt) > 0) return; if (state.wave < state.level.waves.length) nextWave(); else if (state.level.dark) powerBack(); else sunrise();
 }
 // The light of a night, from one picture to the next.
 function stepNight(dt) {
@@ -100,7 +120,7 @@ function stepNight(dt) {
 }
 
 // ---- one step. Returns 'play' while it goes on, 'won' when it is over.
-function opens(known = false) { if (!known) { walls.settle(); pulse = .4; events.mapped(); tell(state.level.ready, 2600); } state.phase = 'play'; if (state.level.waves) nightfall(); }
+function opens(known = false) { if (!known) { walls.settle(); pulse = .4; events.mapped(); tell(state.level.ready, 2600); } state.phase = 'play'; if (state.level.dark) blackout(); else if (state.level.waves) nightfall(); }
 export function step(dt) {
   if (state.phase === 'off') return 'off'; if (pulse >= 0) { pulse += dt * 9.5; if (pulse > 17) pulse = -1; } mood.scan = pulse;
   if (flicker > 0 || state.dark !== wantDark) { flicker = Math.max(0, flicker - dt); const blink = flicker > .5 ? .8 : flicker > .32 ? .15 : flicker > .1 ? .9 : null; dim(blink === null ? state.dark + (wantDark - state.dark) * Math.min(1, dt * 14) : wantDark ? blink : 1 - blink); if (!flicker && Math.abs(state.dark - wantDark) < .01) dim(wantDark); }
@@ -108,7 +128,7 @@ export function step(dt) {
     scanFor += dt; if (walls.shape.looks > looks) { looks = walls.shape.looks; if (pulse < 0 || pulse > 6) pulse = .4; events.scanned(); } const n = walls.sectors(state.around); const part = field.half ? middle() / ENOUGH.half : n / ENOUGH.round, sure = walls.shape.looks > 4 && walls.shape.stands?.[2] > 0, wait = hasMotion ? PATIENCE : 5; if (part >= 1) enoughFor += dt; state.part = Math.min(sure ? 1 : .97, part);      // all of it seen, and the way the walls stand known for sure, or as good as it gets
     if (state.part >= 1 || part >= 1 && enoughFor > 4 || (scanFor > wait && looks > 0) || scanFor > wait * 2) opens(); return 'play';
   }
-  state.time += dt; if (state.level.waves) { stepNight(dt); stepWaves(dt); if (state.over && (overIn -= dt) <= 0) return 'won'; return 'play'; }
+  state.time += dt; if (state.level.waves) { if (state.level.dark) stepDark(dt); else stepNight(dt); stepWaves(dt); if (state.over && (overIn -= dt) <= 0) return 'won'; return 'play'; }
   while (next < plan.length && state.time >= plan[next][0]) plan[next++][1]();
   const alive = world.count(), soon = next < plan.length ? plan[next][0] - state.time : 99; quiet = alive || breach.breaches.some(q => q.t < 0) ? 0 : quiet + dt; if (quiet > 1.6 && soon > 2.5 && !state.over && state.time > 4) { quiet = 0; state.level.quiet(can); }
   if (state.boss && !state.over && state.boss.act === 'dying') { state.bossDown = state.over = true; overIn = 4.6; events.bossDown(); }

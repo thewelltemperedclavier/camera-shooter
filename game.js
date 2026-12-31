@@ -20,8 +20,8 @@ import * as THREE from './vendor/three.module.js';
 
 // ---- Rules for every level, easy to change. What differs from level to level is in levels.js, and the guns are in arms.js
 const DOWN_FOR = 5000;                                       // ms before someone who went down can be hit again
-const HEAL_AFTER = 4, HEAL = 18, HURTS = { bolt: 14, burst: 3, core: 34, dart: 10, crawler: 16, rocket: 14, claw: 16, maul: 30 };
-const PTS = { person: 100, head: 150, drone: 75, bolt: 15, dart: 50, crawler: 100, rocket: 25, core: 20, heavy: 1500, zombie: 75, skull: 125, brute: 900, limb: 10, ice: 35 }, SKULL = 1.3;      // SKULL: how much more a hit in the head does to a zombie than to a person
+const HEAL_AFTER = 4, HEAL = 18, HURTS = { bolt: 14, burst: 3, core: 34, dart: 10, crawler: 16, rocket: 14, claw: 16, maul: 30, blade: 24, cleave: 34, ram: 16, nip: 7 };
+const PTS = { person: 100, head: 150, drone: 75, bolt: 15, dart: 50, crawler: 100, rocket: 25, core: 20, heavy: 1500, zombie: 75, skull: 125, brute: 900, limb: 10, ice: 35, cloaker: 200, alpha: 1200, splitter: 125, piece: 50 }, SKULL = 1.3;      // SKULL: how much more a hit in the head does to a zombie than to a person
 const CHAIN = 4, MAX_CHAIN = 5;                              // kills within 4 s of each other multiply, up to x5
 const STRIKE_EVERY = 8;                                      // kills that earn an airstrike
 const MEDALS = [['Bronze', '#e59a62'], ['Silver', '#dfe5ea'], ['Gold', '#ffcf4a']];
@@ -174,7 +174,7 @@ const ready_ = now => now >= g.nextShot && g.ammo[g.arm] > 0 && !g.reloadAt && g
 // What one bullet, pellet or beam does to what it meets. How it went: 1 glanced off, 2 hit, 3 a head or the core, 4 destroyed.
 function wound(now, { out, body, far }, hurts, head, dir = null, quiet = false) {
   if (out) {
-    const at = out.foe ? out.foe.pos : out.bolt.position, flesh = out.foe?.kind === 'zombie', skull = flesh && out.part === 'head', dead = world.hit(out, skull ? head * SKULL : hurts, dir, quiet), weak = out.part === 'shield', core = out.part === 'core' || skull; if (!quiet) flesh ? sfx.more.flesh(at, skull) : out.foe ? sfx.metal(at, weak) : sfx.fizz(at); if (core && !flesh) { g.score += Math.round(PTS.core * hurts / 25); score(); }
+    const at = out.foe ? out.foe.pos : out.bolt.position, flesh = out.foe?.kind === 'zombie', skull = !!out.foe?.main && out.part === 'head', dead = world.hit(out, skull ? head * SKULL : hurts, dir, quiet), weak = out.part === 'shield', core = out.part === 'core' || skull; if (!quiet) flesh ? sfx.more.flesh(at, skull) : out.foe ? sfx.metal(at, weak) : sfx.fizz(at); if (out.part === 'core') { g.score += Math.round(PTS.core * hurts / 25); score(); }
     if (dead && out.foe) down(out.foe, skull); else if (dead) { g.score += PTS.bolt; score(); } return dead ? 4 : core ? 3 : weak ? 1 : 2;
   }
   const { p } = body; if (p.hp <= 0) return 0; p.hp -= body.head ? head : hurts; if (!quiet) { world.impact(true, far, dir); film.hitPerson(.5, .5, body.head); } if (p.hp > 0) return body.head ? 3 : 2; fell(p, now, body.head); return 4;
@@ -222,6 +222,8 @@ function lob(now, a) { const u = under(now); world.lob(from, u.out || u.body || 
 function down(f, skull = false) {
   if (f.broken) { f.broken = false; g.drones++; if (f.kind === 'rocket') { g.score += PTS.rocket; score(); } else killed(f.kind, 'Shattered', PTS.ice); sfx.gone(f.pos); sfx.more.shatter(f.pos, f.size); return; }
   if (f.kind === 'zombie') { g.drones++; if (skull) g.heads++; sfx.gone(f.pos); if (f.strong) { killed('brute', 'Brute down'); shake = Math.min(3, shake + 2); } else killed(skull ? 'skull' : 'zombie', skull ? 'Headshot' : 'Zombie'); return; }
+  if (f.kind === 'cloaker') { g.drones++; if (skull) g.heads++; sfx.gone(f.pos); if (f.strong) { killed('alpha', 'Alpha down'); shake = 4; } else killed('cloaker', skull ? 'Headshot' : 'Cloaker', skull ? 50 : 0); return; }
+  if (f.kind === 'splitter') { g.drones++; sfx.gone(f.pos); sfx.boom(f.pos); shake = Math.min(3, shake + (f.small ? .8 : 1.8)); killed(f.small ? 'piece' : 'splitter', f.name); return; }
   if (f.kind === 'heavy') return; if (f.kind === 'rocket') { g.score += PTS.rocket; score(); sfx.boom(f.pos); return; } g.drones++; killed(f.kind, f.name); sfx.gone(f.pos); sfx.boom(f.pos); shake = Math.min(3, shake + (f.kind === 'dart' ? .9 : 1.6));
 }
 function airstrike() {
@@ -238,9 +240,11 @@ const events = {
   // the night with the dead
   wave(n, last) { say(last ? 'Last wave' : 'Wave ' + n, 2200); sfx.more.wave(last); }, torn(at, part) { sfx.more.torn(at, part); if (part !== 'head') { g.score += PTS.limb; score(); } }, sunrise() { say('Sunrise. They burn', 3000); sfx.more.sunrise(); g.beep = 5; },
   thud(at, z) { sfx.more.thud(at, z.strong); if (z.strong) shake = Math.min(3, shake + 1.6); },
+  // in the dark
+  restored() { say('Power is back', 3000); g.beep = 5; },
   bossDown() { g.drones++; killed('heavy', 'Gunship destroyed'); sfx.more.bossDown(foes.heavy.pos); for (const f of world.foes) if (f.alive && f !== foes.heavy) { f.die(1); sfx.gone(f.pos); } },
   struck(yaw, what) {
-    if (!playing || battle.state.over) return; const k = what === 'burst' ? .35 : what === 'core' || what === 'maul' ? 1.3 : 1; g.health -= HURTS[what] ?? HURTS.bolt; g.hurtAt = g.t; health(); shake = Math.max(shake, 2.4 * k); hurt = Math.max(hurt, k); sfx.hurt(world.bearing(yaw), k); if (what === 'claw' || what === 'maul') sfx.more.claw(world.bearing(yaw));
+    if (!playing || battle.state.over) return; const k = what === 'burst' ? .35 : what === 'core' || what === 'maul' || what === 'cleave' ? 1.3 : 1; g.health -= HURTS[what] ?? HURTS.bolt; g.hurtAt = g.t; health(); shake = Math.max(shake, 2.4 * k); hurt = Math.max(hurt, k); sfx.hurt(world.bearing(yaw), k); if (what === 'claw' || what === 'maul') sfx.more.claw(world.bearing(yaw)); if (what === 'blade' || what === 'cleave') sfx.more.cut?.(world.bearing(yaw));
     hud.struck(world.bearing(yaw));
     if (g.health <= 0) finish(false);
   },
@@ -264,13 +268,13 @@ eyes.watchSelf(film.setSelf);
 eyes.watchOutline((o, p) => { film.setCutout(o.mask, o.box, o.q, howFar(p)); film.cutout.id = p.id; film.cutout.at = o.seen; });
 const spot = new THREE.Vector4(), display = { people: [], contacts: world.contacts, incoming: world.incoming, reach: 9, arm: 0, mag: 30, low: 8, strikeOf: STRIKE_EVERY, inks: ARMS.map(a => hud.color(a.ink)), mags: ARMS.map(a => a.mag), ammo: ARMS.map(a => a.mag), next: 0, shot: 9, hint: false }, frames = []; let hiding = false;
 function overlay(now, t) {
-  const W = view.size.w, H = view.size.h, list = display.people; list.length = 0; hiding = false; world.survey();
+  const W = view.size.w, H = view.size.h, list = display.people; list.length = 0; hiding = false; const sonar = battle.state.phase === 'play' ? battle.state.sonar : null; world.survey(t, sonar, walls.DEEP);
   for (const p of eyes.people) {
     if (p.hp <= 0 && p.downUntil < now) p.hp = 100; if (!eyes.visible(p, now) || !eyes.shown(p, now, spot)) continue;
     const f = frames[list.length] ??= {}, d = howFar(p), x = .5 + spot.x / film.view.x / 2, y = .5 + spot.y / film.view.y / 2, w = spot.z / film.view.x / 2, h = spot.w / film.view.y / 2; if (world.behind(x - w, y - h, x + w, y + h, d) || breach.behind(x - w, y - h, x + w, y + h, d)) hiding = true;
     f.x = x * W; f.y = (1 - y) * H; f.w = w * W; f.h = h * H; f.hp = Math.max(0, p.hp / 100); f.down = p.hp <= 0; f.dist = d; f.angle = Math.atan(spot.x); list.push(f);
   }
-  Object.assign(display, { t, yaw: world.yaw(), front: view.field.half ? view.field.front + world.yaw() : null, sees: Math.atan(film.view.x), reach: walls.shape.on ? walls.DEEP : 9, aiming, on: !!(under(now).out || aimed.body || arm().jumps && world.reachOut(null, arm().near, 0, 0).length), scan: battle.state.phase === 'scan' ? battle.state.around : null, boss: battle.state.boss?.alive ? battle.state.boss : null, left: battle.state.phase === 'play' && !battle.state.over ? battle.state.left : 0, size: battle.state.size, last: battle.state.wave === battle.state.level?.waves?.length, words: !!$('status').textContent, spread: g.spread, firing, arm: g.arm, mag: arm().mag, low: arm().low, cone: arm().cone ? coneOf(arm()) : arm().near ?? 0, wait: Math.max(0, Math.min(1, (g.nextShot - now) / arm().gap)), away: g.stow, rounds: g.ammo[g.arm], reloading: g.reloadAt ? Math.min(1, (now - g.reloadAt) / arm().reload) : 0, need: g.ammo[g.arm] <= arm().low && !g.reloadAt, strike: g.strike, strikeAt: STRIKE_EVERY - g.toStrike, health: Math.max(0, g.health), ammo: g.ammo, next: g.next, shot: (now - g.shotAt) / 1000 });
+  Object.assign(display, { t, yaw: world.yaw(), front: view.field.half ? view.field.front + world.yaw() : null, sees: Math.atan(film.view.x), reach: walls.shape.on ? walls.DEEP : 9, aiming, sonar, on: !!(under(now).out && !(aimed.out.foe?.cloak > .5) || aimed.body || arm().jumps && world.reachOut(null, arm().near, 0, 0).length), scan: battle.state.phase === 'scan' ? battle.state.around : null, boss: battle.state.boss?.alive ? battle.state.boss : null, left: battle.state.phase === 'play' && !battle.state.over ? battle.state.left : 0, size: battle.state.size, last: battle.state.wave === battle.state.level?.waves?.length, words: !!$('status').textContent, spread: g.spread, firing, arm: g.arm, mag: arm().mag, low: arm().low, cone: arm().cone ? coneOf(arm()) : arm().near ?? 0, wait: Math.max(0, Math.min(1, (g.nextShot - now) / arm().gap)), away: g.stow, rounds: g.ammo[g.arm], reloading: g.reloadAt ? Math.min(1, (now - g.reloadAt) / arm().reload) : 0, need: g.ammo[g.arm] <= arm().low && !g.reloadAt, strike: g.strike, strikeAt: STRIKE_EVERY - g.toStrike, health: Math.max(0, g.health), ammo: g.ammo, next: g.next, shot: (now - g.shotAt) / 1000 });
 }
 
 // ---- how much detail to draw: dots per point of the screen, smoothing, sizes of glow, and how often shadows are drawn again.

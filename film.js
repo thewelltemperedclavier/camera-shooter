@@ -41,7 +41,7 @@ float misty(vec3 P, float far) {      // how much of the haze is between the eye
   float k = P.y / uFog.y; if (uFog.z <= 0. || k > -1.) return 0.; float thick = far * exp(uFog.x / uFog.y) * (1. - exp(-k)) / k; vec2 q = P.xz / uFog.y * .34; float s = hazy(q + vec2(uFog.w * .05, uFog.w * .021)) * .65 + hazy(q * 2.7 - vec2(uFog.w * .06, -uFog.w * .04)) * .35;
   return 1. - exp(-thick * uFog.z * (.12 + 1.75 * s * s)); }
 `;
-const solid = { uGlow: { value: fours(GLOWS) }, uGlowColor: { value: Array.from({ length: GLOWS }, () => new V3()) }, uGlowN: { value: 0 }, uShade: { value: fours(SHADES) }, uShadeN: { value: 0 }, uHole: { value: fours(HOLES) }, uHoleFace: { value: fours(HOLES) }, uHoleForm: { value: fours(HOLES) }, uHoleN: { value: 0 }, uCrack: { value: null }, uDepthOf: { value: new V2() }, uMean: { value: .2 }, uDark: { value: 0 }, uTorch: { value: new V4(0, 0, -1, 0) }, uScan: { value: -1 }, uNight: { value: 0 }, ...haze, ...roomShape };
+const solid = { uGlow: { value: fours(GLOWS) }, uGlowColor: { value: Array.from({ length: GLOWS }, () => new V3()) }, uGlowN: { value: 0 }, uShade: { value: fours(SHADES) }, uShadeN: { value: 0 }, uHole: { value: fours(HOLES) }, uHoleFace: { value: fours(HOLES) }, uHoleForm: { value: fours(HOLES) }, uHoleN: { value: 0 }, uCrack: { value: null }, uDepthOf: { value: new V2() }, uMean: { value: .2 }, uDark: { value: 0 }, uTorch: { value: new V4(0, 0, -1, 0) }, uScan: { value: -1 }, uNight: { value: 0 }, uPitch: { value: 0 }, ...haze, ...roomShape };
 let glowN = 0, shadeN = 0;
 // Light at a place in the room, for this picture only.
 export function glow(pos, strength, r, g, b) { if (glowN >= GLOWS || strength < .01) return; solid.uGlow.value[glowN].set(pos.x, pos.y, pos.z, strength * 2.6); solid.uGlowColor.value[glowN++].set(r, g, b); }
@@ -49,11 +49,11 @@ export function glow(pos, strength, r, g, b) { if (glowN >= GLOWS || strength < 
 export function shade(pos, size, drop = 1) { if (shadeN >= SHADES) return; solid.uShade.value[shadeN++].set(pos.x, pos.y, pos.z, size * (drop ? 1 : -1)); }
 // How far the edge of a hole in a wall is from its middle, going round. The same in breach.js.
 export const HOLE_EDGE = 'float edgeOf(float a, float s) { return 1. + .12 * sin(a * 3. + s) + .08 * sin(a * 5. + s * 2.1) + .06 * sin(a * 9. + s * 3.7) + .045 * sin(a * 17. + s * 5.3) + .03 * sin(a * 29. + s * 7.1); }\n';
-const SOLID = SHAPE_GLSL + HOLE_EDGE + HAZE_GLSL + `uniform vec4 uGlow[${GLOWS}], uShade[${SHADES}], uHole[${HOLES}], uHoleFace[${HOLES}], uHoleForm[${HOLES}], uTorch; uniform vec3 uGlowColor[${GLOWS}]; uniform int uGlowN, uShadeN, uHoleN; uniform float uMean, uDark, uScan, uNight; uniform vec2 uDepthOf; uniform sampler2D uCrack; varying vec3 vRay;
+const SOLID = SHAPE_GLSL + HOLE_EDGE + HAZE_GLSL + `uniform vec4 uGlow[${GLOWS}], uShade[${SHADES}], uHole[${HOLES}], uHoleFace[${HOLES}], uHoleForm[${HOLES}], uTorch; uniform vec3 uGlowColor[${GLOWS}]; uniform int uGlowN, uShadeN, uHoleN; uniform float uMean, uDark, uScan, uNight, uPitch; uniform vec2 uDepthOf; uniform sampler2D uCrack; varying vec3 vRay;
 vec3 shine(vec3 c, vec3 P, vec3 N, vec3 d, float far) {      // c: light from the camera; P: where it is; N: the way it faces; d: the way there
   vec3 skin = min(c / (uMean * 2.4 + .035), vec3(1.)), add = vec3(0.), air = uFogColor; float shadow = 1., mist = misty(P, far);
   for (int i = 0; i < ${SHADES}; i++) { if (i >= uShadeN) break; vec4 e = uShade[i]; float r = abs(e.w); vec3 L = e.xyz - P; float q = dot(L, L); shadow *= 1. - min(.72, r * r / (q + r * r * .25) * max(0., dot(N, L) / sqrt(q) * .85 + .1) * .8); if (e.w > 0. && N.y > .2 && L.y > 0.) { float w = r * (.8 + L.y * .22); shadow *= 1. - .55 * exp(-dot(L.xz, L.xz) / (w * w)) / (1. + L.y * .28) * N.y; } }
-  c *= shadow; vec3 night = vec3(dot(c, vec3(.2126, .7152, .0722))) * vec3(.42, .6, 1.) * .045 + c * .012; c = mix(c, night, uDark);
+  c *= shadow; vec3 night = vec3(dot(c, vec3(.2126, .7152, .0722))) * vec3(.42, .6, 1.) * .045 + c * .012; if (uPitch > 0.) { float l = dot(c, vec3(.2126, .7152, .0722)); night = mix(night, vec3(.42, .62, 1.) * .0135 * l / (l + uMean * 1.2), uPitch); } c = mix(c, night, uDark);
   if (uNight > 0.) { float l = dot(c, vec3(.2126, .7152, .0722)); skin *= mix(1., .38, smoothstep(uMean * 1.5, uMean * 4., l) * uNight); float n = .6 * l / (l + uMean * 1.5); c = mix(c, vec3(n) * vec3(.115, .175, .29) + c * (.05 / (1. + l / uMean)), uNight); }
   if (uTorch.w > 0.) { float m = dot(d, uTorch.xyz), k = smoothstep(.915, .985, m) * .75 + smoothstep(.975, .998, m) * .7 + smoothstep(.6, .95, m) * .05; vec3 beam = vec3(1., .95, .86) * k * uTorch.w / (.8 + far * far / (uScale * uScale) * .09); add += beam * max(.12, dot(N, -d)); air += beam * .075; }
   for (int i = 0; i < ${GLOWS}; i++) { if (i >= uGlowN) break; vec3 L = uGlow[i].xyz - P; float q = dot(L, L); vec3 g = uGlowColor[i] * uGlow[i].w / (1. + q); add += g * max(0., dot(N, L) / sqrt(q) * .86 + .14); air += g * .09; }
@@ -159,7 +159,7 @@ export function size(w, h, level) {
   for (let i = 0; i < level.glow && Math.min(a, b) > 6; i++) { steps.push(target(a, b, { type })); a >>= 1; b >>= 1; }
   shown.uAspect.value = w / h;
 }
-export const mood = { hurt: 0, low: 0, film: 1, flash: 0, dark: 0, night: 0, torch: 0, scan: -1 };
+export const mood = { hurt: 0, low: 0, film: 1, flash: 0, dark: 0, pitch: 0, night: 0, torch: 0, scan: -1 };
 
 const p = new V3(); let videoTexture = null, copyCanvas = null;
 // Is there anything in this picture at all?

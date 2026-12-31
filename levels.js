@@ -21,6 +21,10 @@
 //   between two of them. hp: how much each takes (a rifle bullet takes 25, or 130 in the head). brute: how much the brute takes. apart: seconds between two of their
 //   strikes, whoever they come from. hole: a way
 //   in through a wall as well: true always, 'few' only where fewer than two windows were found.
+//
+// With waves and `dark: true`, the power fails instead, the radar only looks now and then, and every wave can mix everything there is: the dead as above,
+// scout, dart, crawler (hp says how much they take), cloaker, which is hardly to be seen until it strikes, and alpha, the leader of the cloakers.
+// alpha: how much it takes. calls: who it calls for help, the first and the second time. When it is down the lights come back, and that is the win.
 export const LEVELS = [
   {
     name: 'First Contact', note: 'Machines break in through your walls', foes: 'Machines', ready: 'Room mapped. They are coming through the walls', won: 'You survived First Contact', best: 'camera-shooter-best-2',      // it was the second level until version 14
@@ -51,6 +55,18 @@ export const LEVELS = [
       { come: { shamble: 3, reach: 1, run: 3 }, every: 1.4, hp: 120, apart: 1.1, hole: true },
       { come: { shamble: 2, drag: 2, run: 5 }, every: 1.2, hp: 125, apart: .95 },
       { come: { shamble: 2, run: 4, brute: 1 }, every: 1.4, hp: 130, apart: .9, brute: 1100 },
+    ],
+  },
+  {
+    name: 'Blackout', note: 'The power is out. Hunt by flashlight and by sound', best: 'breach-best-blackout', foes: 'Enemies', ready: 'Room mapped. Something is wrong with the power', won: 'You brought the lights back', dark: true,
+    survive: 1500, medals: [5000, 10000, 16000], hp: { scout: 75, crawler: 60, cloaker: 170 },
+    waves: [
+      { come: { scout: 2, crawler: 1 }, every: 2, hp: 100 },
+      { come: { dart: 3, shamble: 2 }, every: 1.4, hp: 100, apart: 1.6 },
+      { come: { cloaker: 1, crawler: 2 }, every: 2.2, hp: 110, apart: 1.5, hole: true },
+      { come: { scout: 2, run: 2, dart: 2 }, every: 1.4, hp: 110, apart: 1.3 },
+      { come: { cloaker: 2, shamble: 2, crawler: 1 }, every: 1.7, hp: 120, apart: 1.2, hole: true },
+      { come: { alpha: 1, scout: 1 }, every: 1.6, hp: 120, apart: 1.1, alpha: 1300, calls: [{ dart: 3 }, { cloaker: 1, run: 1 }] },
     ],
   },
 ];
