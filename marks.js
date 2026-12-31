@@ -4,19 +4,20 @@
 // The pictures are made by art-source/bullet_marks.py.
 import * as THREE from './vendor/three.module.js';
 import { pass, run, target, picture, renderer, light, calm } from './scene.js';
-import { shown, solid, PICTURE, FLAT, SOLID, CURVE, onScreen, spot as wallColor } from './film.js';
-import { shape } from './shape.js';
+import { shown, solid, PICTURE, FLAT, SOLID, CURVE, onScreen, view, spot as wallColor } from './film.js';
+import { shape, reach } from './shape.js';
 import { Pool, OVER, put3, put4, rand, air, puff, sparks, flare, keepOff } from './effects.js';
 
 // Where each one is on the sheet of 8 x 4 tiles: column, row, how many tiles across.
 const SHEET = { glass: [[0, 0, 2], [2, 0, 2]], scorch: [[4, 0, 2]], plaster: [[6, 0, 1], [7, 0, 1], [6, 1, 1], [7, 1, 1]], wood: [[0, 2, 1], [1, 2, 1], [2, 2, 1], [3, 2, 1]], soft: [[4, 2, 1], [5, 2, 1], [6, 2, 1], [7, 2, 1]], stone: [[0, 3, 1], [1, 3, 1], [2, 3, 1]], cloth: [[3, 3, 1], [4, 3, 1]], metal: [[5, 3, 1], [6, 3, 1]], plain: [[7, 3, 1]] };
 // art: which marks. how: 0 something new shows inside, .08 with some of the thing's own colour, .3 so soft that light gets into it, 1 bright metal, 2 glass, 3 a TV. inside: the colour that shows. usual: how much light
-// things of this kind mostly give back, which tells from the camera picture how much falls on them. big: how large. free: may be turned any way.
+// things of this kind mostly give back, which tells from the camera picture how much falls on them. big: how large. free: may be turned any way. loose: may hang over an edge,
+// as stuffing does; the others end where the wall or the cupboard ends.
 const LOOKS = {
   plain: { art: 'plain', how: .08, inside: [1, .97, .93], usual: .5, big: .56, free: true }, wall: { art: 'plaster', inside: [1, .985, .95], usual: .72, big: .88 }, ceiling: { art: 'plaster', inside: [1, .985, .95], usual: .8, big: .88, free: true },
   floor: { art: 'stone', how: .08, inside: [1, .98, .95], usual: .5, big: .8, free: true }, stone: { art: 'stone', how: .08, inside: [1, .99, .97], usual: .62, big: .8, free: true }, wood: { art: 'wood', inside: [1, .72, .41], usual: .36, big: .8 }, boards: { art: 'wood', inside: [1, .74, .44], usual: .36, big: .76 },
-  soft: { art: 'soft', how: .3, inside: [1, .99, .965], usual: .42, big: .78 }, cloth: { art: 'cloth', inside: [2.2, 2.1, 2], usual: .45, big: .66 }, metal: { art: 'metal', how: 1, inside: [.93, .97, 1], usual: .5, big: .7, free: true },
-  glass: { art: 'glass', how: 2, inside: [1, 1, 1], usual: .5, big: 2.1, free: true }, screen: { art: 'glass', how: 3, inside: [1, 1, 1], usual: .3, big: 2.1, free: true }, scorch: { art: 'scorch', inside: [1, .96, .92], usual: .7, big: 1, free: true },
+  soft: { art: 'soft', how: .3, inside: [1, .99, .965], usual: .42, big: .78, loose: true }, cloth: { art: 'cloth', inside: [2.2, 2.1, 2], usual: .45, big: .66, loose: true }, metal: { art: 'metal', how: 1, inside: [.93, .97, 1], usual: .5, big: .7, free: true },
+  glass: { art: 'glass', how: 2, inside: [1, 1, 1], usual: .5, big: 2.1, free: true, loose: true }, screen: { art: 'glass', how: 3, inside: [1, 1, 1], usual: .3, big: 2.1, free: true, loose: true },
 };
 
 const sheets = { uOne: { value: null }, uTwo: { value: null } };
@@ -27,7 +28,7 @@ export async function loadMarks() {
 }
 
 const VERTEX = CURVE + `
-uniform mat3 uPic; uniform sampler2D uVideo, uSoft; uniform float uGain; uniform vec3 uAir; varying vec2 vUv; varying vec3 vPic, vRay, vTile, vFace, vSide, vHigh, vHere, vInside; varying vec4 vForm, vPush; varying vec2 vMore;
+uniform mat3 uPic; uniform sampler2D uVideo, uSoft; uniform float uGain; uniform vec3 uAir; varying vec2 vUv; varying vec3 vPic, vRay, vTile, vFace, vSide, vHigh, vHere, vInside; varying vec4 vForm, vPush; varying vec3 vMore;
 vec3 falls(vec3 n) { n = normalize(n); vec2 u = vec2(atan(n.x, -n.z) * .15915494 + .5, asin(clamp(n.y, -1., 1.)) * .31830989 + .5); return texture2D(uSoft, vec2(u.x, clamp(u.y, .02, .98) / 3.)).rgb * uGain; }
 vec2 inPicture(vec3 p) { vec3 k = uPic * (projectionMatrix * modelViewMatrix * vec4(p, 1.)).xyw; return k.xy / k.z; }
 float grey(vec3 c) { return dot(c, vec3(.333)); }
@@ -39,50 +40,74 @@ void main() {
   vec3 all = falls(f); float room = grey(all), seen = grey(vHere); if (iForm.z > .05 && iForm.z < .1) vInside *= mix(vec3(1.), vHere / (seen + .002), .45); vHere = mix(vec3(1.), all / (room + .001), .22) * max(max(vHere.r, max(vHere.g, vHere.b)) * 1.06, mix(room, min(seen / iInside.w, room * 3. + .05), .5)); if (iForm.z > .1 && iForm.z < .5) vHere = max(vHere, uAir * .5); vec3 top = vec3(-.25, .6, .2) * .75;      // the light that falls here: from what the camera sees round it, for how bright such things usually are, and from what is known of the room
   vPush = vec4(clamp(vec2(grey(falls(f + vSide * .8) - falls(f - vSide * .8)), grey(falls(f + vHigh * .8) - falls(f - vHigh * .8))) / (grey(all) + .001) * 1.2, -.8, .8) + vec2(dot(vSide, top), dot(vHigh, top)), length(inPicture(iPos + a) - mid), length(inPicture(iPos + b) - mid)); }      // xy: from which side most of it comes, some always from above`;
 const fragment = ({ pars, first = '', last }) => PICTURE + pars + `
-varying vec3 vTile, vFace, vSide, vHigh, vHere, vInside; varying vec4 vForm, vPush; varying vec2 vMore; uniform sampler2D uOne, uTwo; uniform float uCalm;
+varying vec3 vTile, vFace, vSide, vHigh, vHere, vInside; varying vec4 vForm, vPush; varying vec3 vMore; uniform sampler2D uOne, uTwo; uniform float uCalm;
 float h1(float x) { return fract(sin(x * 91.7) * 4375.5); }
 void main() {
-  vec2 at = clamp(vUv * .5 + .5, .004, .996), k = vec2(vTile.x + at.x * vTile.z, 4. - vTile.y - (1. - at.y) * vTile.z) / vec2(8., 4.); vec4 one = texture2D(uOne, k); vec2 two = texture2D(uTwo, k).rg; float how = vForm.z, t = vForm.w, r = length(vUv), mask = one.a; ${first}
+  vec2 at = clamp(vUv * .5 + .5, .004, .996), k = vec2(vTile.x + at.x * vTile.z, 4. - vTile.y - (1. - at.y) * vTile.z) / vec2(8., 4.); vec4 one = texture2D(uOne, k); vec2 two = texture2D(uTwo, k).rg; float how = vForm.z, t = vForm.w, r = length(vUv), mask = one.a, hides = 1.; ${first}
   vec2 q = vPic.xy / vPic.z, tilt = one.rg * 2. - 1.; vec3 c, N = vFace;
   if (how < 1.5) {      // broken off: what shows inside, and the thing itself, bent and shaded
     N = normalize(vSide * tilt.x + vHigh * tilt.y + vFace * sqrt(max(.02, 1. - dot(tilt, tilt)))); float bend = clamp((.42 + .58 * sqrt(max(.02, 1. - dot(tilt, tilt)))) * (1. + dot(tilt, vPush.xy)), .22, 2.1); if (how > .1 && how < .5) bend = mix(1., bend, .6); vec3 inside = vInside * two.r * vHere;
     if (how > .5) { float s = dot(tilt, vec2(-.35, .8)); inside *= .5 + 1.3 * smoothstep(-.1, .55, s) + .5 * smoothstep(0., -.6, s); }
-    c = mix(caughtAt(q) * mix(1., bend, .8), inside * bend, one.b) * two.g;
+    float k = mix(1., bend, .8) * two.g; c = inside * bend * two.g * one.b + caughtAt(q) * max(k - 1., 0.) * (1. - one.b); hides = 1. - (1. - one.b) * min(k, 1.);      // where the thing itself still shows it only gets darker or lighter, so that its own light stays
   } else {      // glass: every piece shifts what is seen in it or through it, and the cracks catch the light
     float open = 1. - exp(-t * 16.), show = smoothstep(open * 1.12 + .02, open * .95, r), side = (two.g - .5) * 2. * show, edge = two.r * show; c = caughtAt(q + tilt * vPush.zw * .17 * show); c = c * (1. + side * 1.15) + vHere * max(side, 0.) * .3; c = c * (1. - edge * .6) + (vHere * .72 + .012) * edge;
     if (how > 2.5) {      // a TV: the picture dies round the hole, and flickers in coloured lines at first
       c *= 1. - .8 * show * smoothstep(.42, .12, r + .1 * sin(atan(vUv.y, vUv.x) * 5. + vForm.y * 7.)); float co = cos(vForm.y), si = sin(vForm.y), across = sign(vForm.x) * co * vUv.x - si * vUv.y, up = sign(vForm.x) * si * vUv.x + co * vUv.y;
       if (t < 1.5 && uCalm < .5) { float line = floor(across * 34. + 40.), left = 1. - t / 1.5; vec3 hue = vec3(h1(line), h1(line + 7.), h1(line + 13.)); c += hue * hue * step(.62, h1(line + floor(t * 9.))) * smoothstep(.65, .15, abs(across)) * smoothstep(1., .5, abs(up)) * left * .55 + vec3(.5, .8, 1.) * exp(-r * r * 60.) * step(.4, h1(floor(t * 11.))) * left; } }
     c = mix(c, vec3(.004), one.b); mask = max(show * smoothstep(1., .93, max(abs(vUv.x), abs(vUv.y))), one.b); }
-  ${last} c += vec3(5., 1.5, .28) * vMore.x * exp(-r * r * 26.); mask *= vMore.y; if (mask < .01) discard; gl_FragColor = vec4(c * mask, mask); }`;
-// Level 1 has only the picture; level 2 also knows where the wall ends, so that a mark never hangs in the air beside a cupboard.
-const FLAT_LOOK = fragment({ pars: 'varying vec3 vRay; uniform vec2 uDots;\n' + FLAT, last: 'c = lamped(c, gl_FragCoord.xy / uDots);' }), DEEP_LOOK = fragment({ pars: SOLID, first: 'vec3 d = normalize(vRay); float far = uScale / max(texture2D(uShape, round_(d)).r, .02); mask *= 1. - smoothstep(.22, .4, abs(dot(d * far - vRay, vFace)) / max(1., abs(vForm.x) * 1.6));', last: 'c = shine(c, vRay, N, d, length(vRay));' });
+  ${last} c += vec3(5., 1.5, .28) * vMore.x * exp(-r * r * 26.); mask *= vMore.y; if (mask < .01) discard; gl_FragColor = vec4(c * mask, hides * mask); }`;
+// Is there a hole in the wall in this direction, in front of what is `far` away?
+const BROKEN = `bool broken(vec3 d, float far) {
+  for (int i = 0; i < 3; i++) { if (i >= uHoleN) break; vec4 h = uHole[i], n = uHoleFace[i]; float on = dot(d, n.xyz); if (on > -.06) continue; on = dot(h.xyz, n.xyz) / on; if (far < on * .74) continue; vec3 q = d * on - h.xyz, side = normalize(cross(abs(n.y) > .8 ? vec3(1., 0., 0.) : vec3(0., 1., 0.), n.xyz)), high = cross(n.xyz, side); if (length(q) < h.w * uHoleForm[i].x * edgeOf(atan(dot(q, high), dot(q, side)), n.w)) return true; }
+  return false; }\n`;
+// Level 1 has only the picture; level 2 also knows where the wall ends, so that a mark never hangs in the air beside a cupboard. Asked four times
+// round each dot, because what is measured has steps in it.
+const FLAT_LOOK = fragment({ pars: 'varying vec3 vRay; uniform vec2 uDots;\n' + FLAT, last: 'c = lamped(c, gl_FragCoord.xy / uDots);' }), DEEP_LOOK = fragment({ pars: SOLID + BROKEN, first: 'vec3 d = normalize(vRay); if (broken(d, 1e3)) discard; vec2 on = round_(d); float cut = 0., len = length(vRay), slope = dot(d, vFace), away = dot(vRay, vFace); for (int i = 0; i < 4; i++) { float far = uScale / max(texture2D(uShape, on + vec2(i < 2 ? -1.6 : 1.6, i == 1 || i == 2 ? 1.6 : -1.6) / vec2(2048., 1024.)).r, .02); cut += vMore.z > .5 ? smoothstep(.5, .9, len - far) : smoothstep(.22, .4, abs(slope * far - away) / max(1., abs(vForm.x) * .8)); } mask *= 1. - cut * .25;', last: 'c = shine(c, vRay, N, d, length(vRay));' });
 const more = { ...sheets, uSoft: light.uSoft, uGain: light.uGain, uAir: air, uCalm: { value: calm ? 1 : 0 }, uDots: { value: new THREE.Vector2(1, 1) } };
-const pool = new Pool(72, [['iPos', 3], ['iForm', 4], ['iFace', 3], ['iTile', 3], ['iInside', 4], ['iMore', 2]], VERTEX, FLAT_LOOK, { ...shown, ...more }, { ...OVER, side: THREE.DoubleSide }, false, 3);      // both sides, because half of the marks are drawn mirrored
+const pool = new Pool(72, [['iPos', 3], ['iForm', 4], ['iFace', 3], ['iTile', 3], ['iInside', 4], ['iMore', 3]], VERTEX, FLAT_LOOK, { ...shown, ...more }, { ...OVER, side: THREE.DoubleSide }, false, 3);      // both sides, because half of the marks are drawn mirrored
 const flat = pool.mesh.material, deep = new THREE.ShaderMaterial({ uniforms: { ...shown, ...solid, ...more }, transparent: true, depthWrite: false, vertexShader: flat.vertexShader, fragmentShader: DEEP_LOOK, side: THREE.DoubleSide, ...OVER });
 
 // kind: what it is made of (see matter.js); pos, face: where, and which way the surface faces; small: how large next to a rifle's;
 // heat: 1 when it glows for a while after; lying: the grain of the wood runs from side to side.
 const KEEP = 60;
 export function mark(kind, pos, face, small = 1, heat = 0, lying = false) {
-  const l = LOOKS[kind] ?? LOOKS.plain, tiles = SHEET[l.art], far = pos.length(), size = (kind === 'scorch' ? 1.15 + far * .05 : shape.on ? .3 + far * .06 : .44) * l.big * small * rand(.88, 1.14), level = Math.abs(face.y) > .75;
+  const l = LOOKS[kind] ?? LOOKS.plain, tiles = SHEET[l.art], far = pos.length(), size = (shape.on ? .3 + far * .06 : .44) * l.big * small * rand(.88, 1.14), level = Math.abs(face.y) > .75;
   const o = { t: 0, l, pos: pos.clone(), face: face.clone().normalize(), tile: tiles[Math.floor(Math.random() * tiles.length)], size: Math.random() < .5 ? -size : size, turn: l.free || level ? rand(0, 6.28) : rand(-.12, .12), heat, left: shape.on ? 1e9 : 22 };
-  if (l.art === 'wood') o.turn = (level ? GRAIN : lying ? Math.PI / 2 : 0) + rand(-.05, .05); pool.add(o); for (let i = 0; i < pool.live.length - KEEP; i++) pool.live[i].left = Math.min(pool.live[i].left, .8); return o;
+  if (l.art === 'wood') o.turn = (level ? GRAIN : lying ? Math.PI / 2 : 0) + rand(-.05, .05); if (l.loose && shape.on) forward(o); pool.add(o); for (let i = 0; i < pool.live.length - KEEP; i++) pool.live[i].left = Math.min(pool.live[i].left, .8); return o;
+}
+// What may hang over an edge lies just in front of the nearest part of what it covers, so that a fold or a rim doesn't cut it.
+const ahead = new THREE.Vector3(), side = new THREE.Vector3(), high = new THREE.Vector3(), UP = new THREE.Vector3(.001, 1, 0);
+function forward(o) {
+  const far = o.pos.length(), big = Math.abs(o.size); let near = far; side.crossVectors(o.pos, UP).normalize(); high.crossVectors(side, o.pos).normalize();
+  for (let i = 0; i < 14; i++) { const a = i * 2.4, k = big * Math.sqrt((i + 1) / 14); const n = reach(ahead.copy(o.pos).addScaledVector(side, Math.cos(a) * k).addScaledVector(high, Math.sin(a) * k).normalize()); if (n < near && n > far - 1.7) near = n; }
+  o.pos.multiplyScalar(near / far); o.size *= near / far;
 }
 const GRAIN = Math.random() * 3.14;      // boards all run one way
 const HOT = { metal: [1, 3], plaster: [.4, 9], stone: [.5, 8], wood: [.35, 8], plain: [.5, 8] };
 const on = o => { o.t += dt; o.left -= dt; return o.left > 0; };
 const write = (o, at, n) => {
-  const { l, t } = o, pop = l.art === 'soft' ? 1 - Math.exp(-t * 13) * Math.cos(t * 19) * .7 : Math.min(1, .7 + t * 6), [h, cool] = o.heat ? [2.2 * o.heat, 1.5] : HOT[l.art] ?? [0, 1]; put3(at[0], n, o.pos.x, o.pos.y, o.pos.z); put4(at[1], n, o.size * pop, o.turn, l.how ?? 0, t); put3(at[2], n, o.face.x, o.face.y, o.face.z); put3(at[3], n, ...o.tile); put4(at[4], n, ...l.inside, l.usual); at[5][n * 2] = h * Math.exp(-t * cool); at[5][n * 2 + 1] = Math.min(1, o.left / .8);
+  const { l, t } = o, pop = l.art === 'soft' ? 1 - Math.exp(-t * 13) * Math.cos(t * 19) * .7 : Math.min(1, .7 + t * 6), [h, cool] = o.heat ? [2.2 * o.heat, 1.5] : HOT[l.art] ?? [0, 1]; put3(at[0], n, o.pos.x, o.pos.y, o.pos.z); put4(at[1], n, o.size * pop, o.turn, l.how ?? 0, t); put3(at[2], n, o.face.x, o.face.y, o.face.z); put3(at[3], n, ...o.tile); put4(at[4], n, ...l.inside, l.usual); put3(at[5], n, h * Math.exp(-t * cool), Math.min(1, o.left / .8), l.loose ? 1 : 0);
 };
 let dt = 0;
-export function stepMarks(time) { dt = time; pool.mesh.material = shape.on ? deep : flat; renderer.getDrawingBufferSize(more.uDots.value); pool.update(on, write); bits.update(bitOn, bitWrite); }
-export const clearMarks = () => { pool.clear(); bits.clear(); };
+// Soot from a grenade lies on everything near it, round corners too, so each dot of it goes by where in the room that dot is. Level 2 only.
+const soot = new Pool(14, [['iPos', 3], ['iForm', 3], ['iFace', 3]], `
+varying vec3 vRay, vMid, vSide, vHigh; varying vec2 vForm;
+void main() {
+  vec3 f = iFace, r = normalize(cross(abs(f.y) > .9 ? vec3(1., 0., 0.) : vec3(0., 1., 0.), f)), u = cross(f, r), e = normalize(iPos), s = normalize(cross(e, vec3(.001, 1., 0.))); float c = cos(iForm.y), k = sin(iForm.y); vSide = r * c + u * k; vHigh = u * c - r * k; vMid = iPos; vForm = iForm.xz;
+  vRay = iPos + (s * position.x + cross(s, e) * position.y) * iForm.x * 1.1; gl_Position = projectionMatrix * modelViewMatrix * vec4(vRay, 1.); }`, SOLID + BROKEN + `varying vec3 vMid, vSide, vHigh; varying vec2 vForm; uniform sampler2D uOne;
+void main() {
+  float fine = log2(max(length(dFdx(vRay)), length(dFdy(vRay))) / vForm.x * 256.), long_ = length(vRay); vec3 d = vRay / long_; float far = uScale / max(texture2D(uShape, round_(d)).r, .02); vec3 o = (d * far - vMid) / vForm.x; float r = length(o); if (r > 1. || broken(d, far)) discard;
+  vec2 p = clamp(vec2(dot(o, vSide), dot(o, vHigh)) * .5 + .5, .004, .996); float a = textureLod(uOne, vec2((4. + p.x * 2.) / 8., (2. + p.y * 2.) / 4.), max(fine, 0.)).b * smoothstep(1., .8, r) * (1. - smoothstep(.05, .7, abs(dot(o, cross(vSide, vHigh))))) * vForm.y; if (a < .01) discard;
+  gl_FragColor = vec4(vec3(.010, .009, .008) * (1. - uDark * .9) * a, a); gl_FragDepth = deep(far * .985 / (long_ * gl_FragCoord.w)); }`, { ...solid, ...more }, OVER, false, 4);
+export const blacken = (pos, face, size) => soot.add({ t: 0, left: 1e9, pos: pos.clone(), face: face.clone().normalize(), size, turn: rand(0, 6.28) });
+const sootOn = o => { o.left -= dt; return o.left > 0; }, sootWrite = (o, at, n) => { put3(at[0], n, o.pos.x, o.pos.y, o.pos.z); put3(at[1], n, o.size, o.turn, Math.min(1, o.left / .8)); put3(at[2], n, o.face.x, o.face.y, o.face.z); };
+export function stepMarks(time) { dt = time; if (soot.live.length) soot.update(sootOn, sootWrite); pool.mesh.material = shape.on ? deep : flat; renderer.getDrawingBufferSize(more.uDots.value); pool.update(on, write); bits.update(bitOn, bitWrite); }
+export const clearMarks = () => { pool.clear(); bits.clear(); soot.clear(); };
 // A wall broke open here: the marks on that part of it are gone.
-export function breakAway(pos, r) { for (const o of pool.live) if (o.pos.distanceToSquared(pos) < r * r) o.left = 0; }
+export function breakAway(pos, r) { for (const o of [...pool.live, ...soot.live]) if (o.pos.distanceToSquared(pos) < r * r) o.left = 0; }
 // Is there a mark behind this part of the screen (0 to 1, y up), further away than `dist`?
-const q = new THREE.Vector3(); export const marksBehind = (x0, y0, x1, y1, dist) => pool.live.some(o => { onScreen(o.pos, q); return q.z > dist && q.x > x0 && q.x < x1 && q.y > y0 && q.y < y1; });
-export const peek = () => pool.live;                        // for tests
+const q = new THREE.Vector3(); export const marksBehind = (x0, y0, x1, y1, dist) => pool.live.some(o => { onScreen(o.pos, q); return q.z > dist && q.x > x0 && q.x < x1 && q.y > y0 && q.y < y1; }) || soot.live.some(o => { onScreen(o.pos, q); const m = o.size / q.z / view.y / 2; return q.z > dist - o.size && q.x > x0 - m && q.x < x1 + m && q.y > y0 - m && q.y < y1 + m; });
+export const peek = () => [...pool.live, ...soot.live];     // for tests
 
 // ---- what flies off: chips, splinters, tufts of stuffing, shards, threads and leaves, tumbling as they fall
 const bits = new Pool(170, [['iPos', 3], ['iForm', 4], ['iTint', 4]], `

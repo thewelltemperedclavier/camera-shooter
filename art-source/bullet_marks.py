@@ -125,12 +125,12 @@ def glass(seed,arms=17,size=.045):
     nx,ny,li=blur(tx[piece]*fall,1.),blur(ty[piece]*fall,1.),blur(tl[piece]*fall,1.); hole=1-st(-.008,.008,R-size*(1+.35*at(ring(g,7,.3)))); crush=np.clip(1-(R-size)/.085,0,1)**1.1*(1-hole); grit=np.clip(.55+.6*noise(g,75,3,gain=.8),0,1); white=np.clip(crush*grit*1.5,0,1); rays=np.zeros((S,S),'f')
     for k in range(70): b=g.uniform(0,T); r1=size+g.uniform(.05,.2); cv2.line(rays,px(size*np.cos(b),size*np.sin(b)),px(r1*np.cos(b+g.normal(0,.05)),r1*np.sin(b+g.normal(0,.05))),float(g.uniform(.2,.8)),1,cv2.LINE_AA,4)
     B=np.clip(np.maximum(B,rays*.8)+white*.75,0,1)*(1-hole); return dict(nx=np.clip(nx,-1,1),ny=np.clip(ny,-1,1),cover=hole,tone=blur(B,.8),light=np.clip(.5+li-.33*blur(D,.8)*(1-white),0,1),mask=np.ones((S,S),'f'))
-# ---- what an explosion leaves: soot thrown outwards, a ragged crater in the middle
+# ---- what an explosion leaves: soot thrown outwards, the middle blown cleaner. The hole itself goes by what was hit.
 def scorch(seed):
-    g=np.random.default_rng(seed); f=ring(g,40,.25); f2=ring(g,90,.1); streak=.5+.5*at(f); fine=.5+.5*at(f2); q=R/(.42+.42*streak+.12*fine); cloud=np.clip(noise(g,6,5,gain=.6),-1.3,1.3); soot=np.clip(1.15-q**1.2+.20*cloud*st(.15,.5,R),0,1)*.93; crater=plaster(seed+7,.24,7); h=crater
+    g=np.random.default_rng(seed); f=ring(g,40,.25); f2=ring(g,90,.1); streak=.5+.5*at(f); fine=.5+.5*at(f2); q=R/(.42+.42*streak+.12*fine); cloud=np.clip(noise(g,6,5,gain=.6),-1.3,1.3); soot=np.clip(1.15-q**1.2+.20*cloud*st(.15,.5,R),0,1)*.93*(1-.6*(1-st(.04,.34,R*(1+.25*cloud))))
     drops=np.zeros((S,S),'f')
-    for k in range(60): b=g.uniform(0,T); r=g.uniform(.45,.92); s=g.uniform(.004,.013); u=(X-r*np.cos(b))*np.cos(b)+(Y-r*np.sin(b))*np.sin(b); v=-(X-r*np.cos(b))*np.sin(b)+(Y-r*np.sin(b))*np.cos(b); drops=np.maximum(drops,1-st(-.003,.003,np.hypot(u/3.4,v)-s))
-    soot=np.maximum(soot,drops*.75)*(1-st(.86,.98,R)); pit=st(.3,.7,crater['cover']); cover=np.maximum(soot,crater['cover']*pit); tone=np.where(pit>.5,crater['tone']*(.30+.25*st(.05,.22,R)),.012+.02*np.clip(cloud,0,1)); return dict(nx=crater['nx'],ny=crater['ny'],cover=cover,tone=tone,light=np.minimum(crater['light'],1-.25*soot),mask=np.maximum(cover,crater['mask']))
+    for k in range(34): b=g.uniform(0,T); r=g.uniform(.45,.9); s=g.uniform(.002,.0065); u=(X-r*np.cos(b))*np.cos(b)+(Y-r*np.sin(b))*np.sin(b); v=-(X-r*np.cos(b))*np.sin(b)+(Y-r*np.sin(b))*np.cos(b); drops=np.maximum(drops,1-st(-.003,.004,np.hypot(u/g.uniform(4,11),v)-s))
+    soot=np.maximum(soot,drops*.6)*(1-st(.86,.98,R)); none=np.zeros((S,S),'f'); return dict(nx=none,ny=none,cover=soot,tone=.012+.02*np.clip(cloud,0,1),light=none+1,mask=soot)
 
 # name, how many tiles of 256 it takes across, and the pictures
 LIST=[('glass',2,lambda:glass(5)),('glass',2,lambda:glass(11,15)),('scorch',2,lambda:scorch(3)),
