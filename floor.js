@@ -2,7 +2,7 @@
 // It is worked out from the measured room (shape.js). Here one metre is a real one: x to the right, z towards where the player's back was at
 // the start, the player in the middle. Only what can be seen from there is known, so behind a couch the floor is taken to go on.
 import { shape, peek, lowest, toward, reach, facing } from './shape.js';
-import { field, WIDE, hasMotion } from './view.js';
+import { field, arc } from './view.js';
 import * as THREE from './vendor/three.module.js';
 
 export const N = 84, STEP = .2, HALF = N * STEP / 2; const GW = 512, GH = 256, PI = Math.PI, CELLS = N * N;
@@ -27,9 +27,10 @@ function* survey() {
     } if (y % 30 === 0) yield;
   }
   // what a step on each place costs
+  const most = arc();
   for (let j = 0, q = 0; j < N; j++) for (let i = 0; i < N; i++, q++) {
     const x = (i + .5) * STEP - HALF, z = (j + .5) * STEP - HALF, l = Math.hypot(x, z), a = Math.atan2(x, -z), F = far2[Math.floor((a / 2 / PI + .5) * 256) & 255], h = top2[q];
-    toll[q] = l < NEAR ? 1 : l > F - .1 || hasMotion && field.half && l > 1.3 && Math.abs(wrap(a - field.front)) > WIDE - .22 / l ? BLOCKED : h > 1.15 ? 40 : h > .3 ? 9 : h > 0 ? 3 : seen2[q] ? 1 : 1.7; }
+    toll[q] = l < NEAR ? 1 : l > F - .1 || l > 1.3 && Math.abs(wrap(a - field.front)) > most - .22 / l ? BLOCKED : h > 1.15 ? 40 : h > .3 ? 9 : h > 0 ? 3 : seen2[q] ? 1 : 1.7; }
   yield; for (let j = 1; j < N - 1; j++) for (let i = 1, q = j * N + 1; i < N - 1; i++, q++) if (toll[q] < 3) { const m = Math.max(toll[q - 1], toll[q + 1], toll[q - N], toll[q + N]); if (m > 5) toll[q] += m > 20 ? 1.6 : 1; }      // a little away from things
   // the cheapest way from every place to the player: from place to place outwards, always going on from the cheapest one so far
   cost2.fill(BLOCKED); heap.length = 0; for (let q = 0; q < CELLS; q++) { const x = (q % N + .5) * STEP - HALF, z = (Math.floor(q / N) + .5) * STEP - HALF; if (Math.hypot(x, z) < NEAR) { cost2[q] = 0; push(q); } } let n = 0;

@@ -11,7 +11,7 @@ let ac = null, all, hands, around, daze;      // hands: the gun and what the pla
 const later = {}, once = name => (later[name] ??= load(name).catch(e => { later[name] = null; throw e; }));
 export const loadMore = () => once('sounds2'), loadHits = () => once('hits'), loadDead = () => once('sounds3');      // the machines and the walls, bullets on different things, and the night with the dead
 export async function load(set_ = 'sounds') {
-  const file = name => fetch(new URL('art/' + name + '?v=16', document.baseURI)).then(r => { if (!r.ok) throw new Error(name + ' ' + r.status); return r; });
+  const file = name => fetch(new URL('art/' + name + '?v=17', document.baseURI)).then(r => { if (!r.ok) throw new Error(name + ' ' + r.status); return r; });
   const [map, data] = await Promise.all([file(set_ + '.json').then(r => r.json()), file(set_ + '.mp3').then(r => r.arrayBuffer())]);
   const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext, desk = new Offline(2, 1, 48000), tape = await new Promise((ok, no) => { desk.decodeAudioData(data, ok, no)?.catch?.(no); });
   const rate = tape.sampleRate, left = tape.getChannelData(0); let pip = 0; while (pip < rate * .19 && Math.abs(left[pip]) < .2) pip++;      // a pip at .05 s shows how far this phone's decoder is off

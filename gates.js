@@ -7,7 +7,7 @@ import { toward, reach, facing, askew, bounce, peek } from './shape.js';
 import { peek as surfaces } from './matter.js';
 import { ground, wall } from './floor.js';
 import { others } from './world.js';
-import { field, fold, WIDE, hasMotion } from './view.js';
+import { field, fold, arc } from './view.js';
 import { puff, spark, rand } from './effects.js';
 
 const V3 = THREE.Vector3, V = (x = 0, y = 0, z = 0) => new V3(x, y, z), GW = 512, GH = 256, PI = Math.PI, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), wrap = a => Math.atan2(Math.sin(a), Math.cos(a)), UP = V(0, 1, 0);
@@ -41,12 +41,12 @@ function fit(cells, X0, X1, Y0, Y1) {
   if (xs.length < 40) return null; xs.sort((p, q) => p - q); ys.sort((p, q) => p - q); const cut = (l, f) => l[Math.floor((l.length - 1) * f)]; let x0 = cut(xs, .03), x1 = cut(xs, .97), y0 = cut(ys, .03), y1 = cut(ys, .97); const w = (x1 - x0) / U, h = (y1 - y0) / U, fill = area / U / U / Math.max(.01, w * h);
   if (w < .4 || h < .4 || fill < .42 || w / h > 7) return null; const floor = ground.y, sill = (y0 - floor) / U, top = (y1 - floor) / U; if (top < 1.15 || sill > 1.75) return null;
   // the opening itself: as large as the window, within what somebody can climb through
-  let mid = (x0 + x1) / 2, W = clamp(w, LEAST.w, MOST.w), low = Math.max(0, sill), H = clamp(top - low, LEAST.h, low < .3 ? 2 : MOST.h); if (w > MOST.w) { const seen = D * Math.tan(wrap(Math.atan2(-n.x, n.z) - (hasMotion && field.half ? field.front : Math.atan2(d.x, -d.z)))) * -1; mid = clamp(Number.isFinite(seen) ? seen : mid, x0 + W * U / 2, x1 - W * U / 2); } if (top - low > H) low = low < .3 ? 0 : Math.max(low, Math.min(top - H, 1)); else if (top - low < H) low = Math.max(.35, (low + top - H) / 2);
+  let mid = (x0 + x1) / 2, W = clamp(w, LEAST.w, MOST.w), low = Math.max(0, sill), H = clamp(top - low, LEAST.h, low < .3 ? 2 : MOST.h); if (w > MOST.w) { const seen = D * Math.tan(wrap(Math.atan2(-n.x, n.z) - (arc() < 9 ? field.front : Math.atan2(d.x, -d.z)))) * -1; mid = clamp(Number.isFinite(seen) ? seen : mid, x0 + W * U / 2, x1 - W * U / 2); } if (top - low > H) low = low < .3 ? 0 : Math.max(low, Math.min(top - H, 1)); else if (top - low < H) low = Math.max(.35, (low + top - H) / 2);
   const pos = V().copy(n).multiplyScalar(-D).addScaledVector(side, mid); pos.y = floor + (low + H / 2) * U; x0 = Math.min(x0, mid - W * U / 2); x1 = Math.max(x1, mid + W * U / 2); y0 = Math.min(y0, floor + low * U); y1 = Math.max(y1, floor + (low + H) * U); const whole = { pos: V().copy(n).multiplyScalar(-D).addScaledVector(side, (x0 + x1) / 2).setY((y0 + y1) / 2), w: (x1 - x0) / 2, h: (y1 - y0) / 2, left: mid - W * U / 2 - x0, right: x1 - mid - W * U / 2, below: floor + low * U - y0, above: y1 - floor - (low + H) * U }; const far = pos.length(), real = Math.hypot(pos.x, pos.z) / U, turn = Math.atan2(pos.x, -pos.z), on = -n.dot(b.copy(pos).divideScalar(far));
   if (real < 1.35 || real > 8.5 || on < .4 || !inside(pos, W * U / 2)) return null; return { pos, whole, n: n.clone(), w: W * U / 2, h: H * U / 2, sill: low, far, real, turn, fill, good: Math.min(1, fill) + on * .6 - Math.abs(real - 3.4) * .14 - (sill > 1.3 ? .4 : 0) };
 }
 // In front only: is all of it in the part of the room that is played in?
-const inside = (pos, half) => !(hasMotion && field.half) || Math.abs(wrap(Math.atan2(pos.x, -pos.z) - field.front)) < WIDE - Math.atan(half / Math.hypot(pos.x, pos.z)) * .7;
+const inside = (pos, half) => Math.abs(wrap(Math.atan2(pos.x, -pos.z) - field.front)) < arc() - Math.atan(half / Math.hypot(pos.x, pos.z)) * .7;
 
 // ---- boards: planks across the window, its frame, and the pieces when they break
 const MAX = 110, list = []; let wood = null; const M = new THREE.Matrix4(), S = V(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), basis = new THREE.Matrix4(), v = V();

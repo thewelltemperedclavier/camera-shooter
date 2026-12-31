@@ -115,4 +115,6 @@ export function face() { lookAt(performance.now(), tmp); facing.set(0, 0, -1).ap
 // This direction if something may be there, otherwise the one it gives when folded back in. edge: how far from the sides to stay.
 export function fold(turn, edge = .3) { if (hasMotion && !field.half) return turn; const most = Math.max(.02, (hasMotion ? WIDE : FIXED) - edge), k = ((wrap(turn - field.front) + most) % (4 * most) + 4 * most) % (4 * most); return field.front + (k <= 2 * most ? k - most : 3 * most - k); }
 export const inField = (turn, edge = 0) => hasMotion && !field.half || Math.abs(wrap(turn - field.front)) < (hasMotion ? WIDE : FIXED) - edge;
+// How far to each side of the middle there may be anything at all, or no limit.
+export const arc = () => !hasMotion ? FIXED : field.half ? WIDE : Infinity;
 export const pace = () => speed;
