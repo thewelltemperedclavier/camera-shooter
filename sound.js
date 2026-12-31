@@ -8,7 +8,8 @@ import { span } from './shape.js';
 const clips = {}, voices = new Set(), rand = (a, b) => a + Math.random() * (b - a);
 let ac = null, all, hands, around, daze;      // hands: the gun and what the player feels. around: the room, which steps back while the gun fires.
 
-const later = {}; export const loadMore = () => (later.job ??= load('sounds2').catch(e => { later.job = null; throw e; }));      // those of level 2
+const later = {}, once = name => (later[name] ??= load(name).catch(e => { later[name] = null; throw e; }));
+export const loadMore = () => once('sounds2'), loadHits = () => once('hits');      // those of level 2, and bullets on different things
 export async function load(set_ = 'sounds') {
   const file = name => fetch(new URL('art/' + name + '?v=11', document.baseURI)).then(r => { if (!r.ok) throw new Error(name + ' ' + r.status); return r; });
   const [map, data] = await Promise.all([file(set_ + '.json').then(r => r.json()), file(set_ + '.mp3').then(r => r.arrayBuffer())]);
@@ -83,7 +84,9 @@ export const raise = (i = 0) => { play('raise', { rate: [1, .94, 1.06, .88][i] }
 export const clank = (at, hard) => { play(any('clank', 3), { at, gain: Math.min(1.2, .35 + hard * .12), rate: rand(.92, 1.1) }); };
 export function dry() { if (!ac || ac.currentTime - clickAt < .15) return; clickAt = ac.currentTime; play('dry'); }
 export const mark = kind => { play(kind === 'kill' ? 'kill' : kind === 'head' ? 'head' : 'tick', { rate: rand(.97, 1.03) }); };
-export const wall = at => { play(any('wall', 5), { at, rate: rand(.92, 1.08) }); };
+// A shot that hit something real, by what it is made of (see matter.js).
+const HITS = { wood: ['wood', 5], boards: ['wood', 5], soft: ['soft', 4], cloth: ['rip', 3], glass: ['glass', 4], screen: ['glass', 4], floor: ['tile', 4], stone: ['tile', 4], leaves: ['leaves', 3], metal: ['metal', 5] };
+export const wall = (at, made) => { if (made === 'alive') return; const h = HITS[made], [name, n] = h && clips[h[0] + 0] ? h : ['wall', 5]; play(any(name, n), { at, rate: rand(.92, 1.08) }); if (made === 'screen') play(any('zap', 2), { at, wait: .012, rate: rand(.92, 1.1) }); };
 export const metal = (at, weak = false) => { play(any('metal', 5), { at, rate: weak ? rand(1.25, 1.45) : rand(.93, 1.07), gain: weak ? .7 : 1 }); };
 
 // ---- the drones

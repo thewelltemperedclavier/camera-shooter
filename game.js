@@ -39,10 +39,10 @@ const jobs = [loadRooms(), document.fonts.load('700 40px "Barlow Condensed"').ca
 for (const j of jobs) j.then(() => { $('play').style.setProperty('--v', ++done / jobs.length); }, () => {});
 Promise.all(jobs).then(() => { view.fit(); setRoom('studio'); rehearse(); ready = true; document.body.classList.add('art'); $('playtext').textContent = 'Level 1'; $('play').lastElementChild.hidden = false; $('play').disabled = $('play2').disabled = false; $('play2').hidden = $('pick').hidden = false; })
   .catch(e => { console.error('graphics failed', e); $('playtext').textContent = 'Could not load'; $('msg').textContent = 'The graphics could not load. Check your connection, then open the game again.'; });
-walls.loadKinds().catch(e => console.warn('surfaces are not told apart', e));      // what things are made of. The game does without until it is there, or if it can't be
 let noPeople = false; eyes.load(p => { if (!noPeople) loadText = `Loading people detection ${p}%`; })
   .then(() => { loadText = ''; document.body.dataset.detection = 'ready'; })
-  .catch(e => { console.error('people detection failed', e); noPeople = true; loadText = 'People detection could not load. Drones still work.'; });
+  .catch(e => { console.error('people detection failed', e); noPeople = true; loadText = 'People detection could not load. Drones still work.'; })
+  .then(() => { walls.loadKinds().catch(e => console.warn('surfaces are not told apart', e)); sfx.loadHits().catch(e => console.warn('all hits sound alike', e)); });      // what things are made of. The game does without until it is there, or if it can't be
 
 // ---- best score, kept on this phone
 const KEPT = { 1: 'camera-shooter-best', 2: 'camera-shooter-best-2' }, best = { get(n) { try { return +localStorage.getItem(KEPT[n]) || 0; } catch { return 0; } }, set(n, v) { try { localStorage.setItem(KEPT[n], v); } catch { /* private mode */ } } };
