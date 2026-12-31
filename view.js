@@ -8,8 +8,9 @@ export let hasMotion = false;
 
 // ---- the page, turned to stay level. grip: 90 when the top of the phone points left, 270 when it points right.
 export const size = { w: 0, h: 0, turn: 0, gap: 0 };                // the game's own width and height, and how far it is turned on the page, clockwise
-const GRIP = 'camera-shooter-grip', keep = v => { try { localStorage.setItem(GRIP, v); } catch { /* private mode */ } };
-let grip = 90, wrong = 0; try { if (localStorage.getItem(GRIP) === '270') grip = 270; } catch { /* private mode */ } const rollBack = new Q();
+// Every start is with the top of the phone, where the camera is, at the left hand. Held the other way round on purpose, the game turns over
+// too, but the next start is the usual way again. (It used to remember the side, and one tilt too far was enough to get stuck on the wrong one.)
+let grip = 90, wrong = 0; try { localStorage.removeItem('camera-shooter-grip'); } catch { /* private mode */ } const rollBack = new Q();
 const angle = () => (((window.orientation ?? screen.orientation?.angle ?? 0) % 360) + 360) % 360;      // how far the phone itself has turned the page
 const root = document.documentElement; export const installed = navigator.standalone === true || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
 export const after = { fit: null }; export function fit() { measure(); after.fit?.(); }      // the margins can change when the size doesn't
@@ -48,7 +49,7 @@ function onMotion(e) {
   const last = log[head], dt = Math.min(.2, (t - last.t) / 1000); if (!hasMotion) steady.copy(raw); else if (dt > .001) { const s = raw.angleTo(rawWas) / dt; speed += (s - speed) * (1 - Math.exp(-dt * 24)); steady.slerp(raw, 1 - Math.exp(-6.28 * dt * (3 + 20 * speed))); } else return;
   rawWas.copy(raw); head = (head + 1) % N; log[head].t = t; log[head].q.copy(steady); count = Math.min(N, count + 1);
   up.set(0, 1, 0).applyQuaternion(inv.copy(steady).invert()); const other = up.x > 0 ? 90 : 270;      // which long side of the phone is up
-  rolled(up.x, up.y); if (other === grip || Math.abs(up.x) < .5) wrong = 0; else if (!hasMotion || (wrong += dt) > .6) { wrong = 0; grip = other; keep(grip); fit(); }
+  rolled(up.x, up.y); if (other === grip || Math.abs(up.x) < .64) wrong = 0; else if (!hasMotion || (wrong += dt) > .8) { wrong = 0; grip = other; fit(); }
   hasMotion = true;
 }
 // Must be called from a tap: iPhone asks the person for motion access.
