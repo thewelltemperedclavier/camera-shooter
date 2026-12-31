@@ -20,7 +20,7 @@ async function find(px, wide) {
   const input = new Tensor(small, [1, 320, 320, 3]), out = await finder.run([input]); input.delete(); const big = out[0].type.layout.dimensions[2] === 90 ? 0 : 1, sure = out[big].toTypedArray(), move = out[1 - big].toTypedArray(); out.forEach(t => t.delete());
   const list = []; for (let i = 0, k = 0; i < N; i++, k += 90) if (sure[k] > SCORE) list.push([...where(i, move), sure[k]]);
   list.sort((a, b) => b[4] - a[4]); const kept = []; for (const c of list) if (kept.length < 8 && !kept.some(k => overlap(k, c) > .5)) kept.push(c);
-  things.length = 0; if (turn++ % 3 === 0) for (const [at, kind] of OTHERS) { let best = -1, most = .42; for (let i = 0, k = at; i < N; i++, k += 90) if (sure[k] > most) { most = sure[k]; best = i; } if (best >= 0) things.push({ kind, ...part([...where(best, move), most]) }); }
+  things.length = 0; if (turn++ % 3 === 0) for (const [at, kind] of OTHERS) { let best = -1, most = kind === 'screen' ? .3 : .42; for (let i = 0, k = at; i < N; i++, k += 90) if (sure[k] > most) { most = sure[k]; best = i; } if (best >= 0) things.push({ kind, ...part([...where(best, move), most]) }); }
   return kept.map(part).filter(p => p.w > .01 && p.h > .02);
 }
 const where = (i, move) => { const b = i * 4, w = box[b + 2] * Math.exp(move[b + 3]), h = box[b + 3] * Math.exp(move[b + 2]); return [box[b] + move[b + 1] * box[b + 2] - w / 2, box[b + 1] + move[b] * box[b + 3] - h / 2 - PAD, w, h]; };

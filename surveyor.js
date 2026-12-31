@@ -147,6 +147,14 @@ let teller = null; const SORTS = 13, KW = 88, KH = 49, likely = new Float32Array
 const FAMILY = [0, 1, 1, 3, 4, 5, 5, 7, 7, 9, 10, 11, 12], sum = new Float32Array(SORTS), all = new Float32Array(SORTS);      // kinds that are easily mixed up count together first: wall and ceiling, couch and curtain, window and TV
 const ROUND = []; for (let y = -3; y <= 3; y++) for (let x = -3; x <= 3; x++) if (x * x + y * y < 12) ROUND.push([x, y, 1 / (1 + (x * x + y * y) * .12)]);
 const forget = () => { told.fill(0); codes.fill(255); };
+// Does the grain of this wood run from side to side? Then the picture changes more from top to bottom than from left to right.
+function grained(o) { let a = 0, b = 0; for (let y = -4; y <= 4; y++) for (let x = -4; x <= 4; x++) { const q = o + y * GW + x; if (q < 0 || q + GW >= G || !told[q] || !told[q + 1] || !told[q + GW]) continue; a += Math.abs(tint[q * 3 + 1] - tint[q * 3 + 4]); b += Math.abs(tint[q * 3 + 1] - tint[(q + GW) * 3 + 1]); } return b > a * 1.12; }
+// Finds what stands free in the measured room: something further away can be seen right above it. And how far below the phone the floor is.
+const free = new Uint8Array(G), kind_ = kind, heights = new Float32Array(2048); let floorAt = 1.4;
+function stands(x0, wide) {
+  let n = 0; for (let y = 60; y < 124; y += 3) for (let x = 0; x < GW && n < 2048; x += 5) { const o = y * GW + x; if (seen[o] >= 60 && kind[o] === 1) heights[n++] = off[o]; } if (n > 40) floorAt = heights.subarray(0, n).sort()[Math.floor(n * .9)];
+  for (let k = 0; k < wide; k++) { const x = (x0 + k) % GW; let most = 0; for (let y = 176; y >= 70; y--) { const o = y * GW + x; free[o] = 0; if (seen[o] < 60) continue; const level = Math.hypot(gx[o], gz[o]) / grid[o * 4]; free[o] = level < most * .885 ? 1 : 0; if (kind[o] !== 1 && kind[o] !== 2 && level > most) most = level; } }
+}
 async function tell({ m, half, tall, people }) {
   const t = performance.now(), tensor = new Tensor(input, [1, H, W, 3]), out = await teller.run([tensor]); tensor.delete(); const z = out[0].toTypedArray(); out[0].delete(); const [x0, y0, wide, y1] = covered(m, half, tall, 0, 0, GW, GH), fx = W / 2 / half, fy = H / 2 / tall; let light = 0; for (let i = 0; i < input.length; i += 303) light += input[i + 1]; light /= input.length / 303;
   for (let y = y0; y < y1; y++) for (let k = 0; k < wide; k++) {
@@ -156,13 +164,17 @@ async function tell({ m, half, tall, people }) {
     const n = told[o], w = n ? Math.min(1, e / 24) * (n > 2 ? .3 : .45) : 1, to = o * SORTS; for (let s = 0; s < SORTS; s++) likely[to + s] += (z[q + s] * c1 + z[q + SORTS + s] * c2 + z[r + s] * c3 + z[r + SORTS + s] * c4 - likely[to + s]) * w;
     const p = (Math.floor(v) * W + Math.floor(u)) * 3; for (let s = 0; s < 3; s++) tint[o * 3 + s] = input[p + s]; if (n < 9) told[o]++;
   }
+  if (model) stands(x0, wide);
   for (let y = y0; y < y1; y++) for (let k = 0; k < wide; k++) {
     const x = (x0 + k) % GW, o = y * GW + x; if (!told[o]) continue; const r = tint[o * 3], g = tint[o * 3 + 1], b = tint[o * 3 + 2], far = seen[o] ? grid[o * 4] : 0; let n = 0, R = 0, B = 0; sum.fill(0); all.fill(0);
     for (const [dx, dy, near_] of ROUND) { const Y = y + dy; if (Y < 0 || Y >= GH) continue; const q = Y * GW + (x + dx + GW & GW - 1); if (!told[q]) continue; const i = q * 3, dr = tint[i] - r, dg = tint[i + 1] - g, db = tint[i + 2] - b, e = (dr * dr + dg * dg + db * db) / 900; let w = near_ / (1 + e * e); if (far && Math.abs(grid[q * 4] - far) > far * .07) w *= .08; n += w; R += w * tint[i]; B += w * tint[i + 2]; for (let s = 0, p = q * SORTS; s < SORTS; s++) sum[s] += w * likely[p + s]; }
-    if (light > 60 && Math.max(r, g, b) < 42) { sum[1] *= .4; sum[2] *= .4; }      // walls are seldom black; TVs and dark furniture are
-    let top = 0, kind = 0, most = -1; for (let s = 0; s < SORTS; s++) { const F = FAMILY[s]; all[F] += sum[s]; if (all[F] > all[top]) top = F; } for (let s = 0; s < SORTS; s++) if (FAMILY[s] === top && sum[s] > most) { most = sum[s]; kind = s; }
+    if (far) {      // the room is measured: what stands in front of a wall is no wall, and what is higher than the floor no floor
+      const K = kind_[o]; if (K === 1) { sum[1] *= .3; sum[2] *= .3; const low = off[o] / floorAt; sum[3] *= low > .85 ? 1.6 : low < .74 ? .3 : 1; } else if (K === 2) { sum[2] *= 1.4; sum[3] *= .3; } else sum[3] *= K ? .2 : .6; if (free[o]) { sum[1] *= .3; sum[2] *= .2; } }
+    const dim = Math.max(r, g, b) / light; if (light > 45 && dim < .75) { const w = Math.max(.3, (dim - .3) / .45); sum[1] *= w; sum[2] *= w; }      // walls are seldom much darker than the rest; TVs, doors and furniture are
+    let top = 0, kind = 0, most = -1, total = 1e-6; for (let s = 0; s < SORTS; s++) { const F = FAMILY[s]; all[F] += sum[s]; total += sum[s]; if (all[F] > all[top]) top = F; } for (let s = 0; s < SORTS; s++) if (FAMILY[s] === top && sum[s] > most) { most = sum[s]; kind = s; }
     if (kind === 3 && R > 36 * n && (R - B) / R > .3) kind = 13;      // a floor of a warm colour: boards
-    codes[o] = kind | Math.min(15, Math.floor(all[top] / n * 16)) << 4;
+    if (kind === 4 && grained(o)) kind = 14;
+    codes[o] = kind | Math.min(15, Math.floor(all[top] / total * 16)) << 4;
   }
   return performance.now() - t;
 }

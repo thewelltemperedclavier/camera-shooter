@@ -2,10 +2,12 @@
 // Positions are in metres round the phone. Turning the phone turns the view.
 import * as THREE from './vendor/three.module.js';
 import { stage, lens, painted, picture, model, light, calm } from './scene.js';
-import { fireball, puff, flare, spark, sparks, tracer, hole, beam, clearEffects, stepEffects, rand, keepOff } from './effects.js';
+import { fireball, puff, flare, spark, sparks, tracer, beam, clearEffects, stepEffects, rand, keepOff } from './effects.js';
 import { lamp, glow, shade, wave, onScreen, view, spot as wallColor } from './film.js';
 import { look, hasMotion, fold } from './view.js';
-import { shape, bounce, facing, clear } from './shape.js';
+import { shape, bounce, facing, clear, reach } from './shape.js';
+import { madeOf } from './matter.js';
+import { mark, burst, stepMarks, clearMarks, marksBehind } from './marks.js';
 import { through as opening } from './breach.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -59,7 +61,7 @@ export const yawTo = p => Math.atan2(-p.x, -p.z);
 const place = (d, out) => out.set(-Math.sin(d.yaw) * Math.cos(d.pitch), Math.sin(d.pitch), -Math.cos(d.yaw) * Math.cos(d.pitch)).multiplyScalar(d.away);
 
 export function reset() {
-  for (const f of foes) { f.alive = f.hot = false; f.doomed = 0; f.gone(); } for (const b of bolts) b.visible = false; for (const p of pieces) p.visible = false; for (const n of nades) n.visible = false; booms.length = rays.length = 0; missiles.length = 0; boom = 0; clearEffects();
+  for (const f of foes) { f.alive = f.hot = false; f.doomed = 0; f.gone(); } for (const b of bolts) b.visible = false; for (const p of pieces) p.visible = false; for (const n of nades) n.visible = false; booms.length = rays.length = 0; missiles.length = 0; boom = 0; clearEffects(); clearMarks();
 }
 export const count = kind => foes.reduce((n, f) => n + (f.alive && !f.doomed && (!kind || f.kind === kind) ? 1 : 0), 0);
 // spread: how far round the player a drone may turn up, in radians either side of where they are looking
@@ -141,7 +143,7 @@ const DROP = 5, further = () => shape.on ? 1.4 : 1, shellMat = painted({}, { col
 export function lob(from, far, arm, stopAt = 0) {
   const n = nades.find(o => !o.visible) ?? nades[0]; setRay(); aimRay.at(far, p); const time = p.distanceTo(from) / (arm.speed * further()); n.position.copy(from); n.v.copy(p).sub(from).divideScalar(time); n.v.y += DROP * time / 2; n.lookAt(q.copy(from).add(n.v)); n.spin.set(rand(-2, 2), rand(-1, 1), rand(4, 9)); Object.assign(n, { visible: true, t: 0, arm, stopAt, trail: 0, blink: 0 }); return n;
 }
-function goOff(n, events) { n.visible = false; const at = n.position.clone(); if (at.length() < 1.8) at.setLength(1.8); explode(at, 1.12 * further()); events.grenade(n.position, blast(n.position, n.arm.wide * further(), n.arm.body), n.arm); }
+function goOff(n, events) { n.visible = false; const at = n.position.clone(); if (at.length() < 1.8) at.setLength(1.8); explode(at, 1.12 * further()); scorch(at); events.grenade(n.position, blast(n.position, n.arm.wide * further(), n.arm.body), n.arm); }
 function fly(n, dt, events) {
   n.t += dt; for (let left = dt; left > 0; left -= .012) {
     const h = Math.min(left, .012), at = n.position; n.v.y -= DROP * h; at.addScaledVector(n.v, h); const l = at.length(); if (n.stopAt && l > n.stopAt) { goOff(n, events); return; }
@@ -161,15 +163,22 @@ export function airstrike(landed) {
   let n = 0; for (const d of foes) if (d.alive && !d.doomed) { if (!d.strong) d.doomed = 1; p.copy(d.pos); const a = p.clone().add(V(rand(-5, 5), 15, rand(-3, 3))).addScaledVector(p.clone().normalize(), 6); missiles.push({ d, t: -n * .13, life: .42, a, b: p.clone(), landed }); n++; }
   for (const b of bolts) if (b.visible) { b.visible = false; flare({ pos: b.position, size: .9, life: .2, color: [6, 2, .6] }); } if (!n) landed?.(); return n;
 }
-// Where a shot lands when it hits no one: a hole in the wall with dust, or light running over a person. n: the way the wall faces.
-const n0 = V();
-export function impact(onPerson, dist = 4.2, dir = null, small = 1) {
+// Where a shot lands when it hits no one. The mark it leaves, and what flies off, go by what is there. On a person: light runs over them.
+// small: how large next to a rifle's; heat: 1 when it glows for a while after. Returns the place; what it was is in `landed`.
+const n0 = V(); export let landed = 'plain';
+export function impact(onPerson, dist = 4.2, dir = null, small = 1, heat = 0) {
   setRay(dir); aimRay.at(dist, p); if (onPerson) { flare({ pos: p, size: .16 * dist, life: .12, kind: 1, turn: rand(0, 3), color: [7, 2.4, .5] }); flare({ pos: p, size: .018 * dist, grow: 4, kind: 2, life: .22, color: [4, 1.1, .15] }); sparks(p, 9, 3, { life: rand(.2, .45), fall: 3, color: [7, 2, .3], push: p.clone().normalize().multiplyScalar(-1.2) }); return p; }
-  const k = shape.on ? Math.sqrt(dist / 4.2) : 1; if (shape.on) { facing(aimRay.direction, n0); s.copy(n0); hole(p, n0, (.8 + dist * .09) * small); } else { s.copy(p).normalize().multiplyScalar(-1); hole(p); }
-  const dust = shape.on ? [.16 + wallColor.r * .62, .15 + wallColor.g * .62, .14 + wallColor.b * .62] : [.62, .58, .52]; flare({ pos: p, size: .4 * k, life: .07, color: [6, 4, 2] }); sparks(p, small < 1 ? 3 : 7, 3.4 * k, { life: rand(.2, .4), color: [8, 4.4, 1.6], push: s.clone().multiplyScalar(1.6 * k) });
-  puff(p, rand(.42, .6) * k * small, { v: s.clone().multiplyScalar(.5 * k).add(V(0, .12, 0)), life: rand(.8, 1.3), alpha: .75, tint: dust }); for (let i = 0; i < (small < 1 ? 2 : 4); i++) spark({ pos: p, v: s.clone().multiplyScalar(rand(.6, 1.8) * k).add(r3(k)), life: rand(.4, .7), fall: 8, drag: .4, long: .006, wide: .007 * k, color: dust.map(c => c * .8) });
+  const d = aimRay.direction, k = shape.on ? Math.sqrt(dist / 4.2) : 1; landed = madeOf(d); if (landed === 'alive') { flare({ pos: p, size: .5 * k, life: .25, color: [1.2, .9, .5] }); return p; }      // a cat or a dog: nothing happens to it
+  // Stuffing swells out towards the player.
+  if (shape.on) { facing(d, n0); if (landed === 'soft') n0.addScaledVector(d, -.9).normalize(); } else guess(landed, d); burst(landed, p, n0, k, small); if (landed !== 'leaves') mark(landed, p, n0, small, heat, madeOf.lying);
   return p;
 }
+
+// On level 1 nothing is measured. Which way a surface faces is guessed from what it is and whether it is above or below.
+function guess(made, d) {
+  if (made === 'ceiling') n0.set(0, -1, 0); else if (made === 'floor' || made === 'boards' || (made === 'wood' || made === 'stone') && d.y < -.48) n0.set(0, 1, 0); else if (made === 'soft') n0.set(-d.x, Math.max(-d.y, .1) + (d.y < -.3 ? .5 : 0), -d.z).normalize(); else if (made === 'plain') n0.copy(d).negate(); else n0.set(-d.x, 0, -d.z).normalize(); }
+// An explosion close to something real leaves soot on it.
+function scorch(at) { if (!shape.on) return; const far = reach(s.copy(at).normalize()); if (far - at.length() > 2.4) return; facing(s, n0); mark('scorch', s.multiplyScalar(far), n0, 1, .5); }
 
 const eye = V();
 // events, with where they happen: { charge(place), fire(place), near(place), struck(yaw) }
@@ -216,13 +225,13 @@ export function step(dt, t, events) {
   // light from the explosions, on drones, gun and the room itself
   boomLight.intensity = 0; let bright = 0;
   for (let i = booms.length; i--;) { const b = booms[i]; b.t += dt; const k = (b.t < .05 ? 1.25 : Math.exp(-(b.t - .05) * 6.2) * (.85 + Math.random() * .3)) * b.big; if (b.t > .9) { booms.splice(i, 1); continue; } if (shape.on) glow(b.pos, Math.min(2, 1.8 * k) * b.light, 1, .52, .2); else { onScreen(b.pos, s); if (s.z > 0) lamp(s.x, s.y, .6, 1.5 * k, 1, .56, .24); else lamp(s.x > .5 ? 1.2 : -.2, .5, 1, .8 * k, 1, .54, .22); } if (k > bright) { bright = k; boomLight.position.copy(b.pos); boomLight.intensity = 26 * k; } }
-  boom = bright; stepEffects(dt);
+  boom = bright; stepEffects(dt); stepMarks(dt);
 }
 export const blastGlow = () => boom;
 // Shows one of everything for a single picture while the game loads, so the phone has it all prepared and nothing stutters the first time.
 export function rehearse(on) {
   for (const m of [...drones.map(d => d.mesh), ...pieces, ...bolts, ...nades]) { m.visible = on; m.position.set(0, 0, -6); } for (const w of pieces) w.heat.value = on ? 1 : 0;
-  if (!on) { reset(); return; } explode(V(0, 0, -6)); hole(V(0, 0, -4)); tracer(V(0, 0, -1), V(0, 0, -5), 95); puff(V(0, 0, -5), 1); beam(V(.3, -.3, -1), V(0, 0, -6)); boomLight.intensity = boltLight.intensity = 1; stepEffects(.02);
+  if (!on) { reset(); return; } explode(V(0, 0, -6)); mark('wall', V(0, 0, -4), V(0, 0, 1)); burst('soft', V(0, 0, -4), V(0, 0, 1)); stepMarks(.02); tracer(V(0, 0, -1), V(0, 0, -5), 95); puff(V(0, 0, -5), 1); beam(V(.3, -.3, -1), V(0, 0, -6)); boomLight.intensity = boltLight.intensity = 1; stepEffects(.02);
 }
 // Everything the radar and the arrows show, with angles from where the player looks: 0 ahead, clockwise. `edge`: for a drone outside
 // the view, the way to it on the screen, 0 up, clockwise; null when it is in view. The same lists are filled again for every picture.
@@ -238,5 +247,5 @@ export const bearing = a => wrap(yaw() - a);
 const inBox = (pos, r, x0, y0, x1, y1, dist) => { if (pos.length() < dist) return false; onScreen(pos, s); if (s.z < 0) return false; const m = r / s.z / view.y / 2; return s.x > x0 - m / lens.aspect && s.x < x1 + m / lens.aspect && s.y > y0 - m && s.y < y1 + m; };
 export function behind(x0, y0, x1, y1, dist) {
   for (const d of foes) if (d.alive && inBox(d.pos, d.size, x0, y0, x1, y1, dist)) return true; for (const b of booms) if (inBox(b.pos, 1.7, x0, y0, x1, y1, dist)) return true;
-  for (const b of bolts) if (b.visible && inBox(b.position, .4, x0, y0, x1, y1, dist)) return true; for (const w of pieces) if (w.visible && inBox(w.position, .5, x0, y0, x1, y1, dist)) return true; return false;
+  for (const b of bolts) if (b.visible && inBox(b.position, .4, x0, y0, x1, y1, dist)) return true; for (const w of pieces) if (w.visible && inBox(w.position, .5, x0, y0, x1, y1, dist)) return true; return marksBehind(x0, y0, x1, y1, dist);
 }

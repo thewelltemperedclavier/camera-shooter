@@ -13,6 +13,7 @@ import { ARMS } from './arms.js';
 import { drawing } from './outlines.js';
 import { canvas, room, setRoom, loadRooms, stepRoom, lens, calm } from './scene.js';
 import { loadEffects } from './effects.js';
+import { loadMarks } from './marks.js';
 import * as THREE from './vendor/three.module.js';
 
 // ---- Rules, easy to change
@@ -34,7 +35,7 @@ const fresh = level => ({ level, going: level === 1, t: 0, score: 0, health: 100
 // ---- pictures and models load first, people detection while the start screen is up
 let ready = false, loadText = 'Loading people detection';
 const HOME = $('msg').textContent;
-const jobs = [loadRooms(), document.fonts.load('700 40px "Barlow Condensed"').catch(() => {}), gun.load(), world.load(), loadEffects(), sfx.load().catch(e => console.warn('the sounds could not load', e))]; let done = 0;
+const jobs = [loadRooms(), document.fonts.load('700 40px "Barlow Condensed"').catch(() => {}), gun.load(), world.load(), loadEffects(), loadMarks(), sfx.load().catch(e => console.warn('the sounds could not load', e))]; let done = 0;
 for (const j of jobs) j.then(() => { $('play').style.setProperty('--v', ++done / jobs.length); }, () => {});
 Promise.all(jobs).then(() => { view.fit(); setRoom('studio'); rehearse(); ready = true; document.body.classList.add('art'); $('playtext').textContent = 'Level 1'; $('play').lastElementChild.hidden = false; $('play').disabled = $('play2').disabled = false; $('play2').hidden = $('pick').hidden = false; })
   .catch(e => { console.error('graphics failed', e); $('playtext').textContent = 'Could not load'; $('msg').textContent = 'The graphics could not load. Check your connection, then open the game again.'; });
@@ -163,12 +164,13 @@ function wound(now, { out, body, far }, hurts, head, dir = null, quiet = false) 
   }
   const { p } = body; if (p.hp <= 0) return 0; p.hp -= body.head ? head : hurts; if (!quiet) { world.impact(true, far, dir); film.hitPerson(.5, .5, body.head); } if (p.hp > 0) return body.head ? 3 : 2; fell(p, now, body.head); return 4;
 }
+const land = at => sfx.wall(at, world.landed);      // the sound of a shot that hit something real
 function fell(p, now, head) { p.hp = 0; p.downUntil = now + DOWN_FOR; if (head) g.heads++; killed(head ? 'head' : 'person', head ? 'Headshot' : 'Down'); }
 const MARK = ['', 'weak', '', 'head', 'kill'], tell = best => { if (!best) return; g.hits++; hud.hitMark(MARK[best]); if (best > 1) sfx.mark(best === 2 ? '' : MARK[best]); };
 function shoot(now) {
   const a = arm(); g.shotAt = now; g.nextShot = now + a.gap; g.ammo[g.arm]--; g.shots++; ammo(); gun.shoot(); sfx.shot(g.arm); g.spread = Math.min(16, g.spread + a.open[aiming ? 1 : 0]); shake = Math.min(Math.max(1, a.shake), shake + a.shake); gun.muzzleAt(from);
   if (a.pellets) scatter(now, a); else if (a.pierces) pierce(now, a); else if (a.speed) lob(now, a); else {
-    const u = under(now); world.shotFrom(from, u.far, u.out?.dir); if (u.out || u.body) tell(wound(now, u, a.body, a.head)); else if (!u.open && !eyes.downAt(now)) sfx.wall(world.impact(false, u.far));
+    const u = under(now); world.shotFrom(from, u.far, u.out?.dir); if (u.out || u.body) tell(wound(now, u, a.body, a.head)); else if (!u.open && !eyes.downAt(now)) land(world.impact(false, u.far));
   }
 }
 // The shotgun: a handful of pellets, each on its own way. They lose force with distance, and stay closer together on level 2, where the machines are further away.
@@ -177,7 +179,7 @@ function scatter(now, a) {
   const wide = coneOf(a), turn = Math.random() * 6.28, dir = new THREE.Vector3(); let best = 0, marks = 0, walls_ = 0, deep = 0;
   for (let i = 0; i < a.pellets; i++) {
     const r = wide * Math.sqrt(i / (a.pellets - .5)) * (.9 + Math.random() * .2), t = turn + i * 2.39996, u = under(now, Math.cos(t) * r, Math.sin(t) * r); dir.copy(way); if (u.out || u.body) deep = Math.max(deep, u.far); else if (!walls.shape.on && deep) u.far = Math.max(u.far, deep + 1.2); world.shotFrom(from, u.far, dir, { wide: .006, long: 1.1, color: [7, 3.8, 1.3] });
-    if (u.out || u.body) { const k = Math.max(.4, Math.min(1, 1 - (u.far / walls.span() - a.near) * .12)); best = Math.max(best, wound(now, u, a.body * k, a.head * k, dir, marks++ > 2)); } else if (!u.open && !eyes.downAt(now)) { const at = world.impact(false, u.far, dir, .62); if (walls_++ < 2) sfx.wall(at); }
+    if (u.out || u.body) { const k = Math.max(.4, Math.min(1, 1 - (u.far / walls.span() - a.near) * .12)); best = Math.max(best, wound(now, u, a.body * k, a.head * k, dir, marks++ > 2)); } else if (!u.open && !eyes.downAt(now)) { const at = world.impact(false, u.far, dir, .62); if (walls_++ < 2) land(at); }
   }
   tell(best);
 }
@@ -185,7 +187,7 @@ function scatter(now, a) {
 function pierce(now, a) {
   const u = under(now), open = u.open, dir = way.clone(), stop = walls.shape.on ? open ? 40 : walls.reach(dir) : 4.2, list = world.inLine(dir), body = eyes.strike(now), marks = []; let best = 0, end = walls.shape.on ? stop : 9;
   for (const out of list) { const how = wound(now, { out, far: out.dist }, a.body, a.head, dir, marks.length > 3); best = Math.max(best, how); if (how < 4) marks.push(out.dist); end = Math.max(end, out.dist); } if (body) best = Math.max(best, wound(now, { body, far: film.cutout.dist }, a.body, a.head, dir));
-  if (!open && !eyes.downAt(now) && (walls.shape.on || !best)) { sfx.wall(world.impact(false, stop, dir, 1.5)); marks.push(stop); if (!walls.shape.on) end = stop; } world.rail(from, end, dir, marks, aiming ? .55 : 1); tell(best);
+  if (!open && !eyes.downAt(now) && (walls.shape.on || !best)) { land(world.impact(false, stop, dir, 1.35, 1)); marks.push(stop); if (!walls.shape.on) end = stop; } world.rail(from, end, dir, marks, aiming ? .55 : 1); tell(best);
 }
 function lob(now, a) { const u = under(now); world.lob(from, u.out || u.body || walls.shape.on ? Math.min(24, u.far) : 7, a, u.body ? film.cutout.dist : 0); }
 // One of them has been destroyed.

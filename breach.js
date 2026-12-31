@@ -7,6 +7,7 @@ import { holes, glow, wave, spot as wallColor, onScreen, view } from './film.js'
 import { shape, toward, reach, facing, flatness, isKnown, bounce } from './shape.js';
 import { fold } from './view.js';
 import { puff, spark, sparks, flare, fireball, rand, keepOff } from './effects.js';
+import { breakAway } from './marks.js';
 
 const V3 = THREE.Vector3, V = (x = 0, y = 0, z = 0) => new V3(x, y, z), UP = V(0, 1, 0), X = V(1, 0, 0), MAX = 3;
 const edge = (a, s) => 1 + .12 * Math.sin(a * 3 + s) + .08 * Math.sin(a * 5 + s * 2.1) + .06 * Math.sin(a * 9 + s * 3.7) + .045 * Math.sin(a * 17 + s * 5.3) + .03 * Math.sin(a * 29 + s * 7.1);      // the same as in film.js
@@ -89,7 +90,7 @@ export function step(dt, t) {
   breaches.forEach((q, i) => {
     const was = q.t; q.t += dt; q.heat = Math.max(q.open ? .22 : 0, q.heat - dt * (q.open ? .35 : 1.6));
     if (q.t < 0) { const k = 1 + q.t / q.time, at = Math.floor(k * 3) + 1; if (at > q.hits) { q.hits = at; q.heat = .1 + at * .07; q.jolt = 1; const tint = dust(); for (let j = 0; j < 3 + at; j++) { inside(q, .2 + at * .3, a).addScaledVector(q.n, .05); puff(a, rand(.3, .6), { v: q.n.clone().multiplyScalar(rand(.3, .9)).add(b.set(0, -.2, 0)), life: rand(.7, 1.3), alpha: .6, tint }); } for (let j = 0; j < 7; j++) { inside(q, .25 + at * .3, a); spark({ pos: a, v: b.copy(q.n).multiplyScalar(rand(.5, 2)), life: rand(.5, .9), fall: 9, drag: .3, long: .006, wide: rand(.006, .014), color: tint.map(v => v * .7) }); } if (at > 1) toss(q, 0, .3); bricks.visible = true; q.events.thump?.(q.pos, at); } q.crack += (Math.min(1, q.hits * .3) - q.crack) * (1 - Math.exp(-dt * 30)); }
-    else { if (was < 0) burst(q); q.open = Math.min(1, q.open + dt * 9); q.crack = Math.min(1.12, q.crack + dt * 2); a.copy(q.pos).addScaledVector(q.n, .55); glow(a, (.75 + 1.5 * Math.exp(-q.t * 2.2)) * beat * Math.min(1.6, q.R), 1, .45, .16);
+    else { if (was < 0) { burst(q); breakAway(q.pos, q.R * 1.3); } q.open = Math.min(1, q.open + dt * 9); q.crack = Math.min(1.12, q.crack + dt * 2); a.copy(q.pos).addScaledVector(q.n, .55); glow(a, (.75 + 1.5 * Math.exp(-q.t * 2.2)) * beat * Math.min(1.6, q.R), 1, .45, .16);
       q.smoke -= dt; if (q.smoke < 0) { q.smoke = q.t < 5 ? .16 : .55; inside(q, .9, a).addScaledVector(q.high, q.R * .35).addScaledVector(q.n, -.1); puff(a, rand(.7, 1.2), { v: b.copy(q.n).multiplyScalar(rand(.1, .5)).add(c.set(0, rand(.25, .6), 0)).clone(), life: rand(1.6, 2.8), alpha: .3, ember: .5, tint: [.2, .18, .165], from: .4 }); inside(q, .9, a); spark({ pos: a, v: b.copy(q.n).multiplyScalar(rand(.2, 1)).add(c.set(rand(-.3, .3), rand(.2, .9), rand(-.3, .3))), life: rand(1, 2.2), fall: -.25, drag: .5, long: .025, wide: .006, color: [6, 1.8, .3] }); } }
     holes.uHole.value[i].set(q.pos.x, q.pos.y, q.pos.z, q.R); holes.uHoleFace.value[i].set(q.n.x, q.n.y, q.n.z, q.seed); holes.uHoleForm.value[i].set(smooth(q.open), q.crack, q.heat);
   });

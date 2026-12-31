@@ -1,0 +1,119 @@
+// What bullets leave on the real things in the room: broken plaster, splintered wood, stuffing that swells out of a couch, a web of
+// cracks in glass, bright dents in metal. Each mark is drawn over the camera picture and keeps its colours: a chip of paint has the
+// colour of the wall, a piece of cracked glass shows what is behind it a little shifted. The light on it is the room's own.
+// The pictures are made by art-source/bullet_marks.py.
+import * as THREE from './vendor/three.module.js';
+import { pass, run, target, picture, renderer, light, calm } from './scene.js';
+import { shown, solid, PICTURE, FLAT, SOLID, CURVE, onScreen, spot as wallColor } from './film.js';
+import { shape } from './shape.js';
+import { Pool, OVER, put3, put4, rand, air, puff, sparks, flare, keepOff } from './effects.js';
+
+// Where each one is on the sheet of 8 x 4 tiles: column, row, how many tiles across.
+const SHEET = { glass: [[0, 0, 2], [2, 0, 2]], scorch: [[4, 0, 2]], plaster: [[6, 0, 1], [7, 0, 1], [6, 1, 1], [7, 1, 1]], wood: [[0, 2, 1], [1, 2, 1], [2, 2, 1], [3, 2, 1]], soft: [[4, 2, 1], [5, 2, 1], [6, 2, 1], [7, 2, 1]], stone: [[0, 3, 1], [1, 3, 1], [2, 3, 1]], cloth: [[3, 3, 1], [4, 3, 1]], metal: [[5, 3, 1], [6, 3, 1]], plain: [[7, 3, 1]] };
+// art: which marks. how: 0 something new shows inside, .08 with some of the thing's own colour, .3 so soft that light gets into it, 1 bright metal, 2 glass, 3 a TV. inside: the colour that shows. usual: how much light
+// things of this kind mostly give back, which tells from the camera picture how much falls on them. big: how large. free: may be turned any way.
+const LOOKS = {
+  plain: { art: 'plain', how: .08, inside: [1, .97, .93], usual: .5, big: .56, free: true }, wall: { art: 'plaster', inside: [1, .985, .95], usual: .72, big: .88 }, ceiling: { art: 'plaster', inside: [1, .985, .95], usual: .8, big: .88, free: true },
+  floor: { art: 'stone', how: .08, inside: [1, .98, .95], usual: .5, big: .8, free: true }, stone: { art: 'stone', how: .08, inside: [1, .99, .97], usual: .62, big: .8, free: true }, wood: { art: 'wood', inside: [1, .72, .41], usual: .36, big: .8 }, boards: { art: 'wood', inside: [1, .74, .44], usual: .36, big: .76 },
+  soft: { art: 'soft', how: .3, inside: [1, .99, .965], usual: .42, big: .78 }, cloth: { art: 'cloth', inside: [2.2, 2.1, 2], usual: .45, big: .66 }, metal: { art: 'metal', how: 1, inside: [.93, .97, 1], usual: .5, big: .7, free: true },
+  glass: { art: 'glass', how: 2, inside: [1, 1, 1], usual: .5, big: 2.1, free: true }, screen: { art: 'glass', how: 3, inside: [1, 1, 1], usual: .3, big: 2.1, free: true }, scorch: { art: 'scorch', inside: [1, .96, .92], usual: .7, big: 1, free: true },
+};
+
+const sheets = { uOne: { value: null }, uTwo: { value: null } };
+export async function loadMarks() {
+  const names = ['nx', 'ny', 'cover', 'mask', 'tone', 'light'], t = await Promise.all(names.map(n => picture('marks_' + n))), W = 2048, H = 1024, more = { type: THREE.UnsignedByteType, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, anisotropy: 4 };
+  const join = (list, out) => { const m = pass('uniform sampler2D a, b, c, d; void main() { gl_FragColor = vec4(texture2D(a, vUv).g, texture2D(b, vUv).g, texture2D(c, vUv).g, texture2D(d, vUv).g); }', Object.fromEntries(['a', 'b', 'c', 'd'].map((k, i) => [k, { value: list[i] ?? list[0] }]))); run(m, out); m.dispose(); return out.texture; };
+  sheets.uOne.value = join(t.slice(0, 4), target(W, H, more)); sheets.uTwo.value = join(t.slice(4), target(W, H, { ...more, format: THREE.RGFormat })); renderer.setRenderTarget(null); for (const q of t) q.dispose();
+}
+
+const VERTEX = CURVE + `
+uniform mat3 uPic; uniform sampler2D uVideo, uSoft; uniform float uGain; uniform vec3 uAir; varying vec2 vUv; varying vec3 vPic, vRay, vTile, vFace, vSide, vHigh, vHere, vInside; varying vec4 vForm, vPush; varying vec2 vMore;
+vec3 falls(vec3 n) { n = normalize(n); vec2 u = vec2(atan(n.x, -n.z) * .15915494 + .5, asin(clamp(n.y, -1., 1.)) * .31830989 + .5); return texture2D(uSoft, vec2(u.x, clamp(u.y, .02, .98) / 3.)).rgb * uGain; }
+vec2 inPicture(vec3 p) { vec3 k = uPic * (projectionMatrix * modelViewMatrix * vec4(p, 1.)).xyw; return k.xy / k.z; }
+float grey(vec3 c) { return dot(c, vec3(.333)); }
+void main() {
+  vec3 f = iFace, r = normalize(cross(abs(f.y) > .9 ? vec3(1., 0., 0.) : vec3(0., 1., 0.), f)), u = cross(f, r); float c = cos(iForm.y), s = sin(iForm.y), big = abs(iForm.x);
+  vSide = (r * c + u * s) * sign(iForm.x); vHigh = u * c - r * s; vFace = f; vec3 a = vSide * big, b = vHigh * big, p = iPos + a * position.x + b * position.y;
+  vRay = p; vUv = position.xy; vTile = iTile; vForm = iForm; vInside = iInside.rgb; vMore = iMore; gl_Position = projectionMatrix * modelViewMatrix * vec4(p * .985, 1.); vPic = uPic * gl_Position.xyw; vec2 mid = inPicture(iPos); vHere = vec3(0.);
+  for (int i = 0; i < 4; i++) vHere += toLight(texture2D(uVideo, clamp(inPicture(iPos + (i < 2 ? a : -a) * .6 + (i == 1 || i == 2 ? b : -b) * .6), 0., 1.)).rgb) * .25;
+  vec3 all = falls(f); float room = grey(all), seen = grey(vHere); if (iForm.z > .05 && iForm.z < .1) vInside *= mix(vec3(1.), vHere / (seen + .002), .45); vHere = mix(vec3(1.), all / (room + .001), .22) * max(max(vHere.r, max(vHere.g, vHere.b)) * 1.06, mix(room, min(seen / iInside.w, room * 3. + .05), .5)); if (iForm.z > .1 && iForm.z < .5) vHere = max(vHere, uAir * .5); vec3 top = vec3(-.25, .6, .2) * .75;      // the light that falls here: from what the camera sees round it, for how bright such things usually are, and from what is known of the room
+  vPush = vec4(clamp(vec2(grey(falls(f + vSide * .8) - falls(f - vSide * .8)), grey(falls(f + vHigh * .8) - falls(f - vHigh * .8))) / (grey(all) + .001) * 1.2, -.8, .8) + vec2(dot(vSide, top), dot(vHigh, top)), length(inPicture(iPos + a) - mid), length(inPicture(iPos + b) - mid)); }      // xy: from which side most of it comes, some always from above`;
+const fragment = ({ pars, first = '', last }) => PICTURE + pars + `
+varying vec3 vTile, vFace, vSide, vHigh, vHere, vInside; varying vec4 vForm, vPush; varying vec2 vMore; uniform sampler2D uOne, uTwo; uniform float uCalm;
+float h1(float x) { return fract(sin(x * 91.7) * 4375.5); }
+void main() {
+  vec2 at = clamp(vUv * .5 + .5, .004, .996), k = vec2(vTile.x + at.x * vTile.z, 4. - vTile.y - (1. - at.y) * vTile.z) / vec2(8., 4.); vec4 one = texture2D(uOne, k); vec2 two = texture2D(uTwo, k).rg; float how = vForm.z, t = vForm.w, r = length(vUv), mask = one.a; ${first}
+  vec2 q = vPic.xy / vPic.z, tilt = one.rg * 2. - 1.; vec3 c, N = vFace;
+  if (how < 1.5) {      // broken off: what shows inside, and the thing itself, bent and shaded
+    N = normalize(vSide * tilt.x + vHigh * tilt.y + vFace * sqrt(max(.02, 1. - dot(tilt, tilt)))); float bend = clamp((.42 + .58 * sqrt(max(.02, 1. - dot(tilt, tilt)))) * (1. + dot(tilt, vPush.xy)), .22, 2.1); if (how > .1 && how < .5) bend = mix(1., bend, .6); vec3 inside = vInside * two.r * vHere;
+    if (how > .5) { float s = dot(tilt, vec2(-.35, .8)); inside *= .5 + 1.3 * smoothstep(-.1, .55, s) + .5 * smoothstep(0., -.6, s); }
+    c = mix(caughtAt(q) * mix(1., bend, .8), inside * bend, one.b) * two.g;
+  } else {      // glass: every piece shifts what is seen in it or through it, and the cracks catch the light
+    float open = 1. - exp(-t * 16.), show = smoothstep(open * 1.12 + .02, open * .95, r), side = (two.g - .5) * 2. * show, edge = two.r * show; c = caughtAt(q + tilt * vPush.zw * .17 * show); c = c * (1. + side * 1.15) + vHere * max(side, 0.) * .3; c = c * (1. - edge * .6) + (vHere * .72 + .012) * edge;
+    if (how > 2.5) {      // a TV: the picture dies round the hole, and flickers in coloured lines at first
+      c *= 1. - .8 * show * smoothstep(.42, .12, r + .1 * sin(atan(vUv.y, vUv.x) * 5. + vForm.y * 7.)); float co = cos(vForm.y), si = sin(vForm.y), across = sign(vForm.x) * co * vUv.x - si * vUv.y, up = sign(vForm.x) * si * vUv.x + co * vUv.y;
+      if (t < 1.5 && uCalm < .5) { float line = floor(across * 34. + 40.), left = 1. - t / 1.5; vec3 hue = vec3(h1(line), h1(line + 7.), h1(line + 13.)); c += hue * hue * step(.62, h1(line + floor(t * 9.))) * smoothstep(.65, .15, abs(across)) * smoothstep(1., .5, abs(up)) * left * .55 + vec3(.5, .8, 1.) * exp(-r * r * 60.) * step(.4, h1(floor(t * 11.))) * left; } }
+    c = mix(c, vec3(.004), one.b); mask = max(show * smoothstep(1., .93, max(abs(vUv.x), abs(vUv.y))), one.b); }
+  ${last} c += vec3(5., 1.5, .28) * vMore.x * exp(-r * r * 26.); mask *= vMore.y; if (mask < .01) discard; gl_FragColor = vec4(c * mask, mask); }`;
+// Level 1 has only the picture; level 2 also knows where the wall ends, so that a mark never hangs in the air beside a cupboard.
+const FLAT_LOOK = fragment({ pars: 'varying vec3 vRay; uniform vec2 uDots;\n' + FLAT, last: 'c = lamped(c, gl_FragCoord.xy / uDots);' }), DEEP_LOOK = fragment({ pars: SOLID, first: 'vec3 d = normalize(vRay); float far = uScale / max(texture2D(uShape, round_(d)).r, .02); mask *= 1. - smoothstep(.22, .4, abs(dot(d * far - vRay, vFace)) / max(1., abs(vForm.x) * 1.6));', last: 'c = shine(c, vRay, N, d, length(vRay));' });
+const more = { ...sheets, uSoft: light.uSoft, uGain: light.uGain, uAir: air, uCalm: { value: calm ? 1 : 0 }, uDots: { value: new THREE.Vector2(1, 1) } };
+const pool = new Pool(72, [['iPos', 3], ['iForm', 4], ['iFace', 3], ['iTile', 3], ['iInside', 4], ['iMore', 2]], VERTEX, FLAT_LOOK, { ...shown, ...more }, { ...OVER, side: THREE.DoubleSide }, false, 3);      // both sides, because half of the marks are drawn mirrored
+const flat = pool.mesh.material, deep = new THREE.ShaderMaterial({ uniforms: { ...shown, ...solid, ...more }, transparent: true, depthWrite: false, vertexShader: flat.vertexShader, fragmentShader: DEEP_LOOK, side: THREE.DoubleSide, ...OVER });
+
+// kind: what it is made of (see matter.js); pos, face: where, and which way the surface faces; small: how large next to a rifle's;
+// heat: 1 when it glows for a while after; lying: the grain of the wood runs from side to side.
+const KEEP = 60;
+export function mark(kind, pos, face, small = 1, heat = 0, lying = false) {
+  const l = LOOKS[kind] ?? LOOKS.plain, tiles = SHEET[l.art], far = pos.length(), size = (kind === 'scorch' ? 1.15 + far * .05 : shape.on ? .3 + far * .06 : .44) * l.big * small * rand(.88, 1.14), level = Math.abs(face.y) > .75;
+  const o = { t: 0, l, pos: pos.clone(), face: face.clone().normalize(), tile: tiles[Math.floor(Math.random() * tiles.length)], size: Math.random() < .5 ? -size : size, turn: l.free || level ? rand(0, 6.28) : rand(-.12, .12), heat, left: shape.on ? 1e9 : 22 };
+  if (l.art === 'wood') o.turn = (level ? GRAIN : lying ? Math.PI / 2 : 0) + rand(-.05, .05); pool.add(o); for (let i = 0; i < pool.live.length - KEEP; i++) pool.live[i].left = Math.min(pool.live[i].left, .8); return o;
+}
+const GRAIN = Math.random() * 3.14;      // boards all run one way
+const HOT = { metal: [1, 3], plaster: [.4, 9], stone: [.5, 8], wood: [.35, 8], plain: [.5, 8] };
+const on = o => { o.t += dt; o.left -= dt; return o.left > 0; };
+const write = (o, at, n) => {
+  const { l, t } = o, pop = l.art === 'soft' ? 1 - Math.exp(-t * 13) * Math.cos(t * 19) * .7 : Math.min(1, .7 + t * 6), [h, cool] = o.heat ? [2.2 * o.heat, 1.5] : HOT[l.art] ?? [0, 1]; put3(at[0], n, o.pos.x, o.pos.y, o.pos.z); put4(at[1], n, o.size * pop, o.turn, l.how ?? 0, t); put3(at[2], n, o.face.x, o.face.y, o.face.z); put3(at[3], n, ...o.tile); put4(at[4], n, ...l.inside, l.usual); at[5][n * 2] = h * Math.exp(-t * cool); at[5][n * 2 + 1] = Math.min(1, o.left / .8);
+};
+let dt = 0;
+export function stepMarks(time) { dt = time; pool.mesh.material = shape.on ? deep : flat; renderer.getDrawingBufferSize(more.uDots.value); pool.update(on, write); bits.update(bitOn, bitWrite); }
+export const clearMarks = () => { pool.clear(); bits.clear(); };
+// A wall broke open here: the marks on that part of it are gone.
+export function breakAway(pos, r) { for (const o of pool.live) if (o.pos.distanceToSquared(pos) < r * r) o.left = 0; }
+// Is there a mark behind this part of the screen (0 to 1, y up), further away than `dist`?
+const q = new THREE.Vector3(); export const marksBehind = (x0, y0, x1, y1, dist) => pool.live.some(o => { onScreen(o.pos, q); return q.z > dist && q.x > x0 && q.x < x1 && q.y > y0 && q.y < y1; });
+export const peek = () => pool.live;                        // for tests
+
+// ---- what flies off: chips, splinters, tufts of stuffing, shards, threads and leaves, tumbling as they fall
+const bits = new Pool(170, [['iPos', 3], ['iForm', 4], ['iTint', 4]], `
+varying vec2 vUv; varying vec4 vForm, vTint; void main() { vec4 p = modelViewMatrix * vec4(iPos, 1.); float c = cos(iForm.y), s = sin(iForm.y); p.xy += mat2(c, s, -s, c) * (position.xy * vec2(iForm.z, 1.)) * iForm.x; vUv = position.xy; vForm = iForm; vTint = iTint; gl_Position = projectionMatrix * p; }`, `
+varying vec2 vUv; varying vec4 vForm, vTint;
+void main() {
+  float shape = floor(vForm.w), s = fract(vForm.w), r = length(vUv), a = atan(vUv.y, vUv.x), al, l = 1.; vec2 p = vUv;
+  if (shape < .5) { float e = .66 + .22 * sin(a * 2. + s * 40.) + .12 * sin(a * 5. + s * 90.); al = 1. - smoothstep(e - .12, e, r); l = .72 + .4 * step(0., sin(a * 1.5 + s * 30.)); }
+  else if (shape < 1.5) { float w = .2 * (1. - pow(abs(p.y), 1.7)) * (1. + .35 * sin(p.y * 9. + s * 50.)); al = 1. - smoothstep(w * .6, w + .02, abs(p.x)); l = .8 + .35 * step(0., p.x); }
+  else if (shape < 2.5) { al = smoothstep(.95, .3, r + .15 * sin(a * 2. + s * 60.) + .1 * sin(a * 3. + s * 23.) + .045 * sin(a * 7. + r * 9. + s * 41.)) * .92; l = .82 + .22 * p.y - .1 * p.x + .07 * sin(p.x * 11. + s * 30.) * sin(p.y * 9. + s * 70.); }
+  else if (shape < 3.5) { float e = max(dot(p, vec2(.8, .6)), max(dot(p, vec2(-.95, .3)), dot(p, vec2(.1 + s * .3, -1.)))); al = (1. - smoothstep(.5, .56, e)) * (.4 + .6 * smoothstep(.34, .5, e)); }
+  else if (shape < 4.5) { float w = .46 * (1. - p.y * p.y) * (1. - .3 * p.y); al = 1. - smoothstep(w - .08, w, abs(p.x)); l = 1. - .35 * smoothstep(.1, 0., abs(p.x)) + .2 * step(0., p.x); }
+  else { al = 1. - smoothstep(.05, .11, abs(p.x - .4 * sin(p.y * 2.6 + s * 30.))); al *= step(abs(p.y), .96); }
+  al *= vTint.a; if (al < .02) discard; gl_FragColor = vec4(vTint.rgb * l * al, al); }`, {}, OVER, false, 13);
+const CHIP = 0, SLIVER = 1, TUFT = 2, SHARD = 3, LEAF = 4, THREAD = 5, OWN = null, PLASTER = [.86, .84, .8], PALE = [.82, .6, .36], FLUFF = [.95, .94, .92], CLEAR = [.75, .85, .9];      // OWN: the colour of the thing that was hit
+// shape, how many, smallest and largest, how fast, how long it lasts, how it falls, how the air slows it, colour
+const OFF = {
+  plain: [[CHIP, 6, .012, .032, 2.2, .8, 8, .5, OWN]], wall: [[CHIP, 6, .012, .044, 2.3, 1, 8, .5, PLASTER], [CHIP, 5, .012, .036, 2.5, 1, 8, .5, OWN]], stone: [[CHIP, 8, .010, .036, 3.2, .8, 9, .3, OWN], [CHIP, 4, .010, .03, 3, .8, 9, .3, [.7, .69, .67]]],
+  wood: [[SLIVER, 8, .035, .11, 2.6, 1, 7, .8, PALE], [SLIVER, 4, .03, .08, 2.6, 1, 7, .8, OWN], [CHIP, 3, .01, .024, 2.4, .8, 8, .5, PALE]], soft: [[TUFT, 7, .035, .10, 1.7, 2.4, .9, 2.6, FLUFF], [TUFT, 5, .02, .05, 2.4, 1.8, 1.2, 2.2, FLUFF], [THREAD, 4, .03, .06, 1.8, 1.3, 2.4, 2, OWN]],
+  cloth: [[THREAD, 7, .025, .06, 1.7, 1.3, 2.4, 2, OWN], [CHIP, 3, .012, .03, 1.6, 1.2, 2.2, 2.4, OWN]], metal: [[CHIP, 5, .008, .022, 2.8, .7, 8, .4, OWN]], glass: [[SHARD, 9, .014, .05, 2.4, 1, 8.5, .3, CLEAR], [SHARD, 7, .008, .02, 3.4, .8, 8.5, .4, CLEAR]], leaves: [[LEAF, 7, .03, .075, 1.8, 1.9, 2.2, 2.2, OWN]],
+};
+// how large, how thick, colour, and how many sparks fly
+const DUST = { plain: [.5, .72, OWN, 6], wall: [.72, .85, PLASTER, 3], stone: [.52, .72, OWN, 7], wood: [.34, .5, PALE, 1], soft: [.46, .42, FLUFF, 0], cloth: [.3, .34, OWN, 0], metal: [.3, .4, [.3, .3, .32], 15], glass: [.24, .3, CLEAR, 2], leaves: null }, SAME = { ceiling: 'wall', floor: 'stone', boards: 'wood', screen: 'glass' };
+const out = new THREE.Vector3(), v = new THREE.Vector3(), tint = c => (c ?? [.14 + wallColor.r * .74, .14 + wallColor.g * .74, .14 + wallColor.b * .74]);
+// k: how much larger everything is, for what is further away; small: less of it, for a pellet.
+export function burst(kind, pos, face, k = 1, small = 1) {
+  const what = SAME[kind] ?? kind, dust = DUST[what], few = small < 1 ? .45 : 1; out.copy(face);
+  for (const [shape, n, lo, hi, speed, life, fall, drag, colour] of OFF[what] ?? OFF.plain) for (let i = 0; i < n * few; i++) { v.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize().multiplyScalar(rand(.1, .75)).addScaledVector(out, rand(.35, 1)).multiplyScalar(speed * k * rand(.5, 1)); v.y += .5 * k; bits.add({ t: 0, pos: pos.clone(), v: v.clone(), size: lo + (hi - lo) * Math.random() ** 2, k, shape: shape + Math.random() * .98, tint: tint(colour), life: life * rand(.7, 1.2), fall: fall * k, drag, turn: rand(0, 6.28), spin: rand(-9, 9), roll: rand(0, 6.28), rolls: shape === TUFT ? rand(-.8, .8) : rand(-15, 15) }); }
+  if (dust) { const [size, alpha, colour, sparks_] = dust; puff(pos, rand(.8, 1.15) * size * k * small, { v: v.copy(out).multiplyScalar(.55 * k).setY(v.y + .1), life: rand(.8, 1.3), alpha, tint: tint(colour) }); if (what === 'wall' && small >= 1) puff(pos, .4 * k, { v: v.copy(out).multiplyScalar(.2 * k).setY(-.5 * k), life: 1.5, alpha: .5, tint: PLASTER, lift: -.25 * k });
+    if (sparks_) sparks(pos, Math.ceil(sparks_ * few), (what === 'metal' ? 4.6 : 3.4) * k, { life: rand(.2, .42), color: [8, 4.4, 1.6], push: v.copy(out).multiplyScalar(1.6 * k) }); if (kind === 'screen') { sparks(pos, Math.ceil(12 * few), 3 * k, { life: rand(.3, .6), color: [2.2, 4.2, 9], push: v.copy(out).multiplyScalar(1.4 * k) }); flare({ pos, size: .55 * k, life: .16, kind: 1, turn: rand(0, 3), color: [1.6, 3.4, 8] }); } }
+  const soft = what === 'soft' || what === 'cloth' || what === 'leaves'; flare({ pos, size: (soft ? .16 : .4) * k, life: .07, color: [6, 4, 2] });
+}
+const bitOn = o => { o.t += dt; if (o.t >= o.life) return false; o.v.multiplyScalar(Math.exp(-o.drag * dt)); o.v.y -= o.fall * dt; if (o.fall < 3 * o.k) o.pos.x += Math.sin(o.t * 3 + o.turn) * dt * .12 * o.k; o.pos.addScaledVector(o.v, dt); keepOff(o.pos, o.v, 1.1); return true; };
+const bitWrite = (o, at, n) => { const flat = Math.cos(o.roll + o.rolls * o.t), shape = Math.floor(o.shape), glint = shape === SHARD ? .5 + 5 * Math.abs(flat) ** 30 : .62 + .38 * Math.abs(flat), a = air.value; put3(at[0], n, o.pos.x, o.pos.y, o.pos.z); put4(at[1], n, o.size * o.k, o.turn + o.spin * o.t * (o.fall < 3 * o.k ? .3 : 1), shape === TUFT ? 1 : Math.max(.16, Math.abs(flat)), o.shape); put4(at[2], n, o.tint[0] * a.r * glint, o.tint[1] * a.g * glint, o.tint[2] * a.b * glint, Math.min(1, (o.life - o.t) * 4)); };

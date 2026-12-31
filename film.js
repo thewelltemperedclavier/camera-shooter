@@ -18,14 +18,16 @@ export function lamp(x, y, reach, strength, r, g, b) { if (lampN >= LAMPS || str
 const shown = { uVideo: { value: null }, uPic: { value: new THREE.Matrix3() }, uAspect: { value: 1 }, uLamp: { value: lamps.at }, uLampColor: { value: lamps.color }, uLampN: { value: 0 }, uTime: { value: 0 }, uSpan: { value: new V2(1, 1) } };
 const ACROSS = 'varying vec2 vUv; varying vec3 vPic; uniform mat3 uPic; ';
 const PICTURE = CURVE + `varying vec2 vUv; varying vec3 vPic; uniform sampler2D uVideo; uniform float uAspect, uTime;
-vec3 caught() {      // what the camera saw here, as light
-  vec2 q = vPic.xy / vPic.z, e = max(abs(q - .5) - .5, 0.); vec3 c = texture2D(uVideo, q).rgb;
+vec3 caughtAt(vec2 q) {      // what the camera saw at a place in its picture, as light
+  vec2 e = max(abs(q - .5) - .5, 0.); vec3 c = texture2D(uVideo, q).rgb;
   if (e.x + e.y > 0.) { float s = min(.05, (e.x + e.y) * .9); vec2 d = e.x > e.y ? vec2(0., s) : vec2(s, 0.); c = c * .3 + (texture2D(uVideo, q + d).rgb + texture2D(uVideo, q - d).rgb) * .2 + (texture2D(uVideo, q + d * 2.2).rgb + texture2D(uVideo, q - d * 2.2).rgb) * .15; }      // past the edge in a fast turn: the edge, smeared
-  return toLight(c); }\n`;
+  return toLight(c); }
+vec3 caught() { return caughtAt(vPic.xy / vPic.z); }\n`;
 const FLAT = `uniform vec4 uLamp[${LAMPS}]; uniform vec3 uLampColor[${LAMPS}]; uniform int uLampN;
-vec3 lit(vec2 at) { vec3 c = caught(), l = vec3(1.), haze = vec3(0.);
+vec3 lamped(vec3 c, vec2 at) { vec3 l = vec3(1.), haze = vec3(0.);
   for (int i = 0; i < ${LAMPS}; i++) { if (i >= uLampN) break; vec4 q = uLamp[i]; float d = length((at - q.xy) * vec2(uAspect, 1.)) / q.z, k = q.w / (1. + d * d * 5.); l += uLampColor[i] * k; haze += uLampColor[i] * k * .006; }
-  return c * l + haze; }\n`;
+  return c * l + haze; }
+vec3 lit(vec2 at) { return lamped(caught(), at); }\n`;
 
 // ---- level 2: the camera picture as a room with a shape. Every dot of it has a place and a direction it faces, so light falls on
 // walls and furniture the way it would, things cast shadows on them, walls can break open, and what is behind something real is hidden.
@@ -63,6 +65,7 @@ void main() {
   c *= (1. - cracked * .84) * (1. + max(0., chipped) * .3); c = shine(c, P, N, d, far) + vec3(3.2, .75, .1) * heat; if (uScan >= 0.) c = scanned(c, P, N, far);
   gl_FragColor = vec4(c, 1.); gl_FragDepth = deep((far * 1.012 + .1) / length(vRay)); }` });      // measured surfaces are a little rough, so something resting on one isn't cut into
 export const holes = solid;                                 // breach.js fills in the holes
+export { shown, solid, PICTURE, FLAT, SOLID, CURVE };         // for marks.js, which draws on the camera picture
 const picture = new THREE.Mesh(wideTriangle, flatLook);
 picture.frustumCulled = false; picture.renderOrder = 900; picture.visible = false; stage.add(picture);
 

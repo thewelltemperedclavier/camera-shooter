@@ -1,4 +1,4 @@
-// Fire, smoke, sparks, flashes and bullet holes. Each kind is one instanced mesh, so hundreds cost a handful of draw calls.
+// Fire, smoke, sparks and flashes. Each kind is one instanced mesh, so hundreds cost a handful of draw calls.
 import * as THREE from './vendor/three.module.js';
 import { stage, near, pass, run, target, picture, gunView, NEAR_GLSL, room, renderer } from './scene.js';
 
@@ -95,20 +95,8 @@ void main() { float t = vForm.x, s = vForm.y, x = (vUv.x * .5 + .5) * vLong, ben
   float gaps = smoothstep(0., .5, sin(x * 23. + s * 31.) * sin(x * 5.1 + s) * .5 + 1.05 - t * 1.25); vec3 c = vec3(7., 10., 11.) * core + vec3(.22, 1., 1.2) * glow + vec3(.3, 1.7, 1.9) * (one + two) * gaps * (1. - t) * (1. - t) * smoothstep(0., .06, t); gl_FragColor = vec4(c * e, 0.); }`, {}, ADD, false, 22);
 export const beam = (a, b) => beams.add({ t: 0, a: a.clone(), b: b.clone(), seed: Math.random() });
 
-// ---- bullet holes that stay where they were shot, by direction
-const holes = new Pool(40, [['iPos', 3], ['iForm', 3], ['iFace', 3]], `
-varying vec2 vUv; varying vec3 vForm; void main() { vec3 r = normalize(cross(abs(iFace.y) > .9 ? vec3(1., 0., 0.) : vec3(0., 1., 0.), iFace)), u = cross(iFace, r); vec3 p = iPos + (r * position.x + u * position.y) * iForm.x; vUv = position.xy; vForm = iForm; gl_Position = projectionMatrix * modelViewMatrix * vec4(p * .985, 1.); }`, `
-varying vec2 vUv; varying vec3 vForm; uniform vec3 uAir; float h(float x) { return fract(sin(x * 91.7 + vForm.y * 37.) * 4375.5); }
-void main() { float r = length(vUv), a = atan(vUv.y, vUv.x) / 6.2831853 + .5; float s = a * 11., i = floor(s), q = mix(h(i), h(mod(i + 1., 11.)), smoothstep(0., 1., fract(s))), R = .2 + .07 * q; float hole = 1. - smoothstep(R - .04, R + .02, r), chip = 1. - smoothstep(R + .1, R + .2 + .2 * q, r);
-  float s2 = a * 7., i2 = floor(s2), c = abs(fract(s2) - .5 - (h(i2 + 20.) - .5) * .7 * r) * r * .9, crack = (1. - smoothstep(.0, .02, c)) * (1. - smoothstep(.35 + .6 * h(i2 + 40.), .45 + .6 * h(i2 + 40.), r)) * step(R, r), dust = exp(-r * r * 5.) * .3;
-  float up = clamp(.55 - vUv.y / max(r, .01) * .5, 0., 1.); vec3 col = mix(vec3(.05), vec3(.62, .58, .52) * uAir * (.2 + .7 * up), chip * (1. - hole)); float al = max(hole * .97, max(chip * .72, max(crack * .7, dust))); if (chip < .02) col = vec3(.02); col = mix(col, vec3(.004), hole);
-  al *= vForm.z; if (al < .01) discard; gl_FragColor = vec4(col * al, al); }`, { uAir: air }, OVER, false, 3);
-// face: the way the wall there faces; towards the player when that isn't known. big: how much larger than usual.
-export const hole = (pos, face = null, big = 1) => holes.add({ t: 0, pos: pos.clone(), face: (face ?? pos.clone().negate()).clone().normalize(), seed: Math.random(), size: rand(.07, .1) * big, stay: face ? 25 : 9 });
-
-export function clearEffects() { for (const q of [blasts, puffs, gunPuffs, glows, gunGlows, streaks, holes, beams]) q.clear(); }
+export function clearEffects() { for (const q of [blasts, puffs, gunPuffs, glows, gunGlows, streaks, beams]) q.clear(); }
 let dt = 0; const farFirst = (a, b) => b.pos.lengthSq() - a.pos.lengthSq(), flipOn = o => flipStep(dt, o), glowOn = o => glowStep(dt, o), blastWrite = flipWrite(1.55), puffWrite = flipWrite(1.5);
-const holeOn = o => (o.t += dt) < o.stay, holeWrite = (o, at, n) => { put3(at[0], n, o.pos.x, o.pos.y, o.pos.z); put3(at[1], n, o.size, o.seed, Math.min(1, (o.stay - o.t) / 2)); put3(at[2], n, o.face.x, o.face.y, o.face.z); };
 const beamOn = o => (o.t += dt) < .75, beamWrite = (o, at, n) => { put3(at[0], n, o.a.x, o.a.y, o.a.z); put3(at[1], n, o.b.x, o.b.y, o.b.z); at[2][n * 2] = o.t / .75; at[2][n * 2 + 1] = o.seed; };
 const streakOn = o => {
   o.t += dt; if (o.t >= o.life) { o.then?.(o); return false; }
@@ -121,8 +109,8 @@ const streakWrite = (o, at, n) => {
 };
 export function stepEffects(time) {
   dt = time; air.value.setRGB(1.5, 1.44, 1.36).multiply(room.tint).multiplyScalar(room.level * .95 * (.18 + .82 * room.dim)); blasts.live.sort(farFirst); puffs.live.sort(farFirst);
-  blasts.update(flipOn, blastWrite); puffs.update(flipOn, puffWrite); gunPuffs.update(flipOn, puffWrite); glows.update(glowOn, glowWrite); gunGlows.update(glowOn, glowWrite); holes.update(holeOn, holeWrite); streaks.update(streakOn, streakWrite); beams.update(beamOn, beamWrite);
+  blasts.update(flipOn, blastWrite); puffs.update(flipOn, puffWrite); gunPuffs.update(flipOn, puffWrite); glows.update(glowOn, glowWrite); gunGlows.update(glowOn, glowWrite); streaks.update(streakOn, streakWrite); beams.update(beamOn, beamWrite);
 }
 // Loose things glance off a ball round the player, so nothing fills the whole view on its way down.
 export function keepOff(p, v, r) { const l = p.length(); if (l > r || l < .01) return; const into = p.dot(v) / l; if (into < 0) v.addScaledVector(p, -into * 1.5 / l); p.multiplyScalar(1 + (r - l) / l * .25); }
-export { rand };
+export { rand, Pool, OVER, put3, put4, air };

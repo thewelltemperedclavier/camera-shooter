@@ -47,7 +47,7 @@ export function step() {
   gl.texSubImage2D(gl.TEXTURE_2D, 0, p.x, p.y, first, p.h, p.form(gl), p.type(gl), p.data, p.from * p.n); if (first < p.w) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, p.y, p.w - first, p.h, p.form(gl), p.type(gl), p.data, (p.from + first) * p.n); st.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); st.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
 }
 // Forget the room, for a new round that may be played somewhere else.
-export function forget() { forgetMade(); lastKinds = -1e9; if (!worker) return; if (away) away = -1; if (!shape.ready) { worker.postMessage({ type: 'blank' }); return; } closer.fill(0); strips.length = 0; shape.looks = shape.seen = 0; lastAsk = 0; shape.scale = uniforms.uScale.value = 2; worker.postMessage({ type: 'blank' }); }
+export function forget() { forgetMade(); lastKinds = -1e9; views.length = 0; if (!worker) return; if (away) away = -1; if (!shape.ready) { worker.postMessage({ type: 'blank' }); return; } closer.fill(0); strips.length = 0; shape.looks = shape.seen = 0; lastAsk = 0; shape.scale = uniforms.uScale.value = 2; worker.postMessage({ type: 'blank' }); }
 
 // ---- asking for the next look. Often while much of what is in view is new, seldom after that: measuring takes a lot of work. On level 1
 // only what things are made of is asked for.
@@ -58,17 +58,19 @@ const fresh = () => { let n = 0; for (let j = -2; j <= 2; j++) for (let i = -3; 
 const NEAR = [[0, -.5], [0, .3], [-.5, -.5], [.5, -.5], [-.5, .3], [.5, .3]], closer = new Float64Array(64 * 32), was = new THREE.Quaternion();
 const part = (X, Y) => { ray.set(X * cam.half, Y * cam.half * cam.h / cam.w, -1).applyQuaternion(cam.q).normalize(); return Math.min(31, Math.floor((Math.asin(ray.y) / Math.PI + .5) * 32)) * 64 + (Math.floor((Math.atan2(ray.x, -ray.z) / 2 / Math.PI + .5) * 64) & 63); };
 const covers_ = ([x, y], use) => { for (let j = -1; j <= 1; j++) for (let i = -2; i <= 2; i++) use(part(x + i * .19, y + j * .36)); };
+// One look can take a couch for a wall. A few from other directions settle it: is this one unlike those before, and were there few?
+const views = []; const otherView = () => { ray.set(0, 0, -1).applyQuaternion(cam.q); let n = 0; for (const v of views) { const c = v.dot(ray); if (c > .994) return false; if (c > .93) n++; } return n < 5; };
 // The part of the picture that needs a closer look most, or null.
 function nextPart(now) { let best = null, most = 6; for (const p of NEAR) { let n = 0; covers_(p, k => { if (!closer[k] || now - closer[k] > 45000) n++; }); if (n > most) { most = n; best = p; } } return best; }
 // copy(pixels, then, part): fetches a small copy of the camera picture, or of a part of it. people: boxes in it that hold someone.
 // tired: the phone has trouble keeping up, so closer looks are seldom.
 export function ask(now, copy, people, hurry = false, tired = false) {
   const still = 1 - Math.abs(was.dot(cam.q)) < 4e-5; was.copy(cam.q); const room = shape.on && shape.ready; if (away || !pixels || !room && !matter.on || shape.on && !room) return;
-  const n = matter.on ? newKinds() : 0, k = room ? fresh() : 0, near = room && n < .3 && k < .12 && still ? nextPart(now) : null, kinds = matter.on && !near && (!room || n > .3 || now - lastKinds > 9000);
-  const wait = !room ? n > .15 ? Math.max(tired ? 700 : 160, tookKinds * (tired ? 5 : .8)) : Math.max(4500, tookKinds * 30) : k > .12 || n > .3 || near && hurry ? took * .6 : near ? Math.max(tired ? 1700 : 750, took * (tired ? 8 : 3.4)) : Math.max(1700, took * 7); if (now - lastAsk < wait) return;
+  const n = matter.on ? newKinds() : 0, k = room ? fresh() : 0, near = room && n < .3 && k < .12 && still ? nextPart(now) : null, other = matter.on && !near && otherView(), kinds = matter.on && !near && (!room || n > .3 || other || now - lastKinds > 9000);
+  const wait = !room ? n > .15 ? Math.max(tired ? 700 : 160, tookKinds * (tired ? 5 : .8)) : other ? Math.max(tired ? 2500 : 550, tookKinds * (tired ? 15 : 3)) : Math.max(4500, tookKinds * 30) : k > .12 || n > .3 || near && hurry ? took * .6 : near ? Math.max(tired ? 1700 : 750, took * (tired ? 8 : 3.4)) : Math.max(1700, took * 7); if (now - lastAsk < wait) return;
   const px = pixels, id = nextId++, e = m3.makeRotationFromQuaternion(cam.q).elements, m = [e[0], e[4], e[8], e[1], e[5], e[9], e[2], e[6], e[10]], half = cam.half, tall = half * cam.h / cam.w; pixels = null; away = id;
   const look = near ? { half: half / 2, tall: tall / 2, ox: near[0] * half, oy: near[1] * tall, closer: true } : { half, tall, ox: 0, oy: 0, closer: false }, L = near ? .25 + near[0] / 2 : 0, B = near ? .25 + near[1] / 2 : 0, w = near ? .5 : 1; if (near) { people = people.map(([l, t, r, b]) => [(l - L) / w, (t - (1 - B - w)) / w, (r - L) / w, (b - (1 - B - w)) / w]); covers_(near, k => { closer[k] = now; }); }
-  if (copy(px, got => worker.postMessage({ type: 'look', id, pixels: got, m, people, room, kinds, ...look }, [got.buffer]), [L, B, w, w])) lastAsk = now; else { pixels = px; away = false; }
+  if (copy(px, got => worker.postMessage({ type: 'look', id, pixels: got, m, people, room, kinds, ...look }, [got.buffer]), [L, B, w, w])) { lastAsk = now; if (kinds) { views.push(ray.set(0, 0, -1).applyQuaternion(cam.q).clone()); if (views.length > 160) views.shift(); } } else { pixels = px; away = false; }
 }
 // Stretch the room so that its far side is about DEEP metres away. Done once, when the round starts.
 export const DEEP = 16;
