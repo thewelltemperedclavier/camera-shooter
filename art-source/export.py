@@ -95,3 +95,12 @@ if __name__ == '__main__':
         for k, c in C.items(): add(k, '' if k in ('eye', 'glow') else 'drone', *c)
         write('drone.bin', dict(ducts=[[float(x), float(z) + .035, -float(y)] for x, y, z in __import__('drone').DUCT]))
         pictures('drone', [(C[k][2], C[k][3]) for k in ('body', 'arm0', 'arm1', 'arm2', 'arm3', 'rotor')], dict(base=1024, normal=1024, orm=512))
+    if 'foes' in what:
+        bpy.ops.wm.open_mainfile(filepath=OUT + '/foes.blend'); O = {o.name: o for o in bpy.data.objects if o.type == 'MESH'}; core = next(o for o in O.values() if [m.name for m in o.data.materials if m] == ['core']); C = {}
+        def merged(*names):
+            P, N, U, I, base = [], [], [], [], 0
+            for n in names: p, q, u, i = corners(O[n]); P.append(p); N.append(q); U.append(u); I.append(i + base); base += len(p)
+            return [np.concatenate(k) for k in (P, N, U, I)]
+        for k in ('dart', 'crawler', 'femur', 'tibia', 'heavy', 'shieldr', 'shieldl', 'gun'): C[k] = corners(O[k]); add(k, 'foes', *C[k])
+        for k, parts in (('dartlit', ('dartglow', 'darteye')), ('crawlerlit', ('crawlerglow', 'crawlereye')), ('heavylit', ('heavyglow',))): add(k, '', *merged(*parts))
+        add('core', '', *corners(core)); write('foes.bin'); pictures('foes', [(c[2], c[3]) for c in C.values()], dict(base=1024, normal=1024, orm=512))
