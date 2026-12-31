@@ -53,9 +53,9 @@ function sharpen(px) {
 // ---- what in a look isn't part of the room: people, and the player's own legs. Every dot of the copy is 0 for room, 1 for close to somebody,
 // 2 for somebody. The room behind them is what was seen there before, or else what lies round them, continued.
 const held = new Uint8Array(W * H), rim = new Uint8Array(BODY.w * BODY.h), rimAll = new Uint8Array(BODY.w * BODY.h);
-async function holding(px, people, mine) {      // people: boxes [left, top, right, bottom] in parts of the copy that hold somebody; mine: the player's own body may be in it
+async function holding(px, people, mine, low) {      // people: boxes [left, top, right, bottom] in parts of the copy that hold somebody; mine: the player's own body may be in it; low: see body.js
   held.fill(0); if (!people.length && !mine) return; if (!BODY.ready) try { await BODY.load(); } catch { /* then the boxes have to do */ }
-  if (BODY.ready) { await BODY.look(px, W, H); BODY.spread(BODY.mine, 90, 3, rim); if (people.length) BODY.spread(BODY.anyone, 90, 3, rimAll); if (mine) for (let y = 0, i = 0; y < H; y++) { const r = Math.floor((y + .5) * BODY.h / H) * BODY.w; for (let x = 0; x < W; x++, i++) { const o = r + Math.floor((x + .5) * BODY.w / W); if (rim[o]) held[i] = BODY.mine[o] >= 128 ? 2 : 1; } } }
+  if (BODY.ready) { await BODY.look(px, W, H, W, low); BODY.spread(BODY.mine, 90, 3, rim); if (people.length) BODY.spread(BODY.anyone, 90, 3, rimAll); if (mine) for (let y = 0, i = 0; y < H; y++) { const r = Math.floor((y + .5) * BODY.h / H) * BODY.w; for (let x = 0; x < W; x++, i++) { const o = r + Math.floor((x + .5) * BODY.w / W); if (rim[o]) held[i] = BODY.mine[o] >= 128 ? 2 : 1; } } }
   for (const p of people) { const exact = BODY.ready && BODY.within(p).someone > .12; for (let y = Math.max(0, Math.floor(p[1] * H)), Y = Math.min(H, Math.ceil(p[3] * H)); y < Y; y++) { const r = Math.floor((y + .5) * BODY.h / H) * BODY.w; for (let x = Math.max(0, Math.floor(p[0] * W)), X = Math.min(W, Math.ceil(p[2] * W)); x < X; x++) { const o = r + Math.floor((x + .5) * BODY.w / W), i = y * W + x; if (!exact) held[i] = 1; else if (rimAll[o]) held[i] = Math.max(held[i], BODY.anyone[o] >= 128 ? 2 : 1); } } }
 }
 const heldAt = (u, v) => held[Math.floor(v) * W + Math.floor(u)];
@@ -289,7 +289,7 @@ onmessage = async ({ data: m }) => {
     else if (m.type === 'load') { const [file] = await start(.12, ['room.tflite.gz', .88]); model = await compile(file); blank(); postMessage({ type: 'ready' }); }
     if (m.type === 'blank') { forget(); if (!model) return; blank(); const part = { x: 0, y: 0, w: MW, h: MH }, done = finish(part), g = grid.slice(), s = seen.slice(); give({ type: 'room', ...part, ...done, grid: g, seen: s, fresh: true }, g.buffer, s.buffer, done.data.buffer, done.faces.buffer); }
     if (m.type === 'look') {
-      fill(m.pixels); await holding(m.pixels, m.people, m.mine); const kinds = m.kinds && teller; if (m.room) { const r = await look(m); if (!r) { give({ type: 'nothing', id: m.id, last: !kinds }); } else { const g = grid.slice(), s = seen.slice(); give({ type: 'room', ...r, grid: g, seen: s, id: m.id, stands: [main * 2, second, steady, ruled.lines], last: !kinds }, g.buffer, s.buffer, r.data.buffer, r.faces.buffer); } }
+      fill(m.pixels); await holding(m.pixels, m.people, m.mine, m.low); const kinds = m.kinds && teller; if (m.room) { const r = await look(m); if (!r) { give({ type: 'nothing', id: m.id, last: !kinds }); } else { const g = grid.slice(), s = seen.slice(); give({ type: 'room', ...r, grid: g, seen: s, id: m.id, stands: [main * 2, second, steady, ruled.lines], last: !kinds }, g.buffer, s.buffer, r.data.buffer, r.faces.buffer); } }
       if (kinds) { const ms = await tell(m), c = codes.slice(); give({ type: 'kinds', codes: c, ms, id: m.id, last: true }, c.buffer); } }
   } catch (e) { postMessage({ type: 'failed', what: m.what ?? m.type, text: String(e?.stack || e) }); }
 };

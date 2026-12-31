@@ -32,7 +32,16 @@ vec3 lit(vec2 at) { return lamped(caught(), at); }\n`;
 // ---- the camera picture as a room with a shape. Every dot of it has a place and a direction it faces, so light falls on
 // walls and furniture the way it would, things cast shadows on them, walls can break open, and what is behind something real is hidden.
 const GLOWS = 8, SHADES = 8, HOLES = 3, fours = n => Array.from({ length: n }, () => new V4());
-const solid = { uGlow: { value: fours(GLOWS) }, uGlowColor: { value: Array.from({ length: GLOWS }, () => new V3()) }, uGlowN: { value: 0 }, uShade: { value: fours(SHADES) }, uShadeN: { value: 0 }, uHole: { value: fours(HOLES) }, uHoleFace: { value: fours(HOLES) }, uHoleForm: { value: fours(HOLES) }, uHoleN: { value: 0 }, uCrack: { value: null }, uDepthOf: { value: new V2() }, uMean: { value: .2 }, uDark: { value: 0 }, uTorch: { value: new V4(0, 0, -1, 0) }, uScan: { value: -1 }, ...roomShape };
+// ---- haze over the floor, as in a cold night. uFog: how high the floor is, how thick the layer, how dense (0: none), and the time. The dead stand in it too (zombies.js).
+export const haze = { uFog: { value: new V4(-4, .8, 0, 0) }, uFogColor: { value: new V3(.05, .068, .09) } };
+export const HAZE_GLSL = `uniform vec4 uFog; uniform vec3 uFogColor;
+float hz(vec2 p) { return fract(sin(dot(p, vec2(41.7, 289.3))) * 43758.5453); }
+float hazy(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(hz(i), hz(i + vec2(1., 0.)), f.x), mix(hz(i + vec2(0., 1.)), hz(i + 1.), f.x), f.y); }
+float misty(vec3 P, float far) {      // how much of the haze is between the eye and this place: 0 to 1
+  float k = P.y / uFog.y; if (uFog.z <= 0. || k > -1.) return 0.; float thick = far * exp(uFog.x / uFog.y) * (1. - exp(-k)) / k; vec2 q = P.xz / uFog.y * .34; float s = hazy(q + vec2(uFog.w * .05, uFog.w * .021)) * .65 + hazy(q * 2.7 - vec2(uFog.w * .06, -uFog.w * .04)) * .35;
+  return 1. - exp(-thick * uFog.z * (.12 + 1.75 * s * s)); }
+`;
+const solid = { uGlow: { value: fours(GLOWS) }, uGlowColor: { value: Array.from({ length: GLOWS }, () => new V3()) }, uGlowN: { value: 0 }, uShade: { value: fours(SHADES) }, uShadeN: { value: 0 }, uHole: { value: fours(HOLES) }, uHoleFace: { value: fours(HOLES) }, uHoleForm: { value: fours(HOLES) }, uHoleN: { value: 0 }, uCrack: { value: null }, uDepthOf: { value: new V2() }, uMean: { value: .2 }, uDark: { value: 0 }, uTorch: { value: new V4(0, 0, -1, 0) }, uScan: { value: -1 }, uNight: { value: 0 }, ...haze, ...roomShape };
 let glowN = 0, shadeN = 0;
 // Light at a place in the room, for this picture only.
 export function glow(pos, strength, r, g, b) { if (glowN >= GLOWS || strength < .01) return; solid.uGlow.value[glowN].set(pos.x, pos.y, pos.z, strength * 2.6); solid.uGlowColor.value[glowN++].set(r, g, b); }
@@ -40,14 +49,15 @@ export function glow(pos, strength, r, g, b) { if (glowN >= GLOWS || strength < 
 export function shade(pos, size, drop = 1) { if (shadeN >= SHADES) return; solid.uShade.value[shadeN++].set(pos.x, pos.y, pos.z, size * (drop ? 1 : -1)); }
 // How far the edge of a hole in a wall is from its middle, going round. The same in breach.js.
 export const HOLE_EDGE = 'float edgeOf(float a, float s) { return 1. + .12 * sin(a * 3. + s) + .08 * sin(a * 5. + s * 2.1) + .06 * sin(a * 9. + s * 3.7) + .045 * sin(a * 17. + s * 5.3) + .03 * sin(a * 29. + s * 7.1); }\n';
-const SOLID = SHAPE_GLSL + HOLE_EDGE + `uniform vec4 uGlow[${GLOWS}], uShade[${SHADES}], uHole[${HOLES}], uHoleFace[${HOLES}], uHoleForm[${HOLES}], uTorch; uniform vec3 uGlowColor[${GLOWS}]; uniform int uGlowN, uShadeN, uHoleN; uniform float uMean, uDark, uScan; uniform vec2 uDepthOf; uniform sampler2D uCrack; varying vec3 vRay;
+const SOLID = SHAPE_GLSL + HOLE_EDGE + HAZE_GLSL + `uniform vec4 uGlow[${GLOWS}], uShade[${SHADES}], uHole[${HOLES}], uHoleFace[${HOLES}], uHoleForm[${HOLES}], uTorch; uniform vec3 uGlowColor[${GLOWS}]; uniform int uGlowN, uShadeN, uHoleN; uniform float uMean, uDark, uScan, uNight; uniform vec2 uDepthOf; uniform sampler2D uCrack; varying vec3 vRay;
 vec3 shine(vec3 c, vec3 P, vec3 N, vec3 d, float far) {      // c: light from the camera; P: where it is; N: the way it faces; d: the way there
-  vec3 skin = min(c / (uMean * 2.4 + .035), vec3(1.)), add = vec3(0.); float shadow = 1.;
+  vec3 skin = min(c / (uMean * 2.4 + .035), vec3(1.)), add = vec3(0.), air = uFogColor; float shadow = 1., mist = misty(P, far);
   for (int i = 0; i < ${SHADES}; i++) { if (i >= uShadeN) break; vec4 e = uShade[i]; float r = abs(e.w); vec3 L = e.xyz - P; float q = dot(L, L); shadow *= 1. - min(.72, r * r / (q + r * r * .25) * max(0., dot(N, L) / sqrt(q) * .85 + .1) * .8); if (e.w > 0. && N.y > .2 && L.y > 0.) { float w = r * (.8 + L.y * .22); shadow *= 1. - .55 * exp(-dot(L.xz, L.xz) / (w * w)) / (1. + L.y * .28) * N.y; } }
   c *= shadow; vec3 night = vec3(dot(c, vec3(.2126, .7152, .0722))) * vec3(.42, .6, 1.) * .045 + c * .012; c = mix(c, night, uDark);
-  if (uTorch.w > 0.) { float m = dot(d, uTorch.xyz), k = smoothstep(.915, .985, m) * .75 + smoothstep(.975, .998, m) * .7 + smoothstep(.6, .95, m) * .05; add += vec3(1., .95, .86) * k * uTorch.w * max(.12, dot(N, -d)) / (.8 + far * far / (uScale * uScale) * .09); }
-  for (int i = 0; i < ${GLOWS}; i++) { if (i >= uGlowN) break; vec3 L = uGlow[i].xyz - P; float q = dot(L, L); add += uGlowColor[i] * uGlow[i].w * max(0., dot(N, L) / sqrt(q) * .86 + .14) / (1. + q); }
-  return c + skin * add; }
+  if (uNight > 0.) { float l = dot(c, vec3(.2126, .7152, .0722)); c = mix(c, vec3(l) * vec3(.115, .175, .29) + c * .045, uNight); }
+  if (uTorch.w > 0.) { float m = dot(d, uTorch.xyz), k = smoothstep(.915, .985, m) * .75 + smoothstep(.975, .998, m) * .7 + smoothstep(.6, .95, m) * .05; vec3 beam = vec3(1., .95, .86) * k * uTorch.w / (.8 + far * far / (uScale * uScale) * .09); add += beam * max(.12, dot(N, -d)); air += beam * .075; }
+  for (int i = 0; i < ${GLOWS}; i++) { if (i >= uGlowN) break; vec3 L = uGlow[i].xyz - P; float q = dot(L, L); vec3 g = uGlowColor[i] * uGlow[i].w / (1. + q); add += g * max(0., dot(N, L) / sqrt(q) * .86 + .14); air += g * .09; }
+  return mix(c + skin * add, air, mist); }
 vec3 scanned(vec3 c, vec3 P, vec3 N, float far) {      // the lines that run over the room when it is measured
   P *= 3.2 / uScale; vec3 g = abs(fract(P) - .5) / max(fwidth(P), vec3(.004)), w = 1. - abs(N); g = 1. - smoothstep(vec3(.5), vec3(1.6), .5 / .5 * g); float line = max(max(g.x * w.x, g.y * w.y), g.z * w.z), off = uScan - far * 2. / uScale;
   float ring = exp(-off * off * 14.), trail = smoothstep(0., .15, off) * exp(-off * .75); return c * (1. - trail * .35) + vec3(1., .42, .1) * (ring * (.5 + line * 2.4) + trail * line * 1.15 + trail * .03); }
@@ -56,14 +66,14 @@ const WITH_RAY = 'varying vec3 vRay; uniform mat3 uLook; uniform vec2 uSpan; ';
 const flatLook = new THREE.ShaderMaterial({ uniforms: shown, depthWrite: false, vertexShader: ACROSS + 'void main() { vUv = position.xy * .5 + .5; vPic = uPic * vec3(position.xy, 1.); gl_Position = vec4(position.xy, .99999, 1.); }', fragmentShader: PICTURE + FLAT + 'void main() { gl_FragColor = vec4(lit(vUv), 1.); }' });
 const solidLook = new THREE.ShaderMaterial({ uniforms: { ...shown, ...solid }, vertexShader: ACROSS + WITH_RAY + 'void main() { vUv = position.xy * .5 + .5; vPic = uPic * vec3(position.xy, 1.); vRay = uLook * vec3(position.xy * uSpan, -1.); gl_Position = vec4(position.xy, .5, 1.); }', fragmentShader: PICTURE + SOLID + `
 void main() {
-  vec3 d = normalize(vRay); vec2 at_ = round_(d); float far = uScale / max(texture2D(uShape, at_).r, .02); vec3 P = d * far, N = normalize(texture2D(uFacing, at_).rgb * 2. - 1.), c = caught(); float heat = 0., cracked = 0., chipped = 0.;
+  vec3 d = normalize(vRay); vec2 at_ = round_(d); float far = uScale / max(texture2D(uShape, at_).r, .02); vec3 P = d * far, N = normalize(texture2D(uFacing, at_).rgb * 2. - 1.), c = caught(); float heat = 0., cracked = 0., chipped = 0., behind = 0.;
   for (int i = 0; i < ${HOLES}; i++) {
-    if (i >= uHoleN) break; vec4 h = uHole[i], n = uHoleFace[i], f = uHoleForm[i]; float R = h.w, on = dot(d, n.xyz); if (on > -.06) continue; on = dot(h.xyz, n.xyz) / on; vec3 q = d * on - h.xyz; if (far < on * .74 || dot(q, q) > R * R * 9.) continue;      // where the line of sight meets the wall. A curtain just before it goes too, a chair well before it stays.
-    vec3 side = normalize(cross(abs(n.y) > .8 ? vec3(1., 0., 0.) : vec3(0., 1., 0.), n.xyz)), high = cross(n.xyz, side); vec2 p = vec2(dot(q, side), dot(q, high)); float r = length(p) / R, a = atan(p.y, p.x), e = edgeOf(a, n.w);
+    if (i >= uHoleN) break; vec4 h = uHole[i], n = uHoleFace[i], f = uHoleForm[i]; float R = h.w, on = dot(d, n.xyz); if (on > -.06) continue; on = dot(h.xyz, n.xyz) / on; vec3 q = d * on - h.xyz; if (far < on * .74 || dot(q, q) > (R * R + f.w * f.w) * 9.) continue;      // where the line of sight meets the wall. A curtain just before it goes too, a chair well before it stays.
+    vec3 side = normalize(cross(abs(n.y) > .8 ? vec3(1., 0., 0.) : vec3(0., 1., 0.), n.xyz)), high = cross(n.xyz, side); vec2 p = vec2(dot(q, side), dot(q, high)); if (f.w > 0.) { vec2 o = abs(p) - vec2(R, f.w); float x = max(o.x, o.y); if (x < 0.) discard; c *= mix(.3, 1., smoothstep(0., .16 * R, x)); if (x < R * .4) behind = on * 1.05; continue; } float r = length(p) / R, a = atan(p.y, p.x), e = edgeOf(a, n.w);
     if (r < e * f.x) discard; vec2 at = p / R * .2 + .5; vec2 t = texture2D(uCrack, at).rg; float shown = smoothstep(f.y * 2.4, f.y * 1.5, r + (1. - t.g) * .5), k = t.r * shown; cracked = max(cracked, k); chipped = max(chipped, (texture2D(uCrack, at + vec2(-.0022, .003)).r * shown - k)); heat = max(heat, k * f.z * .3 * smoothstep(1.9, .6, r));
     if (f.x > 0.) { float x = r - e * f.x; c *= mix(vec3(.16, .13, .11), vec3(1.), smoothstep(-.02, .5, x)) ; heat = max(heat, f.z * exp(-x * 13.) * .3); } }
   c *= (1. - cracked * .84) * (1. + max(0., chipped) * .3); c = shine(c, P, N, d, far) + vec3(3.2, .75, .1) * heat; if (uScan >= 0.) c = scanned(c, P, N, far);
-  gl_FragColor = vec4(c, 1.); gl_FragDepth = deep((far * 1.012 + .1) / length(vRay)); }` });      // measured surfaces are a little rough, so something resting on one isn't cut into
+  gl_FragColor = vec4(c, 1.); gl_FragDepth = deep((max(far, behind) * 1.012 + .1) / length(vRay)); }` });      // measured surfaces are a little rough, so something resting on one isn't cut into
 export const holes = solid;                                 // breach.js fills in the holes
 export { shown, solid, PICTURE, FLAT, SOLID, CURVE };         // for marks.js, which draws on the camera picture
 const picture = new THREE.Mesh(wideTriangle, flatLook);
@@ -143,7 +153,7 @@ export function size(w, h, level) {
   for (let i = 0; i < level.glow && Math.min(a, b) > 6; i++) { steps.push(target(a, b, { type })); a >>= 1; b >>= 1; }
   shown.uAspect.value = w / h;
 }
-export const mood = { hurt: 0, low: 0, film: 1, flash: 0, dark: 0, torch: 0, scan: -1 };
+export const mood = { hurt: 0, low: 0, film: 1, flash: 0, dark: 0, night: 0, torch: 0, scan: -1 };
 
 const p = new V3(); let videoTexture = null, copyCanvas = null;
 // Is there anything in this picture at all?
@@ -248,7 +258,7 @@ const torch = new V3();
 // quiet: draws everything but shows nothing, so the graphics chip has it ready.
 export function present(live, now, dt, { hidden = false, fallen = 0, rehearse = false, quiet = false } = {}) {
   shown.uTime.value = now / 1000 % 1000; live = !!(live && videoTexture); if (live) seeRoom(videoTexture, cam, TURNS[cam.turn], now);
-  picture.visible = live; backdrop.visible = !live; shown.uLampN.value = lampN; const e = lens.projectionMatrix.elements; if (shape.on) { solid.uGlowN.value = glowN; solid.uShadeN.value = shadeN; solid.uDepthOf.value.set(e[10], e[14]); solid.uMean.value = room.mean; solid.uDark.value = mood.dark; torch.set(0, 0, -1).applyQuaternion(lens.quaternion); solid.uTorch.value.set(torch.x, torch.y, torch.z, mood.torch); solid.uScan.value = mood.scan; }
+  picture.visible = live; backdrop.visible = !live; shown.uLampN.value = lampN; const e = lens.projectionMatrix.elements; if (shape.on) { solid.uGlowN.value = glowN; solid.uShadeN.value = shadeN; solid.uDepthOf.value.set(e[10], e[14]); solid.uMean.value = room.mean; solid.uDark.value = mood.dark; solid.uNight.value = mood.night; haze.uFog.value.w = now / 1000 % 5000; torch.set(0, 0, -1).applyQuaternion(lens.quaternion); solid.uTorch.value.set(torch.x, torch.y, torch.z, mood.torch); solid.uScan.value = mood.scan; }
   picture.material = shape.on ? solidLook : flatLook; person.material = shape.on ? solidPerson : flatPerson; selfMesh.material = shape.on ? solidSelf : flatSelf; glowN = shadeN = 0; selfMesh.visible = live && own.on; if (selfMesh.visible) placeSelf(e);
   hitAge += dt; cut.uHit.value.z = hitAge / .55; cut.uDown.value += (fallen - cut.uDown.value) * (1 - Math.exp(-dt * 9)); person.visible = !!(live && cutout.on && (hidden || hitAge < .55 || cut.uDown.value > .02)); if (rehearse) picture.visible = person.visible = selfMesh.visible = true;
   if (person.visible) { const b = cutout.box, d = cutout.dist; cut.uAway.value = d; K.set(1 / b.z, 0, b.x / b.z, 0, -1 / b.w, -1 - b.y / b.w, 0, 0, -1); across(cutout.look, cut.uOn.value); cut.uDepth.value = Math.min(.9999, (e[10] * -d + e[14]) / d); }

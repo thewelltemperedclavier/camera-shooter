@@ -4,7 +4,7 @@
 // Places are kept as `left, top, right, bottom` at 1 m from a camera pointing the way `q` does, y up.
 import * as THREE from './vendor/three.module.js';
 import { glance, busy, COPY, pictures } from './film.js';
-import { cam, look, learn } from './view.js';
+import { cam, look, learn, lowLine } from './view.js';
 import { notice } from './matter.js';
 
 const Q = THREE.Quaternion, V3 = THREE.Vector3, V4 = THREE.Vector4;
@@ -39,12 +39,12 @@ export function clear() { people.length = 0; outline = null; previous = null; se
 const crop = new V4(), ray = new V3(), inv = new Q(), at = new V3();
 export function ask(now, hiding) {
   if (!pixels || busy() || away || pictures === askedPicture) return; if (now - lastAsk < (now - seenAt < 3000 ? 72 : 130)) return;
-  if (lastAsk) gap += (Math.min(1000, now - lastAsk) - gap) * .3; lastAsk = now; askedPicture = pictures; const f = .5 / cam.half, fy = f * cam.w / cam.h, job = { q: cam.q.clone(), at: cam.at, f, fy, half: cam.half };
+  if (lastAsk) gap += (Math.min(1000, now - lastAsk) - gap) * .3; lastAsk = now; askedPicture = pictures; const f = .5 / cam.half, fy = f * cam.w / cam.h, job = { q: cam.q.clone(), at: cam.at, f, fy, half: cam.half }, low = lowLine(cam.half * cam.h / cam.w);
   const p = outlines && on ? boxAt(now) || biggest(now) : null; let part = null;
   if (p) {      // a square round them, where they are now
     place(p, cam.q, at, now); const w = p.r - p.l, h = p.t - p.b, s = Math.max(w, h) * 1.16; if (at.z > 0) { job.id = p.id; job.box = new V4(at.x - s / 2, at.y - s / 2, s, s); part = crop.set(.5 + (at.x - s / 2) * f, .5 + (at.y - s / 2) * fy, s * f, s * fy); } }
   away = job; const px = pixels; pixels = null;
-  if (!glance(part, px, (got, wide) => { if (!on) { pixels = got; away = null; return; } if (worker) worker.postMessage({ type: 'look', pixels: got, wide, outline: !!part, fresh: !previous }, [got.buffer]); else engine.look(got, wide, !!part, gotOutline, list => { pixels = got; found(list, null); }); })) { away = null; pixels = px; }
+  if (!glance(part, px, (got, wide) => { if (!on) { pixels = got; away = null; return; } if (worker) worker.postMessage({ type: 'look', pixels: got, wide, outline: !!part, fresh: !previous, low }, [got.buffer]); else engine.look(got, wide, !!part, gotOutline, list => { pixels = got; found(list, null); }); })) { away = null; pixels = px; }
 }
 // Where the middle of a person is now, as seen by a camera pointing the way `q` does. out.z is above 0 when in front.
 function place(p, q, out, now) { const age = Math.min(.25, Math.max(0, (cam.at - p.at) / 1000)); ray.set((p.l + p.r) / 2 + p.vx * age, (p.t + p.b) / 2 + p.vy * age, -1).applyQuaternion(p.q).applyQuaternion(inv.copy(q).invert()); return out.set(ray.x / -ray.z, ray.y / -ray.z, -ray.z); }
@@ -53,7 +53,7 @@ const overlap = (a, b) => { const w = Math.min(a.r, b.r) - Math.max(a.l, b.l), h
 function found(list, moved, things = [], mine = null) {
   const job = away; away = null; if (!job || job.stale) { previous = null; return; } notice(things, job); if (previous && moved) learn(moved, previous.at, job.at); previous = job; const tall = job.half * cam.h / cam.w;
   if (mine) { Object.assign(self, { on: true, mask: mine, q: job.q, half: job.half, tall, at: job.at, seen: performance.now() }); onSelf?.(self); } else if (self.on) { self.on = false; onSelf?.(self); }
-  const now = performance.now(), { q, f, fy } = job, fresh = list.map(d => { const o = { l: (d.x - .5) / f, r: (d.x + d.w - .5) / f, t: (.5 - d.y) / fy, b: (.5 - d.y - d.h) / fy }; o.mine = d.mine ?? (d.y + d.h > .97 && highest(o, q) < -.14 ? .8 : 0); return o; }), pairs = [];
+  const now = performance.now(), { q, f, fy } = job, fresh = list.map(d => { const o = { l: (d.x - .5) / f, r: (d.x + d.w - .5) / f, t: (.5 - d.y) / fy, b: (.5 - d.y - d.h) / fy }; o.mine = Math.max(d.mine ?? 0, d.y + d.h > .97 && highest(o, q) < -.14 ? .8 : 0); return o; }), pairs = [];
   for (const p of people) {      // the same people, moved to where they are in the new picture
     const dt = Math.max(.02, (job.at - p.at) / 1000), x = (p.l + p.r) / 2, y = (p.t + p.b) / 2, w = (p.r - p.l) / 2, h = (p.t - p.b) / 2; ray.set(x + p.vx * Math.min(.3, dt), y + p.vy * Math.min(.3, dt), -1).applyQuaternion(p.q).applyQuaternion(inv.copy(q).invert()); if (ray.z > -.2) continue;
     const X = ray.x / -ray.z, Y = ray.y / -ray.z; p.now = { l: X - w, r: X + w, t: Y + h, b: Y - h, dt }; for (const d of fresh) { const o = overlap(p.now, d); if (o > .15) pairs.push([o, p, d]); }
@@ -67,7 +67,7 @@ function found(list, moved, things = [], mine = null) {
   for (let i = people.length; i--;) if (now - people[i].seen > Math.max(1500, gap * 6)) people.splice(i, 1); if (people.length) seenAt = now;
 }
 
-// Low in the picture and cut off by its lower edge: when the model can't tell, that is taken for the player's own legs. How high up the
+// Low in the picture and cut off by its lower edge: that is taken for the player's own legs, whatever the model says. How high up the
 // top of it is, as a direction (1 is straight up).
 const highest = (o, q) => ray.set((o.l + o.r) / 2, o.t, -1).normalize().applyQuaternion(q).y;
 

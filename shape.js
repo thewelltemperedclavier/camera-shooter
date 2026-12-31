@@ -5,7 +5,7 @@
 // all built to one size, look as large in it as small machines would: a drone about half a metre wide.
 import * as THREE from './vendor/three.module.js';
 import { renderer, target, light } from './scene.js';
-import { cam, fold } from './view.js';
+import { cam, fold, lowLine } from './view.js';
 import { matter, arrived as madeArrived, forget as forgetMade, fresh as newKinds } from './matter.js';
 
 const V3 = THREE.Vector3, V4 = THREE.Vector4, MW = 2048, MH = 1024, GW = 512, GH = 256;
@@ -72,7 +72,8 @@ export function ask(now, copy, people, hurry = false, tired = false) {
   const wait = !room ? n > .15 ? Math.max(tired ? 700 : 160, tookKinds * (tired ? 5 : .8)) : other ? Math.max(tired ? 2500 : 550, tookKinds * (tired ? 15 : 3)) : Math.max(4500, tookKinds * 30) : k > .12 || n > .3 || near && hurry ? took * .6 : near ? Math.max(tired ? 1700 : 750, took * (tired ? 8 : 3.4)) : Math.max(1700, took * 7); if (now - lastAsk < wait) return;
   const px = pixels, id = nextId++, mine = !!people.mine, e = m3.makeRotationFromQuaternion(cam.q).elements, m = [e[0], e[4], e[8], e[1], e[5], e[9], e[2], e[6], e[10]], half = cam.half, tall = half * cam.h / cam.w; pixels = null; away = id;
   const look = near ? { half: half / 2, tall: tall / 2, ox: near[0] * half, oy: near[1] * tall, closer: true } : { half, tall, ox: 0, oy: 0, closer: false }, L = near ? .25 + near[0] / 2 : 0, B = near ? .25 + near[1] / 2 : 0, w = near ? .5 : 1; if (near) { people = people.map(([l, t, r, b]) => [(l - L) / w, (t - (1 - B - w)) / w, (r - L) / w, (b - (1 - B - w)) / w]); covers_(near, k => { closer[k] = now; }); }
-  if (copy(px, got => worker.postMessage({ type: 'look', id, pixels: got, m, people, mine, room, kinds, early: hurry, ...look }, [got.buffer]), [L, B, w, w])) { lastAsk = now; if (kinds) { views.push(ray.set(0, 0, -1).applyQuaternion(cam.q).clone()); if (views.length > 160) views.shift(); } } else { pixels = px; away = false; }
+  const low = near && near[1] > -.4 ? 2 : lowLine(look.tall, look.oy);      // a closer look that doesn't reach down to the lower edge can't tell
+  if (copy(px, got => worker.postMessage({ type: 'look', id, pixels: got, m, people, mine, low, room, kinds, early: hurry, ...look }, [got.buffer]), [L, B, w, w])) { lastAsk = now; if (kinds) { views.push(ray.set(0, 0, -1).applyQuaternion(cam.q).clone()); if (views.length > 160) views.shift(); } } else { pixels = px; away = false; }
 }
 // Stretch the room so that its far side is about DEEP metres away. Done once, when the round starts.
 export const DEEP = 16;

@@ -72,6 +72,9 @@ export function lookAt(t, out) {
 // picture slides while the phone turns.
 const stored = (() => { try { const s = JSON.parse(localStorage.getItem('camera-shooter-lens')); return s && s.half > .45 && s.half < .85 && s.delay >= 0 && s.delay < 250 ? s : null; } catch { return null; } })();
 export const cam = { half: stored?.half ?? Math.tan(33 * D), delay: 65, w: 1280, h: 720, turn: 0, at: 0, q: new Q(), learned: false, exact: null };      // half: how far to the side it sees at 1 m; q: where the phone pointed when the picture now showing was taken
+// How far down the camera picture, 0 to 1, the line lies that is 8 degrees below the height of the phone. Whoever stays below it and is
+// cut off by the lower edge can only be the player (body.js). oy, tall: for a part of the picture, its middle and half its height at 1 m
+const facing_ = new V3(); export const lowLine = (tall, oy = 0) => .5 - (Math.tan(Math.max(-1.3, Math.min(1.3, -.14 - Math.asin(facing_.set(0, 0, -1).applyQuaternion(cam.q).y)))) - oy) / (2 * tall);
 let pictureBeat = new Beat(1000 / 30, true);
 // now: when the picture arrived; caught: when the camera handed it over, where the browser tells
 export function newPicture(video, now, caught) {

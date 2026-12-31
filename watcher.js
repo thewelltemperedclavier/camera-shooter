@@ -65,8 +65,8 @@ function slide(a, b) {      // from a to b, in parts of the picture's width and 
 // ---- the player's own body. Looked for when the model above takes something for a person, for a while after it was last seen, and
 // now and then in any case.
 let mineUntil = 0, since = 0;
-async function own(px, wide, people, t) {
-  if (!BODY.ready || !(glimpse > .22 || t < mineUntil || ++since > 5)) return null; since = 0; const part = await BODY.look(px, W, H, wide); for (const p of people) { const q = BODY.within([p.x, p.y, p.x + p.w, p.y + p.h]); if (q.someone > .05) p.mine = q.mine; }
+async function own(px, wide, people, t, low) {
+  if (!BODY.ready || !(glimpse > .22 || t < mineUntil || ++since > 5)) return null; since = 0; const part = await BODY.look(px, W, H, wide, low); for (let i = people.length; i--;) { const p = people[i], q = BODY.within([p.x, p.y, p.x + p.w, p.y + p.h]); if (q.someone > .05) p.mine = q.mine; else if (part >= .004 && p.w * p.h > .02 && p.sure < .7) people.splice(i, 1); }      // with the player's legs in view, a pile of pillows is easily taken for somebody: then both programs have to see them
   if (part < .004) return null; mineUntil = t + 1500; return BODY.sharp(BODY.mine, px, W, H, wide, new Uint8Array(W * H));
 }
 
@@ -75,6 +75,6 @@ onmessage = async ({ data: m }) => {
     if (m.type === 'load') { await load(); postMessage({ type: 'ready', outlines: !!tracer }); return; }
     const px = m.pixels, wide = m.wide ?? W, t = performance.now(), next = shrink(px, wide), moved = was && !m.fresh ? slide(was, next) : null; was = next;
     if (m.outline && tracer) { const mask = await trace(px, wide); postMessage({ type: 'outline', id: m.id, mask }, [mask.buffer]); }
-    const people = await find(px, wide), mine = await own(px, wide, people, t); postMessage({ type: 'people', id: m.id, people, mine, things: things.slice(), moved, ms: performance.now() - t, pixels: px }, mine ? [px.buffer, mine.buffer] : [px.buffer]);
+    const people = await find(px, wide), mine = await own(px, wide, people, t, m.low); postMessage({ type: 'people', id: m.id, people, mine, things: things.slice(), moved, ms: performance.now() - t, pixels: px }, mine ? [px.buffer, mine.buffer] : [px.buffer]);
   } catch (e) { postMessage({ type: 'failed', text: String(e?.stack || e), id: m.id }); }
 };
