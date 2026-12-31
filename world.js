@@ -135,19 +135,19 @@ export function blast(pos, wide, damage) {
 }
 // ---- grenades: they fly to where the crosshair was, bounce off the real room where its shape is known, and go off beside
 // whatever they reach, or when their time is up
-const DROP = 5, shellMat = painted({}, { color: new THREE.Color(.13, .15, .06), roughness: .5, metalness: .1 }), noseMat = painted({}, { color: new THREE.Color(.8, .52, .06), roughness: .32, metalness: .9 }), nades = Array.from({ length: 5 }, () => {
+const DROP = 5, further = () => shape.on ? 1.4 : 1, shellMat = painted({}, { color: new THREE.Color(.13, .15, .06), roughness: .5, metalness: .1 }), noseMat = painted({}, { color: new THREE.Color(.8, .52, .06), roughness: .32, metalness: .9 }), nades = Array.from({ length: 5 }, () => {
   const g = new THREE.Group(), a = new THREE.Mesh(new THREE.CylinderGeometry(.058, .058, .12, 18).rotateX(Math.PI / 2), shellMat), b = new THREE.Mesh(new THREE.SphereGeometry(.056, 18, 10, 0, 6.2832, 0, Math.PI / 2).rotateX(Math.PI / 2).translate(0, 0, .06), noseMat); g.add(a, b); Object.assign(g, { visible: false, v: V(), spin: V() }); stage.add(g); return g; });
 // far: how far away the thing under the crosshair is. stopAt: how far away a person in its way is, or 0.
 export function lob(from, far, arm, stopAt = 0) {
-  const n = nades.find(o => !o.visible) ?? nades[0]; setRay(); aimRay.at(far, p); const time = p.distanceTo(from) / arm.speed; n.position.copy(from); n.v.copy(p).sub(from).divideScalar(time); n.v.y += DROP * time / 2; n.lookAt(q.copy(from).add(n.v)); n.spin.set(rand(-2, 2), rand(-1, 1), rand(4, 9)); Object.assign(n, { visible: true, t: 0, arm, stopAt, trail: 0, blink: 0 }); return n;
+  const n = nades.find(o => !o.visible) ?? nades[0]; setRay(); aimRay.at(far, p); const time = p.distanceTo(from) / (arm.speed * further()); n.position.copy(from); n.v.copy(p).sub(from).divideScalar(time); n.v.y += DROP * time / 2; n.lookAt(q.copy(from).add(n.v)); n.spin.set(rand(-2, 2), rand(-1, 1), rand(4, 9)); Object.assign(n, { visible: true, t: 0, arm, stopAt, trail: 0, blink: 0 }); return n;
 }
-function goOff(n, events) { n.visible = false; const at = n.position.clone(); if (at.length() < 1.8) at.setLength(1.8); explode(at, 1.12); events.grenade(n.position, blast(n.position, n.arm.wide, n.arm.body), n.arm); }
+function goOff(n, events) { n.visible = false; const at = n.position.clone(); if (at.length() < 1.8) at.setLength(1.8); explode(at, 1.12 * further()); events.grenade(n.position, blast(n.position, n.arm.wide * further(), n.arm.body), n.arm); }
 function fly(n, dt, events) {
   n.t += dt; for (let left = dt; left > 0; left -= .012) {
     const h = Math.min(left, .012), at = n.position; n.v.y -= DROP * h; at.addScaledVector(n.v, h); const l = at.length(); if (n.stopAt && l > n.stopAt) { goOff(n, events); return; }
-    for (const f of foes) if (f.alive && !f.doomed) { const d = at.distanceTo(f.pos) - f.r; if (d < .22 || (d < n.arm.wide * .5 && q.copy(f.pos).sub(at).dot(n.v) < 0)) { goOff(n, events); return; } }      // touching it, or just past it
+    for (const f of foes) if (f.alive && !f.doomed) { const d = at.distanceTo(f.pos) - f.r; if (d < .22 || (d < n.arm.wide * .5 * further() && q.copy(f.pos).sub(at).dot(n.v) < 0)) { goOff(n, events); return; } }      // touching it, or just past it
     if (!shape.on) { if (l > 9) { goOff(n, events); return; } continue; }
-    if (opening(q.copy(at).divideScalar(l || 1))) { if (l > 14) { goOff(n, events); return; } continue; }
+    if (opening(q.copy(at).divideScalar(l || 1))) { if (l > 36) { goOff(n, events); return; } continue; }
     if (bounce(at, .07, n0)) { const into = n.v.dot(n0); if (into < 0) { n.v.addScaledVector(n0, -into * 1.48).multiplyScalar(.7); n.spin.set(rand(-16, 16), rand(-16, 16), rand(-9, 9)); if (into < -.9) { events.clank(at, -into); sparks(at, 4, 2.2, { life: .25, color: [7, 3.4, 1], push: n0.clone() }); } } }
   }
   if (n.t > n.arm.fuse) { goOff(n, events); return; }

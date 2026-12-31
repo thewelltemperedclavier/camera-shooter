@@ -97,7 +97,7 @@ export function swarm(door, n) { const home = freeSpot(-yawTo(door.pos), .35, NE
 // next in bursts, crouch, and jump at the player.
 const legs = {}, FEMUR = .30 * SIZE, TIBIA = .43 * SIZE;
 class Crawler extends Foe {
-  constructor() { super(); Object.assign(this, { kind: 'crawler', name: 'Crawler', r: .52, size: .7, skin: .25, walker: new Walker(), from: V(), to: V(), arc: V(), goal: V(), glow: { value: new THREE.Color() } }); }
+  constructor() { super(); Object.assign(this, { kind: 'crawler', name: 'Crawler', r: .62, size: .8, skin: .25, walker: new Walker(), from: V(), to: V(), arc: V(), goal: V(), glow: { value: new THREE.Color() } }); }
   build() { this.mesh = hide(new THREE.Group()); this.mesh.add(part('crawler', skin), part('crawlerlit', lit(this.glow))); this.mesh.matrixAutoUpdate = false; }
   // door: where it comes from. late: how long it waits before that
   start(door, hp, late = 0) { Object.assign(this, { alive: true, doomed: 0, hp, full: hp, sore: 0, t: 0, runs: 0, hot: false, place: '', door, mode: 'wait', left: late }); this.pos.copy(door.from); }
@@ -179,7 +179,7 @@ class Heavy extends Foe {
   coreAt(out) { return out.copy(CORE).applyMatrix4(this.mesh.matrixWorld); }
   // The ray in its own space: the core when it is open, the shield before it, the body, the fans.
   meets(ray) {
-    const l = this.local.copy(ray).applyMatrix4(this.inverse); this.part = ''; let best = 0; const S = this.scale, hit = (at, r, name, flat = 1) => { a.copy(l.origin).sub(at); b.copy(l.direction); a.y *= flat; b.y *= flat; const n = b.length(); b.divideScalar(n); const mid = -a.dot(b), off = a.lengthSq() - mid * mid; if (mid < 0 || off > r * r) return; const far = (mid - Math.sqrt(r * r - off)) / n * S; if (!best || far < best) { best = far; this.part = name; } };
+    const l = this.local.copy(ray).applyMatrix4(this.inverse); this.part = ''; let best = 0; const S = this.scale, easy = this.pos.length() * .008, hit = (at, r, name, flat = 1) => { r += easy; a.copy(l.origin).sub(at); b.copy(l.direction); a.y *= flat; b.y *= flat; const n = b.length(); b.divideScalar(n); const mid = -a.dot(b), off = a.lengthSq() - mid * mid; if (mid < 0 || off > r * r) return; const far = (mid - Math.sqrt(r * r - off)) / n * S; if (!best || far < best) { best = far; this.part = name; } };
     if (this.open > .5) hit(CORE, .21, 'core'); else hit(c.set(0, 0, .62), .34, 'shield'); hit(c.set(0, .02, 0), .5, 'body'); hit(FANS[0], .46, 'body', 3.4); hit(FANS[1], .46, 'body', 3.4); return best;
   }
   hurt(damage, at, where) {
