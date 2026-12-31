@@ -18,7 +18,7 @@ import * as THREE from './vendor/three.module.js';
 // ---- Rules, easy to change
 const ROUND = 60;                                            // seconds
 const DOWN_FOR = 5000;                                       // ms before someone who went down can be hit again. The guns are in arms.js
-const DRONE_HP = 75, HEAL_AFTER = 4, HEAL = 18, HURTS = { bolt: 14, burst: 4, core: 34, dart: 10, crawler: 16, rocket: 14 };
+const DRONE_HP = 75, HEAL_AFTER = 4, HEAL = 18, HURTS = { bolt: 14, burst: 3, core: 34, dart: 10, crawler: 16, rocket: 14 };
 const PTS = { person: 100, head: 150, drone: 75, bolt: 15, dart: 50, crawler: 100, rocket: 25, core: 20, heavy: 1500 }, SURVIVE = { 1: 500, 2: 1000 };
 const CHAIN = 4, MAX_CHAIN = 5;                              // kills within 4 s of each other multiply, up to x5
 const STRIKE_EVERY = 8;                                      // kills that earn an airstrike
@@ -142,8 +142,9 @@ function under(now, ox = 0, oy = 0) {
 }
 function reload() { const a = arm(); g.want = false; if (g.reloadAt || g.next !== g.arm || g.stow > .3 || g.ammo[g.arm] === a.mag) return; g.dry = !g.ammo[g.arm]; g.reloadAt = last; aim(false); ammo(); sfx.reload(g.arm, a.reload / 1000); }
 // Changes to another gun. The one in hand goes down first; each keeps the rounds it had.
+let told = false; try { told = !!localStorage.getItem('camera-shooter-changed'); } catch { /* private mode */ }
 function change(i) {
-  if (!playing || i === g.next) return; if (g.reloadAt) { g.reloadAt = 0; g.dry = false; } aim(false); g.want = false; sfx.change(); g.next = i; guns(); ammo();
+  if (!playing || i === g.next) return; if (!told) { told = true; try { localStorage.setItem('camera-shooter-changed', '1'); } catch { /* private mode */ } } if (g.reloadAt) { g.reloadAt = 0; g.dry = false; } aim(false); g.want = false; sfx.change(); g.next = i; guns(); ammo();
 }
 function handle(dt) {
   if (g.next !== g.arm) { g.stow = Math.min(1, g.stow + dt / .17); if (g.stow === 1) { g.arm = g.next; g.nextShot = 0; gun.use(g.arm); ammo(); guns(); sfx.raise(g.arm); } } else if (g.stow > 0) g.stow = Math.max(0, g.stow - dt / .27);
@@ -209,6 +210,7 @@ function run(dt) {
   if (!g.going) { text($('time'), ''); return; } const second = g.level === 2, scanning = second && two.state.phase === 'scan'; if (second && two.step(dt) === 'won') { finish(true); return; } if (!scanning) g.t += dt; const left = second ? two.LENGTH - two.state.time : ROUND - g.t, k = Math.min(1, g.t / ROUND);
   if (scanning) { text($('time'), Math.round(two.state.part * 100) + '%'); return; } if (second && two.state.bossDown) return;
   text($('time'), `${Math.floor(Math.ceil(Math.max(0, left)) / 60)}:${String(Math.ceil(Math.max(0, left)) % 60).padStart(2, '0')}`); $('time').classList.toggle('low', left < 10);
+  if (!told && !g.hinted && g.t > (second ? 9.5 : 5) && !g.reloadAt) { g.hinted = true; say('Change guns on the left', 2800); $('guns').classList.add('hint'); setTimeout(() => $('guns').classList.remove('hint'), 2800); }
   if (left < g.beep) { g.beep--; sfx.beep(); }
   if (left <= 0) { finish(true); return; }
   if (!second && (g.spawnIn -= dt) <= 0) { g.spawnIn = 5 - 2.7 * k; if (world.count() < 2 + Math.floor(k * 3.99)) world.spawn(.45 + k * 1.9, 3.4 - 1.5 * k, DRONE_HP); }

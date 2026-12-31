@@ -2,17 +2,20 @@
 
 A first-person shooter played through your phone's camera, held sideways. The camera picture never leaves the phone.
 
+There are four guns, and you can change between them at any time: a rifle, a shotgun, a rail gun that shoots through everything in line, and a launcher whose grenades bounce off your walls.
+
 Level 1 is 60 seconds of drones. In level 2 the game first measures the shape of the room from the camera picture, then the machines break in through its walls: drones, diving darts, crawlers that run over the real walls and furniture, and a gunship at the end.
 
-Plain JavaScript with no build step: open `index.html` from any web server. The rules of level 1 are at the top of `game.js`, those of level 2 at the top of `two.js`.
+Plain JavaScript with no build step: open `index.html` from any web server. The rules of level 1 are at the top of `game.js`, those of level 2 at the top of `two.js`, and the guns are in `arms.js`.
 
 - `game.js`: rules, controls, scoring, the main loop, and how much detail to draw when a phone can't keep up
 - `view.js`: how the phone is held and where it points, keeping the game sideways, and lining the camera picture up with the phone's movement
 - `film.js`: the camera picture inside the 3D scene, people cut out of it so drones can go behind them, and the final film look
 - `scene.js`: the shared renderer, the light of the room (built from the camera as the phone turns), loading and painted materials
-- `gun.js`: the rifle and hands, aiming, recoil and reloading
+- `arms.js`: the four guns and what each one does. `outlines.js`: their shapes on the buttons
+- `gun.js`: the guns and hands as you see them: aiming, recoil, reloading and changing
 - `wall.js`: the painted wall behind the start screen
-- `world.js`: drones, their shots and the airstrike
+- `world.js`: drones, their shots, what your shots meet, grenades and the airstrike
 - `two.js`: level 2: the scan of the room, who comes when, and the lights going out
 - `foes.js`: the darts, the crawlers, the gunship and its rockets
 - `breach.js`: walls that crack and burst, the bricks, and the city behind them

@@ -75,7 +75,7 @@ const file = name => new URL('art/' + name, document.baseURI).href;
 const unzip = async name => { const r = await fetch(file(name)); if (!r.ok) throw new Error(name + ' ' + r.status); return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); };
 export async function picture(name, { color = false, flip = true, repeat = false } = {}) {
   const img = new Image(); img.src = file(name + '.webp'); await img.decode(); const t = new THREE.Texture(img); t.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.flipY = flip; t.anisotropy = 4;
-  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true; renderer.initTexture(t); return t;
+  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true; renderer.initTexture(t); t.image = { width: img.width, height: img.height }; img.src = 'data:,'; return t;      // it is on the graphics chip now; the copy here would only fill the phone's memory
 }
 export async function loadRooms() {
   const b = await unzip('rooms.bin'), n = 256 * 128 * 4; ['studio', 'plain'].forEach((k, i) => { const t = new THREE.DataTexture(new Uint16Array(b, i * n * 2, n), 256, 128, THREE.RGBAFormat, THREE.HalfFloatType); t.wrapS = THREE.RepeatWrapping; t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; rooms[k] = t; });
