@@ -7,3 +7,5 @@ Scripts that make the models and textures in `art/`. They run in Blender as a Py
 - `bake_hands.py`, `export.py`: textures and the packed `.bin` files the game reads
 
 The hand shape under the gloves is the WebXR generic hand model, MIT licence, © 2019 Amazon.
+
+`sounds/` mixes the sounds: `python pack.py ../../art` makes every clip and packs them into one file. It needs numpy, scipy, soundfile and ffmpeg, and the recordings named in the main readme, unpacked where `kit.py` says.

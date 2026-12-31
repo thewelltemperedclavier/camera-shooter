@@ -68,7 +68,7 @@ export function spawn(spread, fireEvery, hp) {
 
 // A shot at the player. eye: where it leaves the machine, for the flash.
 export function bolt(pos, eye, speed = 6.5) {
-  const b = bolts.find(q => !q.visible); if (!b) return null; b.position.copy(pos); b.speed = speed; b.lookAt(0, 0, 0); b.visible = true; b.dot = 0; flare({ pos: eye, size: 1.5, life: .13, color: [9, 2.6, .7] }); flare({ pos: eye, size: 2.4, kind: 1, life: .1, color: [6, 1.8, .5] }); return b;
+  const b = bolts.find(q => !q.visible); if (!b) return null; b.position.copy(pos); b.speed = speed; b.lookAt(0, 0, 0); b.visible = true; b.dot = 0; b.near = b.weak = false; b.big = 0; flare({ pos: eye, size: 1.5, life: .13, color: [9, 2.6, .7] }); flare({ pos: eye, size: 2.4, kind: 1, life: .1, color: [6, 1.8, .5] }); return b;
 }
 
 // ---- explosions
@@ -117,14 +117,15 @@ export function airstrike(landed) {
 // Where a shot lands when it hits no one: a hole in the wall with dust, or light running over a person. n: the way the wall faces.
 const n0 = V();
 export function impact(onPerson, dist = 4.2, dir = null, small = 1) {
-  setRay(dir); aimRay.at(dist, p); if (onPerson) { flare({ pos: p, size: .16 * dist, life: .12, kind: 1, turn: rand(0, 3), color: [7, 2.4, .5] }); flare({ pos: p, size: .018 * dist, grow: 4, kind: 2, life: .22, color: [4, 1.1, .15] }); sparks(p, 9, 3, { life: rand(.2, .45), fall: 3, color: [7, 2, .3], push: p.clone().normalize().multiplyScalar(-1.2) }); return; }
+  setRay(dir); aimRay.at(dist, p); if (onPerson) { flare({ pos: p, size: .16 * dist, life: .12, kind: 1, turn: rand(0, 3), color: [7, 2.4, .5] }); flare({ pos: p, size: .018 * dist, grow: 4, kind: 2, life: .22, color: [4, 1.1, .15] }); sparks(p, 9, 3, { life: rand(.2, .45), fall: 3, color: [7, 2, .3], push: p.clone().normalize().multiplyScalar(-1.2) }); return p; }
   const k = dist / 4.2; if (shape.on) { facing(aimRay.direction, n0); s.copy(n0); hole(p, n0, k * small); } else { s.copy(p).normalize().multiplyScalar(-1); hole(p); }
   const dust = shape.on ? [.16 + wallColor.r * .62, .15 + wallColor.g * .62, .14 + wallColor.b * .62] : [.62, .58, .52]; flare({ pos: p, size: .4 * k, life: .07, color: [6, 4, 2] }); sparks(p, small < 1 ? 3 : 7, 3.4 * k, { life: rand(.2, .4), color: [8, 4.4, 1.6], push: s.clone().multiplyScalar(1.6 * k) });
   puff(p, rand(.42, .6) * k * small, { v: s.clone().multiplyScalar(.5 * k).add(V(0, .12, 0)), life: rand(.8, 1.3), alpha: .75, tint: dust }); for (let i = 0; i < (small < 1 ? 2 : 4); i++) spark({ pos: p, v: s.clone().multiplyScalar(rand(.6, 1.8) * k).add(r3(k)), life: rand(.4, .7), fall: 8, drag: .4, long: .006, wide: .007 * k, color: dust.map(c => c * .8) });
+  return p;
 }
 
 const eye = V();
-// events: { charge(), fire(), struck(yaw) }
+// events, with where they happen: { charge(place), fire(place), near(place), struck(yaw) }
 export function step(dt, t, events) {
   discMat.uniforms.uTime.value = t % 100;
   for (const f of foes) if (f.alive && f.step) f.step(dt, t, events);
@@ -149,7 +150,7 @@ export function step(dt, t, events) {
   // incoming shots: a hot core with a glow, a tail, and light that grows on the room as they close in
   let nearest = 99; boltLight.intensity = 0;
   for (const b of bolts) if (b.visible) {
-    const l = b.position.length() - dt * b.speed; if (l < .7) { b.visible = false; events.struck(yawTo(b.position), 'bolt'); flare({ pos: b.position, size: 1.6, life: .16, color: [8, 2, .5] }); continue; } b.position.setLength(l); const f = .85 + Math.random() * .3;
+    const l = b.position.length() - dt * b.speed; if (!b.near && l < .7 + b.speed * .24) { b.near = true; events.near(b.position); } if (l < .7) { b.visible = false; events.struck(yawTo(b.position), b.big ? 'core' : b.weak ? 'burst' : 'bolt'); flare({ pos: b.position, size: 1.6, life: .16, color: [8, 2, .5] }); continue; } b.position.setLength(l); const f = .85 + Math.random() * .3;
     flare({ pos: b.position, size: .5 * f, once: true, hold: true, color: [5.5, 1.15, .22] }); q.copy(b.position).normalize(); s.copy(q).multiplyScalar(.75).add(b.position); flare({ pos: s, size: .3 * f, once: true, hold: true, color: [2.6, .5, .08] });
     b.dot -= dt; if (b.dot < 0) { b.dot = .03; s.copy(q).multiplyScalar(rand(.2, .7)).add(b.position); spark({ pos: s, v: r3(.5).addScaledVector(q, 1), life: rand(.2, .4), fall: 1, long: .05, wide: .008, color: [6, 1.4, .25] }); }
     shineAt(b.position, .5 + 1.2 / l, .5 * Math.min(1, 2.4 / l), 1, .26, .09, 1.5); if (l < nearest) { nearest = l; boltLight.position.copy(b.position); boltLight.intensity = 2.6 * f; }
