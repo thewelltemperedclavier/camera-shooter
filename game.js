@@ -269,7 +269,7 @@ function frame(now) {
   if (!playing) { if (document.body.classList.contains('menu')) { resize(); still(); gun.draw(t, dt); film.mood.hurt = film.mood.low = film.mood.flash = 0; film.present(false, now, dt); } return; }      // the result keeps the last picture of the round
   film.collect(); pace(real, now); resize(); film.takePicture(video, now); view.step(now, dt, AHEAD); stepRoom(dt);
   zoom += ((aiming ? arm().zoom : 1) - zoom) * (1 - Math.exp(-dt * 14)); shake *= Math.exp(-dt * 8); hurt *= Math.exp(-dt * 3.2); const s = calm ? 0 : shake * 3; shakeX += ((Math.random() - .5) * s - shakeX) * .7; shakeY += ((Math.random() - .5) * s - shakeY) * .7; film.aim(zoom * MARGIN, shakeX, shakeY);
-  eyes.ask(now, hiding); if (walls.shape.on) { walls.step(); walls.ask(now, film.survey, eyes.inPicture(now), two.state.phase === 'scan'); } foes.before(); world.step(dt, t, events); foes.after(); if (walls.shape.on) breach.step(dt, t); if (playing) run(dt); if (!playing) return; sfx.step(world.foes, dt);
+  eyes.ask(now, hiding); if (walls.shape.on) { walls.step(); walls.ask(now, film.survey, eyes.inPicture(now), two.state.phase === 'scan', level > 1); } foes.before(); world.step(dt, t, events); foes.after(); if (walls.shape.on) breach.step(dt, t); if (playing) run(dt); if (!playing) return; sfx.step(world.foes, dt);
   const w = arm(); if (g.reloadAt && now - g.reloadAt >= w.reload) { g.reloadAt = 0; g.dry = false; g.ammo[g.arm] = w.mag; ammo(); guns(); }
   handle(dt); if (firing && ready_(now)) shoot(now);
   if ((g.want || !g.ammo[g.arm]) && now - g.shotAt >= Math.min(w.gap, 450)) reload();      // a pump gun is pumped first

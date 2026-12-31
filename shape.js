@@ -55,9 +55,10 @@ const covers_ = ([x, y], use) => { for (let j = -1; j <= 1; j++) for (let i = -2
 // The part of the picture that needs a closer look most, or null.
 function nextPart(now) { let best = null, most = 6; for (const p of NEAR) { let n = 0; covers_(p, k => { if (!closer[k] || now - closer[k] > 45000) n++; }); if (n > most) { most = n; best = p; } } return best; }
 // copy(pixels, then, part): fetches a small copy of the camera picture, or of a part of it. people: boxes in it that hold someone.
-export function ask(now, copy, people, hurry = false) {
+// tired: the phone has trouble keeping up, so closer looks are seldom.
+export function ask(now, copy, people, hurry = false, tired = false) {
   const still = 1 - Math.abs(was.dot(cam.q)) < 4e-5; was.copy(cam.q); if (!shape.on || !shape.ready || away || !pixels) return;
-  const k = fresh(), near = k < .12 && still ? nextPart(now) : null, wait = k > .12 || near && hurry ? took * .6 : near ? Math.max(650, took * 3) : Math.max(1700, took * 7); if (now - lastAsk < wait) return;
+  const k = fresh(), near = k < .12 && still ? nextPart(now) : null, wait = k > .12 || near && hurry ? took * .6 : near ? Math.max(tired ? 1700 : 750, took * (tired ? 8 : 3.4)) : Math.max(1700, took * 7); if (now - lastAsk < wait) return;
   const px = pixels, id = nextId++, e = m3.makeRotationFromQuaternion(cam.q).elements, m = [e[0], e[4], e[8], e[1], e[5], e[9], e[2], e[6], e[10]], half = cam.half, tall = half * cam.h / cam.w; pixels = null; away = id;
   const look = near ? { half: half / 2, tall: tall / 2, ox: near[0] * half, oy: near[1] * tall, closer: true } : { half, tall, ox: 0, oy: 0, closer: false }, L = near ? .25 + near[0] / 2 : 0, B = near ? .25 + near[1] / 2 : 0, w = near ? .5 : 1; if (near) { people = people.map(([l, t, r, b]) => [(l - L) / w, (t - (1 - B - w)) / w, (r - L) / w, (b - (1 - B - w)) / w]); covers_(near, k => { closer[k] = now; }); }
   if (copy(px, got => worker.postMessage({ type: 'look', id, pixels: got, m, people, ...look }, [got.buffer]), [L, B, w, w])) lastAsk = now; else { pixels = px; away = false; }

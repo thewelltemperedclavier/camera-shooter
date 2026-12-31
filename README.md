@@ -19,7 +19,8 @@ Plain JavaScript with no build step: open `index.html` from any web server. The 
 - `wall.js`: the painted wall behind the start screen
 - `world.js`: drones, their shots, what your shots meet, grenades and the airstrike
 - `two.js`: level 2: the scan of the room, who comes when, and the lights going out
-- `foes.js`: the darts, the crawlers, the gunship and its rockets
+- `foes.js`: how the machines of level 2 move and fight: drones that hide behind real things, darts, crawlers, the gunship and its rockets
+- `crawl.js`: how a crawler walks on the measured surfaces, over edges and round corners, with each foot on something
 - `breach.js`: walls that crack and burst, the bricks, and the city behind them
 - `shape.js`, `surveyor.js`: the shape of the room. `surveyor.js` works it out in the background, `shape.js` keeps it for the drawing and answers the rules' questions about it.
 - `effects.js`: fire, smoke, sparks, tracers and bullet holes
