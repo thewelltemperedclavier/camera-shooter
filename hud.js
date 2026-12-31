@@ -2,6 +2,7 @@
 // It is drawn with the game's own picture. Moving parts of the web page itself for every picture costs a phone far more time.
 import * as THREE from './vendor/three.module.js';
 import { renderer, calm } from './scene.js';
+import { onScreen, view } from './film.js';
 import { size as page } from './view.js';
 
 const MAX = 220, box = new Float32Array(MAX * 4), form = new Float32Array(MAX * 4), ink = new Float32Array(MAX * 4); let n = 0;
@@ -38,7 +39,7 @@ function put(kind, x, y, hw, hh, turn, a, b, c, alpha = 1) { if (n >= MAX || alp
 
 // ---- where things go. Read from the page once, whenever its size changes.
 const $ = id => document.getElementById(id), spot = id => { const e = $(id); return { x: e.offsetLeft + e.offsetWidth / 2, y: e.offsetTop + e.offsetHeight / 2, r: e.offsetWidth / 2, h: e.offsetHeight }; }; let at = {};
-export function layout() { for (const k of ['radar', 'fire', 'aim', 'reload', 'strike', 'hp']) at[k] = spot(k); at.hp.x += $('vital').offsetLeft; at.hp.y += $('vital').offsetTop; at.done = at.fire.r > 0; }
+export function layout() { for (const k of ['radar', 'fire', 'aim', 'reload', 'strike', 'hp', 'status']) at[k] = spot(k); at.hp.x += $('vital').offsetLeft; at.hp.y += $('vital').offsetTop; at.done = at.fire.r > 0; }
 export const laidOut = () => at.done;
 
 // ---- short-lived marks
@@ -47,14 +48,21 @@ export function hitMark(kind) { mark.t = 0; mark.kind = kind; mark.life = kind =
 export function struck(angle) { blow.t = 0; blow.angle = angle; }
 export function clear() { mark.t = blow.t = 9; sight = 1; }
 
+// The gunship: how much is left of it, and where to shoot once it opens up.
+const p = new THREE.Vector3(); let shown = 1;
+function boss(b, W, H, t) {
+  const x = W / 2, y = at.status.y + at.status.h / 2 + 9, w = Math.min(130, W * .17), k = Math.max(0, b.hp / b.full), open = b.open > .5 && b.act !== 'dying'; shown = k > shown ? k : shown + (k - shown) * .08; put(BAR, x, y, w, 4.5, 0, 0, 0, INK.dark, .62); put(BAR, x - w + w * shown, y, w * shown, 4.5, 0, 0, 0, INK.white, .75); put(BAR, x - w + w * k, y, w * k, 4.5, 0, 0, 0, open ? INK.amber : INK.harm);
+  if (!open) return; b.coreAt(p); onScreen(p, p); if (p.z < 0) return; const r = Math.max(20, .42 / p.z / view.y / 2 * H) * (calm ? 1 : 1 + .06 * Math.sin(t * 11)); put(FRAME, p.x * W, (1 - p.y) * H, r, r, Math.PI / 4, r * .5, 0, INK.amber);
+}
+
 // s: see game.js, `display`
 export function draw(s, dt) {
   n = 0; const W = page.w, H = page.h, x = W / 2, y = H / 2; uView.value.set(W, H); uPx.value = W / renderer.domElement.width;
   for (const p of s.people) { const c = p.down ? INK.signal : INK.white, k = p.down ? .45 : .9; put(FRAME, p.x, p.y, p.w, p.h, 0, 15, 0, c, k); if (!p.down) { put(BAR, p.x, p.y - p.h - 11, 32, 2.5, 0, 0, 0, INK.dark, .6); put(BAR, p.x - 32 + 32 * p.hp, p.y - p.h - 11, 32 * p.hp, 2.5, 0, 0, 0, INK.signal, 1); } }
   // crosshair, gone while looking through the sight
   sight += ((s.aiming ? 0 : 1) - sight) * (1 - Math.exp(-dt * 22)); const c = s.on ? INK.signal : INK.white, o = 6 + s.spread + 5.5; put(BAR, x - o, y, 5.5, 1, 0, 0, 0, c, sight); put(BAR, x + o, y, 5.5, 1, 0, 0, 0, c, sight); put(BAR, x, y - o, 1, 5.5, 0, 0, 0, c, sight); put(BAR, x, y + o, 1, 5.5, 0, 0, 0, c, sight); put(DOT, x, y, 1.6, 1.6, 0, 0, .42, c, sight);
-  mark.t += dt; if (mark.t < mark.life) { const k = mark.t / mark.life, big = calm ? 1 : 1 + .5 * Math.max(0, 1 - k / .14), a = k < .7 ? 1 : (1 - k) / .3, col = mark.kind === 'kill' ? INK.harm : mark.kind === 'head' ? INK.amber : INK.white, w = mark.kind === 'kill' ? 2 : mark.kind ? 1.6 : 1.2; for (let i = 0; i < 4; i++) { const t = Math.PI / 4 + i * Math.PI / 2, d = 16.7 * big; put(BAR, x + Math.cos(t) * d, y + Math.sin(t) * d, 7.5 * big, w, t, 0, 0, col, a); } }
-  const far = Math.min(180, H * .37); blow.t += dt; if (blow.t < 1.1) { const t = blow.angle, R = far; put(BOW, x + Math.sin(t) * R, y - Math.cos(t) * R, 72, 7, t, R, .42, INK.harm, 1 - blow.t / 1.1); }
+  mark.t += dt; if (mark.t < mark.life) { const k = mark.t / mark.life, big = calm ? 1 : 1 + .5 * Math.max(0, 1 - k / .14), a = k < .7 ? 1 : (1 - k) / .3, col = mark.kind === 'kill' ? INK.harm : mark.kind === 'head' ? INK.amber : mark.kind === 'weak' ? INK.glass : INK.white, w = mark.kind === 'kill' ? 2 : mark.kind === 'weak' ? .7 : mark.kind ? 1.6 : 1.2; for (let i = 0; i < 4; i++) { const t = Math.PI / 4 + i * Math.PI / 2, d = 16.7 * big; put(BAR, x + Math.cos(t) * d, y + Math.sin(t) * d, 7.5 * big, w, t, 0, 0, col, a); } }
+  if (s.boss) boss(s.boss, W, H, s.t); const far = Math.min(180, H * .37); blow.t += dt; if (blow.t < 1.1) { const t = blow.angle, R = far; put(BOW, x + Math.sin(t) * R, y - Math.cos(t) * R, 72, 7, t, R, .42, INK.harm, 1 - blow.t / 1.1); }
   for (const d of s.contacts) if (d.edge !== null) put(ARROW, x + Math.sin(d.edge) * far, y - Math.cos(d.edge) * far, 17, 7.5, d.edge, .24, 0, d.hot ? (calm || s.t * 11 % 2 < 1 ? INK.harm : INK.white) : INK.signal);
   // buttons
   const f = at.fire, r = at.reload, a = at.aim, k = at.strike; put(DOT, f.x, f.y, f.r, f.r, 0, 0, 0, s.firing ? INK.signal : INK.dark, s.firing ? .69 : .42); put(TICKS, f.x, f.y, f.r, f.r, 0, s.mag, s.rounds, s.rounds <= s.low ? INK.harm : INK.amber);
@@ -65,5 +73,6 @@ export function draw(s, dt) {
   // radar: the player in the middle, always facing up. The rim turns with the phone, like a compass.
   const q = at.radar, R = q.r - 4.7, REACH = 9; put(DIAL, q.x, q.y, q.r, q.r, 0, s.yaw, s.cone, INK.glass); const blip = (o, h, w, turn, c, alpha) => { const d = Math.min(1, o.dist / REACH) * (R - 4); put(turn === null ? DOT : BAR, q.x + Math.sin(o.angle) * d, q.y - Math.cos(o.angle) * d, h, turn === null ? h : w, turn ?? 0, 0, .3, c, alpha); };
   for (const p of s.people) blip(p, 2, 2, 0, INK.white, p.down ? .35 : 1); for (const d of s.contacts) { if (d.hot) blip(d, 5.6 + Math.sin(s.t * 14) * .8, 0, null, INK.harm, .45); blip(d, 3, 3, Math.PI / 4, d.hot ? INK.harm : INK.signal, 1); } for (const d of s.incoming) blip(d, 1.7, 0, null, INK.amber, 1); put(ARROW, q.x, q.y, 3.4, 4, 0, .3, 0, INK.white);
+  if (s.scan) for (let i = 0; i < 24; i++) { const w = (i + .5) / 24 * Math.PI * 2 - Math.PI + s.yaw, o = R * .82; put(BAR, q.x + Math.sin(w) * o, q.y - Math.cos(w) * o, 5, s.scan[i] ? 3.4 : 1, w, 0, 0, s.scan[i] ? INK.signal : INK.glass, s.scan[i] ? 1 : .4); }
   g.instanceCount = n; for (const b of slots) { b.clearUpdateRanges(); b.addUpdateRange(0, n * 4); b.needsUpdate = true; } renderer.setRenderTarget(null); renderer.render(scene, eye);
 }

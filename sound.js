@@ -7,9 +7,10 @@ import { look } from './view.js';
 const clips = {}, voices = new Set(), rand = (a, b) => a + Math.random() * (b - a);
 let ac = null, all, hands, around, daze;      // hands: the gun and what the player feels. around: the room, which steps back while the gun fires.
 
-export async function load() {
+const later = {}; export const loadMore = () => (later.job ??= load('sounds2').catch(e => { later.job = null; throw e; }));      // those of level 2
+export async function load(set_ = 'sounds') {
   const file = name => fetch(new URL('art/' + name + '?v=7', document.baseURI)).then(r => { if (!r.ok) throw new Error(name + ' ' + r.status); return r; });
-  const [map, data] = await Promise.all([file('sounds.json').then(r => r.json()), file('sounds.mp3').then(r => r.arrayBuffer())]);
+  const [map, data] = await Promise.all([file(set_ + '.json').then(r => r.json()), file(set_ + '.mp3').then(r => r.arrayBuffer())]);
   const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext, desk = new Offline(2, 1, 48000), tape = await new Promise((ok, no) => { desk.decodeAudioData(data, ok, no)?.catch?.(no); });
   const rate = tape.sampleRate, left = tape.getChannelData(0); let pip = 0; while (pip < rate * .19 && Math.abs(left[pip]) < .2) pip++;      // a pip at .05 s shows how far this phone's decoder is off
   const late = pip < rate * .19 ? pip - rate * .05 : 0;
@@ -73,25 +74,37 @@ export function reload() { play('lower'); play('mag_out', { wait: .35 }); play('
 export function dry() { if (!ac || ac.currentTime - clickAt < .15) return; clickAt = ac.currentTime; play('dry'); }
 export const mark = kind => { play(kind === 'kill' ? 'kill' : kind === 'head' ? 'head' : 'tick', { rate: rand(.97, 1.03) }); };
 export const wall = at => { play(any('wall', 5), { at, rate: rand(.92, 1.08) }); };
-export const metal = at => { play(any('metal', 5), { at, rate: rand(.93, 1.07) }); };
+export const metal = (at, weak = false) => { play(any('metal', 5), { at, rate: weak ? rand(1.25, 1.45) : rand(.93, 1.07), gain: weak ? .7 : 1 }); };
 
 // ---- the drones
-export const charge = at => { play('charge', { at, follow: true }); };
+export const charge = (at, big) => { if (big) { chargeBig(at); return; } play('charge', { at, follow: true }); };
 export const fire = at => { play(any('cannon', 3), { at, gain: 1.35, rate: rand(.96, 1.04) }); };
 export const pass = at => { play(any('flyby', 3), { at, near: 9, rate: rand(.95, 1.05) }); };      // a shot coming in, just before it lands
 export const fizz = at => { play(any('fizz', 2), { at, rate: rand(.94, 1.06) }); };
-export const hurt = angle => { if (ac) hurtAt = ac.currentTime; play(any('hurt', 2), { pan: Math.sin(angle) * .5 + .001, rate: rand(.96, 1.04) }); };
+export const hurt = (angle, k = 1) => { if (ac && k > .5) hurtAt = ac.currentTime; play(any('hurt', 2), { pan: Math.sin(angle) * .5 + .001, rate: k > .5 ? rand(.96, 1.04) : rand(1.3, 1.5), gain: Math.min(1.2, k) }); };
 export function boom(at, big = false) { play(big ? any('big', 2) : any('boom', 4), { at, near: 6, fade: .5, rate: rand(.94, 1.06) }); }
 export function gone(at) { for (const v of voices) if (v.at === at) cut(v); }      // stops what stayed with something that is no more
 
+// What each kind sounds like as it moves: the clip, how loud, and how near it has to be for all of that.
+const HUM = { drone: ['rotor', 1, 4.5], dart: ['buzz', .55, 3.5], crawler: ['legs', .9, 4.5], rocket: ['rush', .8, 4], heavy: ['heavy', 1.1, 7] };
 // Every drone has its own rotors: higher when it comes closer or winds up, uneven when it is badly hit.
 function engine(d, dt, t, share) {
   let e = d.engine; if (e && !voices.has(e.fans)) e = d.engine = null; if (!d.alive) { if (e) { cut(e.fans); cut(e.sparks); d.engine = null; } return; }
-  const at = d.pos, far = at.length(); if (!e) { const fans = play('rotor', { at, follow: true, loop: true, near: 4.5, fade: 1.15, gain: .001, from: rand(0, 3.5) }); if (!fans) return; e = d.engine = { fans, sparks: null, pace: rand(.93, 1.08), far, coming: 0, up: 0 }; }
+  const at = d.pos, far = at.length(), hum = HUM[d.kind] ?? HUM.drone; if (!e) { const fans = play(clips[hum[0]] ? hum[0] : 'rotor', { at, follow: true, loop: true, near: hum[2], fade: 1.15, gain: .001, from: rand(0, 1.4) }); if (!fans) return; e = d.engine = { fans, sparks: null, pace: rand(.93, 1.08), far, coming: 0, up: 0 }; }
   e.coming += ((dt ? (e.far - far) / dt : 0) - e.coming) * .3; e.far = far; e.up = Math.min(1, e.up + dt * 3); const worn = 1 - d.hp / d.full;
-  e.fans.gain = e.up * share * (1 - .2 * worn); set(e.fans.rate, e.pace * (1 + Math.max(-.08, Math.min(.2, e.coming * .007)) + (d.charge ? .05 : 0) - worn * .07 + (worn > .5 ? .05 * Math.sin(t * 23) + .03 * Math.sin(t * 9.1) : 0)), t);
+  e.fans.gain = e.up * (d.kind === 'heavy' ? 1 : share) * hum[1] * (1 - .2 * worn) * (d.kind === 'crawler' ? d.mode === 'run' ? 1 : .15 : 1); set(e.fans.rate, e.pace * (1 + Math.max(-.08, Math.min(.2, e.coming * .007)) + (d.charge ? .05 : 0) - worn * .07 + (worn > .5 ? .05 * Math.sin(t * 23) + .03 * Math.sin(t * 9.1) : 0)), t);
   if (worn > .3 && !e.sparks) e.sparks = play('strain', { at, follow: true, loop: true, from: rand(0, 1.8), gain: .5 }); if (e.sparks) e.sparks.gain = worn * .8;
 }
+// ---- level 2
+const at2 = (name, at, more) => { const n = counts[name] ??= Object.keys(clips).filter(k => k.replace(/\d+$/, '') === name && /\d$/.test(k)).length; return play(n ? any(name, n) : name, { at, rate: rand(.95, 1.05), ...more }); }, counts = {}; let bricksAt = 0, burstAt = 0;
+export const more = {
+  thump: (at, n) => at2('thump', at, { gain: .7 + n * .15, near: 7, fade: .4 }), breach: (at, big) => { at2('breach', at, { near: 8, fade: .4, rate: big ? rand(.8, .86) : rand(.95, 1.05) }); }, brick: (at, hard) => { if (!ac || ac.currentTime - bricksAt < .05) return; bricksAt = ac.currentTime; at2('brick', at, { gain: Math.min(1, .3 + hard * .1), rate: rand(.85, 1.2) }); },
+  whine: at => at2('whine', at, { follow: true, near: 7 }), land: at => at2('land', at), jump: at => at2('jump', at), hiss: at => at2('hiss', at, { follow: true, near: 7 }), scurry: at => at2('scurry', at, { follow: true }),
+  burst: at => { if (!ac || ac.currentTime - burstAt < .06) return; burstAt = ac.currentTime; at2('gunburst', at, { near: 7 }); }, rocket: at => at2('launch', at, { near: 7 }), blast: at => at2('blast', at, { near: 8, fade: .4 }),
+  power: on => { play(on ? 'powerdown' : 'powerup'); if (on) play('switch', { wait: .55, pan: .2 }); }, scanned: () => play('scan', { rate: rand(.97, 1.03) }), mapped: () => play('mapped'), bossDown: () => play('cleared', { wait: 1.9 }),
+};
+export const chargeBig = at => at2('charge2', at, { follow: true, near: 8, fade: .5 });
+
 let skip = 0, since = 0;
 export function step(drones, dt) {
   since += dt; if (!ac || ac.state !== 'running' || (skip = !skip)) return; const t = ac.currentTime; facing(); let n = 0; for (const d of drones) if (d.alive) n++; for (const d of drones) engine(d, since, t, .8 / Math.max(1, n) ** .42); since = 0;      // many together are not much louder than one

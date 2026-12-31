@@ -29,7 +29,7 @@ vec3 lit(vec2 at) { vec3 c = caught(), l = vec3(1.), haze = vec3(0.);
 
 // ---- level 2: the camera picture as a room with a shape. Every dot of it has a place and a direction it faces, so light falls on
 // walls and furniture the way it would, things cast shadows on them, walls can break open, and what is behind something real is hidden.
-const GLOWS = 6, SHADES = 8, HOLES = 3, fours = n => Array.from({ length: n }, () => new V4());
+const GLOWS = 8, SHADES = 8, HOLES = 3, fours = n => Array.from({ length: n }, () => new V4());
 const solid = { uGlow: { value: fours(GLOWS) }, uGlowColor: { value: Array.from({ length: GLOWS }, () => new V3()) }, uGlowN: { value: 0 }, uShade: { value: fours(SHADES) }, uShadeN: { value: 0 }, uHole: { value: fours(HOLES) }, uHoleFace: { value: fours(HOLES) }, uHoleForm: { value: fours(HOLES) }, uHoleN: { value: 0 }, uCrack: { value: null }, uDepthOf: { value: new V2() }, uMean: { value: .2 }, uDark: { value: 0 }, uTorch: { value: new V4(0, 0, -1, 0) }, uScan: { value: -1 }, ...roomShape };
 let glowN = 0, shadeN = 0;
 // Light at a place in the room, for this picture only.
@@ -58,9 +58,9 @@ void main() {
   for (int i = 0; i < ${HOLES}; i++) {
     if (i >= uHoleN) break; vec4 h = uHole[i], n = uHoleFace[i], f = uHoleForm[i]; vec3 q = P - h.xyz; float R = h.w, off = dot(q, n.xyz); if (abs(off) > R * .55 || dot(q, q) > R * R * 9.) continue;
     vec3 side = normalize(cross(abs(n.y) > .8 ? vec3(1., 0., 0.) : vec3(0., 1., 0.), n.xyz)), high = cross(n.xyz, side); vec2 p = vec2(dot(q, side), dot(q, high)); float r = length(p) / R, a = atan(p.y, p.x), e = edgeOf(a, n.w);
-    if (r < e * f.x) discard; float k = texture2D(uCrack, p / R * .2 + .5).r * smoothstep(f.y * 2.4, f.y * 1.5, r + (1. - texture2D(uCrack, p / R * .2 + .5).g) * .5); cracked = max(cracked, k); heat = max(heat, k * f.z);
-    if (f.x > 0.) { float x = r - e * f.x; c *= mix(vec3(.16, .13, .11), vec3(1.), smoothstep(-.02, .5, x)) ; heat = max(heat, f.z * exp(-x * 9.) * .5); } }
-  c *= 1. - cracked * .82; c = shine(c, P, N, d, far) + vec3(3.2, .75, .1) * heat; if (uScan >= 0.) c = scanned(c, P, N, far);
+    if (r < e * f.x) discard; float k = texture2D(uCrack, p / R * .2 + .5).r * smoothstep(f.y * 2.4, f.y * 1.5, r + (1. - texture2D(uCrack, p / R * .2 + .5).g) * .5); cracked = max(cracked, k); heat = max(heat, k * f.z * .3 * smoothstep(1.9, .6, r));
+    if (f.x > 0.) { float x = r - e * f.x; c *= mix(vec3(.16, .13, .11), vec3(1.), smoothstep(-.02, .5, x)) ; heat = max(heat, f.z * exp(-x * 13.) * .3); } }
+  c *= 1. - cracked * .88; c = shine(c, P, N, d, far) + vec3(3.2, .75, .1) * heat; if (uScan >= 0.) c = scanned(c, P, N, far);
   gl_FragColor = vec4(c, 1.); gl_FragDepth = deep(far / length(vRay)); }` });
 export const holes = solid;                                 // breach.js fills in the holes
 const picture = new THREE.Mesh(wideTriangle, flatLook);
@@ -219,7 +219,8 @@ export const spot = new THREE.Color(.6, .56, .5);             // about the colou
 const LIGHT = Float32Array.from({ length: 256 }, (_, i) => (i / 255) ** 2.2);
 
 const torch = new V3();
-export function present(live, now, dt, { hidden = false, fallen = 0, rehearse = false } = {}) {
+// quiet: draws everything but shows nothing, so the graphics chip has it ready.
+export function present(live, now, dt, { hidden = false, fallen = 0, rehearse = false, quiet = false } = {}) {
   shown.uTime.value = now / 1000 % 1000; live = !!(live && videoTexture); if (live) seeRoom(videoTexture, cam, TURNS[cam.turn], now);
   picture.visible = live; backdrop.visible = !live; shown.uLampN.value = lampN; const e = lens.projectionMatrix.elements; if (shape.on) { solid.uGlowN.value = glowN; solid.uShadeN.value = shadeN; solid.uDepthOf.value.set(e[10], e[14]); solid.uMean.value = room.mean; solid.uDark.value = mood.dark; torch.set(0, 0, -1).applyQuaternion(lens.quaternion); solid.uTorch.value.set(torch.x, torch.y, torch.z, mood.torch); solid.uScan.value = mood.scan; }
   picture.material = shape.on ? solidLook : flatLook; person.material = shape.on ? solidPerson : flatPerson; glowN = shadeN = 0;
@@ -230,5 +231,5 @@ export function present(live, now, dt, { hidden = false, fallen = 0, rehearse = 
   renderer.setRenderTarget(frame); renderer.setClearColor(0, 1); renderer.clear(); renderer.render(stage, lens);
   let from = frame.texture, m = pick; for (const s of steps) { m.uniforms.t.value = from; m.uniforms.p.value.set(1 / (s.width * 2), 1 / (s.height * 2)); run(m, s); from = s.texture; m = down; }
   for (let i = steps.length - 1; i > 0; i--) { up.uniforms.t.value = steps[i].texture; up.uniforms.p.value.set(1 / steps[i].width, 1 / steps[i].height); up.uniforms.k.value = .92; run(up, steps[i - 1]); }
-  last.t.value = frame.texture; last.b.value = steps[0].texture; last.uBloom.value = .42; last.uHurt.value = mood.hurt; last.uLow.value = mood.low; last.uFilm.value = mood.film; last.uFlash.value = mood.flash; run(finish, null); lampN = 0; touch.uniforms.t.value = frame.texture;
+  last.t.value = frame.texture; last.b.value = steps[0].texture; last.uBloom.value = .42; last.uHurt.value = mood.hurt; last.uLow.value = mood.low; last.uFilm.value = mood.film; last.uFlash.value = mood.flash; if (!quiet) run(finish, null); lampN = 0; touch.uniforms.t.value = frame.texture;
 }

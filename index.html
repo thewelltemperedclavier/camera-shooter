@@ -24,9 +24,9 @@
 <main id="start">
   <h1>Camera shooter</h1>
   <div class="go">
-    <p id="msg">Survive 60 seconds. Drones hunt you from every side, so keep turning. People score more, headshots most.</p>
+    <p id="msg">They come from every side, so keep turning. People score more, headshots most.</p>
     <p id="install" hidden>To play full screen, tap Share, then Add to Home Screen, and open it from there.</p>
-    <button id="play" class="big" disabled><span id="playtext">Loading</span></button>
+    <div id="levels"><button id="play" class="big" disabled><b id="playtext">Loading</b><small hidden>60 seconds of drones</small></button><button id="play2" class="big" disabled hidden><b>Level 2</b><small>They break in through your walls</small></button></div>
     <p id="best"></p>
   </div>
 </main>
@@ -40,6 +40,7 @@
   </div>
   <dl id="stats"></dl>
   <div class="go">
+    <button id="next" class="big" hidden>Go to level 2</button>
     <button id="again" class="big">Play again</button>
     <button id="home">Back to start</button>
     <p id="ran"></p>
@@ -61,7 +62,7 @@
 </div>
 </div>
 <!-- A new number here makes phones fetch new files instead of mixing them with ones they saved earlier. -->
-<script type="importmap">{"imports":{"./view.js":"./view.js?v=7","./scene.js":"./scene.js?v=7","./film.js":"./film.js?v=7","./hud.js":"./hud.js?v=7","./gun.js":"./gun.js?v=7","./wall.js":"./wall.js?v=7","./world.js":"./world.js?v=7","./effects.js":"./effects.js?v=7","./people.js":"./people.js?v=7","./slow-eyes.js":"./slow-eyes.js?v=7","./sound.js":"./sound.js?v=7","./shape.js":"./shape.js?v=7"}}</script>
+<script type="importmap">{"imports":{"./view.js":"./view.js?v=7","./scene.js":"./scene.js?v=7","./film.js":"./film.js?v=7","./hud.js":"./hud.js?v=7","./gun.js":"./gun.js?v=7","./wall.js":"./wall.js?v=7","./world.js":"./world.js?v=7","./effects.js":"./effects.js?v=7","./people.js":"./people.js?v=7","./slow-eyes.js":"./slow-eyes.js?v=7","./sound.js":"./sound.js?v=7","./shape.js":"./shape.js?v=7","./foes.js":"./foes.js?v=7","./breach.js":"./breach.js?v=7","./two.js":"./two.js?v=7"}}</script>
 <script type="module" src="game.js?v=7"></script>
 </body>
 </html>

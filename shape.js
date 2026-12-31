@@ -58,6 +58,8 @@ export function settle() {
 
 // ---- questions the rules ask. Directions have length 1; distances are the game's, in stretched metres.
 const cell = d => Math.min(GH - 1, Math.max(0, Math.floor((Math.asin(Math.max(-1, Math.min(1, d.y))) / Math.PI + .5) * GH))) * GW + ((Math.floor((Math.atan2(d.x, -d.z) / 2 / Math.PI + .5) * GW) % GW + GW) % GW);
+// Which of the 24 parts of the way round have been measured. Fills `out` with 1 or 0 and returns how many.
+export function sectors(out) { let n = 0; for (let k = 0; k < 24; k++) { let seen = 0, all = 0; for (let x = Math.floor(k * GW / 24); x < (k + 1) * GW / 24; x += 2) for (let y = 58; y < 71; y += 2) { all++; if (known && known[y * GW + x] >= 60) seen++; } out[k] = seen > all * .5 ? 1 : 0; n += out[k]; } return n; }
 export const isKnown = d => !!known && known[cell(d)] >= 60;
 const four = [0, 0, 0, 0];
 function at(d, out) {

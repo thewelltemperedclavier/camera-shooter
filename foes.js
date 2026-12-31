@@ -2,7 +2,7 @@
 // crawlers run over its walls and jump, and a gunship breaks in at the end. Distances are in stretched metres, see shape.js.
 import * as THREE from './vendor/three.module.js';
 import { stage, painted, picture, model, light, calm } from './scene.js';
-import { Foe, addPieces, fling, explode, bolt, spawn, yaw, yawTo, r3, shineAt } from './world.js';
+import { Foe, addPieces, fling, explode, smack, bolt, spawn, yaw, yawTo, r3, shineAt } from './world.js';
 import { shape, reach, facing, cover, toward, isKnown } from './shape.js';
 import { shade, wave } from './film.js';
 import { look } from './view.js';
@@ -24,7 +24,7 @@ const part = (name, material) => new THREE.Mesh(G[name], material), hide = x => 
 
 // ---- finding a way through the room
 // Somewhere free in the room round a direction: not closer than `lo`, not further than `hi`, and clear of what is there.
-export function freeSpot(turn, spread, lo, hi, out, up = [-.02, .36]) {
+export function freeSpot(turn, spread, lo, hi, out, up = [-.07, .2]) {
   let best = 0; for (let i = 0; i < 10; i++) { toward(turn + rand(-spread, spread), rand(up[0], up[1]), dir); const far = reach(dir) - .95; if (far > best) { best = far; out.copy(dir).multiplyScalar(clamp(rand(lo, hi), 1.5, Math.max(1.5, far))); } if (far > lo) break; } return out;
 }
 const view = () => -yaw();      // where the player looks, turned to the right, as shape.js counts
@@ -58,7 +58,7 @@ class Dart extends Foe {
   die(big) { this.gone(); explode(this.pos, .5 * big); }
   step(dt, t, events) {
     this.t += dt; const v = this.v; if (!this.diving) { const w = this.at + this.t * this.turn; a.copy(this.home).normalize(); b.crossVectors(a, UP).normalize(); c.crossVectors(b, a); a.copy(this.home).addScaledVector(b, Math.cos(w) * 1.15).addScaledVector(c, Math.sin(w) * .6).sub(this.pos).multiplyScalar(4.2); a.addScaledVector(v, -2.2); v.addScaledVector(a, dt); if (v.lengthSq() > 20) v.setLength(4.5); if (this.t > this.dive - .55 && !this.hot) { this.hot = true; events.whine(this.pos); } if (this.t > this.dive) this.diving = true; }
-    else { const l = this.pos.length(), w = this.t * 7; a.copy(this.pos).multiplyScalar(-1 / l); b.crossVectors(a, UP).normalize(); c.crossVectors(b, a); a.multiplyScalar(6.6).addScaledVector(b, Math.cos(w) * 1.5).addScaledVector(c, Math.sin(w) * 1.5); v.lerp(a, 1 - Math.exp(-dt * 5)); if (l < .85) { this.gone(); events.struck(yawTo(this.pos), 'dart'); explode(this.pos.setLength(1.6), .35); return; } }
+    else { const l = this.pos.length(), w = this.t * 7; a.copy(this.pos).multiplyScalar(-1 / l); b.crossVectors(a, UP).normalize(); c.crossVectors(b, a); a.multiplyScalar(6.6).addScaledVector(b, Math.cos(w) * 1.5).addScaledVector(c, Math.sin(w) * 1.5); v.lerp(a, 1 - Math.exp(-dt * 5)); if (l < .85) { this.gone(); events.struck(yawTo(this.pos), 'dart'); smack(this.pos.setLength(1.5)); return; } }
     this.pos.addScaledVector(v, dt); if (!this.diving) { const l = this.pos.length(); dir.copy(this.pos).divideScalar(l); const far = reach(dir) - .4; if (l > far && this.t > 1) this.pos.setLength(Math.max(1.2, far)); }
     const x = this.mesh; x.position.copy(this.pos); a.copy(this.pos).add(v); x.lookAt(a); x.rotateZ(this.t * (this.diving ? 9 : 3)); const k = this.hot ? .6 + .4 * Math.sin(this.t * 46) : .5; this.glow.value.setRGB(6 + k * 8, 1.1 + k * 1.6, .1 + k * .3); shade(this.pos, .3);
     a.copy(v).normalize(); b.copy(this.pos).addScaledVector(a, -.34); flare({ pos: b, size: this.diving ? .5 : .3, once: true, hold: true, color: [3.2, .8, .12] }); this.trail = (this.trail ?? 0) - dt; if (this.trail < 0) { this.trail = this.diving ? .03 : .06; puff(b, this.diving ? .26 : .17, { v: V(0, .1, 0), life: .55, alpha: .34, ember: this.diving ? 1.4 : .3, tint: [.3, .28, .26], from: .4 }); }
@@ -66,17 +66,18 @@ class Dart extends Foe {
   }
 }
 export const darts = Array.from({ length: 8 }, () => new Dart());
-export function swarm(from, n) { const home = freeSpot(-yawTo(from), .35, 3.4, 5, V(), [.02, .3]); let i = 0; for (const x of darts) if (!x.alive && i < n) x.start(from, i++, n, home); return i; }
+export function swarm(from, n) { const home = freeSpot(-yawTo(from), .35, 3.4, 5, V(), [0, .17]); let i = 0; for (const x of darts) if (!x.alive && i < n) x.start(from, i++, n, home); return i; }
 
 // ---- crawlers: six legs that really stand on the walls and furniture. They run in bursts, crouch, and jump at the player.
 const legs = {}, SIZE = 1.3, FEMUR = .30 * SIZE, TIBIA = .43 * SIZE, HIPS = [], RISE = .2 * SIZE; for (const s of [1, -1]) for (const z of [.175, 0, -.175]) HIPS.push({ at: V(s * (z ? .165 : .188), 0, z), rest: V(s * .47, -.17, z * 2.25), group: (s > 0 ? 0 : 1) ^ (z ? 0 : 1) });
 class Crawler extends Foe {
-  constructor() { super(); Object.assign(this, { kind: 'crawler', name: 'Crawler', r: .56, size: .7, skin: .25, dir: V(0, 0, -1), n: V(0, 1, 0), head: V(0, 0, 1), goal: V(), from: V(), to: V(), feet: HIPS.map(() => ({ at: V(), from: V(), to: V(), t: 1 })), glow: { value: new THREE.Color() } }); }
+  constructor() { super(); Object.assign(this, { kind: 'crawler', name: 'Crawler', r: .56, size: .7, skin: .25, dir: V(0, 0, -1), n: V(0, 1, 0), head: V(0, 0, 1), goal: V(), from: V(), to: V(), arc: V(), feet: HIPS.map(() => ({ at: V(), from: V(), to: V(), t: 1 })), glow: { value: new THREE.Color() } }); }
   build() { this.mesh = hide(new THREE.Group()); this.mesh.add(part('crawler', skin), part('crawlerlit', lit(this.glow))); this.mesh.scale.setScalar(SIZE); }
-  // from: where it comes out; it jumps from there to the nearest wall, floor or furniture
-  start(from, hp) { Object.assign(this, { alive: true, doomed: 0, hp, full: hp, sore: 0, t: 0, runs: 0, hot: false, flick: rand(0, 9) }); this.pos.copy(from); this.n.copy(from).normalize().negate(); this.head.set(0, -1, 0); this.pickSpot(-yawTo(from), .55, this.to); this.leap(this.to, .75); for (const f of this.feet) { f.at.copy(from); f.t = 1; } this.mesh.visible = true; }
+  // door: { from, pos, n, R }, where it comes out; it jumps from there to the wall, floor or furniture near it
+  start(door, hp, late = 0) { const from = door.from; Object.assign(this, { alive: true, doomed: 0, hp, full: hp, sore: 0, t: 0, runs: 0, hot: false, flick: rand(0, 9) }); this.pos.copy(from); this.n.copy(from).normalize().negate(); this.head.set(0, -1, 0); this.pickSpot(-yawTo(from), .7, this.to); this.leap(this.to, .85, a.copy(door.n).multiplyScalar(1.7).add(b.copy(door.pos).sub(from)).sub(c.copy(this.to).sub(from).multiplyScalar(.5)).multiplyScalar(1)); this.left += late; for (const f of this.feet) { f.at.copy(from); f.t = 1; } this.mesh.visible = true; }
   pickSpot(turn, spread, out) { for (let i = 0; i < 12; i++) { toward(turn + rand(-spread, spread), rand(-.42, .4), dir); if (isKnown(dir) && reach(dir) > 2.4) break; } return out.copy(dir).multiplyScalar(reach(dir)); }
-  leap(to, time) { this.mode = 'leap'; this.from.copy(this.pos); this.to.copy(to); this.time = time; this.left = time; }
+  // arc: how far the middle of the jump bends away from the straight line
+  leap(to, time, arc = null) { this.mode = 'leap'; this.from.copy(this.pos); this.to.copy(to); this.time = time; this.left = time; arc ? this.arc.copy(arc) : this.arc.set(0, .7, 0); }
   die(big) {
     this.gone(); explode(this.pos, .62 * big); this.mesh.updateMatrixWorld(); a.copy(this.n).multiplyScalar(2).add(r3(1)); fling(G.crawler, this.mesh.matrixWorld, a, r3(7), 3.2);
     for (let i = 0; i < 3; i++) { m.compose(this.feet[i * 2].at, q.setFromAxisAngle(UP, i), a.setScalar(SIZE)); fling(i % 2 ? G.femur : G.tibia, m, r3(2.4).addScaledVector(this.n, 2.2).add(V(0, 1.4, 0)), r3(12), 2.6); }
@@ -84,8 +85,8 @@ class Crawler extends Foe {
   step(dt, t, events) {
     this.t += dt; this.left -= dt; let body = RISE, crouch = 0;
     if (this.mode === 'leap' || this.mode === 'pounce') {
-      const k = clamp(1 - this.left / this.time, 0, 1); b.copy(this.pos); this.pos.lerpVectors(this.from, this.to, this.mode === 'pounce' ? k * k * .4 + k * .6 : k); this.pos.y += Math.sin(k * Math.PI) * (this.mode === 'pounce' ? .5 : .7);
-      if (this.mode === 'pounce') { a.copy(this.pos).normalize().negate(); this.n.lerp(V(0, .75, 0).addScaledVector(a, .4).normalize(), 1 - Math.exp(-dt * 7)).normalize(); this.head.copy(a); if (this.pos.length() < .95 || k >= 1) { this.gone(); events.struck(yawTo(this.from), 'crawler'); explode(this.pos.setLength(1.7), .45); return; } }
+      const k = clamp(1 - this.left / this.time, 0, 1); b.copy(this.pos); this.pos.lerpVectors(this.from, this.to, this.mode === 'pounce' ? k * k * .4 + k * .6 : k); if (this.mode === 'pounce') this.pos.y += Math.sin(k * Math.PI) * .5; else this.pos.addScaledVector(this.arc, Math.sin(k * Math.PI));
+      if (this.mode === 'pounce') { a.copy(this.pos).normalize().negate(); this.n.lerp(V(0, .75, 0).addScaledVector(a, .4).normalize(), 1 - Math.exp(-dt * 7)).normalize(); this.head.copy(a); if (this.pos.length() < .95 || k >= 1) { this.gone(); events.struck(yawTo(this.from), 'crawler'); smack(this.pos.setLength(1.6), 1.5); return; } }
       else { dir.copy(this.to).normalize(); facing(dir, a); this.n.lerp(a, 1 - Math.exp(-dt * (3 + k * 10))).normalize(); if (k >= 1) { this.dir.copy(this.to).normalize(); this.mode = 'rest'; this.left = rand(.25, .6); events.land(this.pos); puff(this.pos, .5, { life: .7, alpha: .35, tint: [.5, .47, .43] }); } }
     } else if (this.mode === 'run') {
       // along the room towards the goal, always on its surface
@@ -121,7 +122,7 @@ function leg(hip, foot, up) {
 }
 const Y = V(), Z = V(); function bone(mesh, from, to) { Y.copy(to).sub(from).normalize(); Z.crossVectors(sideways, Y); m.makeBasis(sideways, Y, Z).scale(one).setPosition(from); mesh.setMatrixAt(legN, m); }
 export const crawlers = Array.from({ length: 5 }, () => new Crawler());
-export function crawl(from, hp = 50) { const x = crawlers.find(f => !f.alive); if (x) x.start(from, hp); return x; }
+export function crawl(door, hp = 60, late = 0) { const x = crawlers.find(f => !f.alive); if (x) x.start(door, hp, late); return x; }
 // Before the machines move, and after: the legs are gathered afresh for every picture.
 export function before() { legN = 0; }
 export function after() { if (!legs.femurs) return; for (const i of [legs.femurs, legs.tibias]) { i.count = legN; i.visible = legN > 0; if (legN) i.instanceMatrix.needsUpdate = true; } }
@@ -133,7 +134,7 @@ class Rocket extends Foe {
   start(from, out) { Object.assign(this, { alive: true, doomed: 0, hp: 1, full: 1, t: 0, hot: true }); this.pos.copy(from); this.v.copy(out); this.mesh.visible = true; }
   die(big) { this.gone(); explode(this.pos, .42 * big); }
   step(dt, t, events) {
-    this.t += dt; const l = this.pos.length(), k = smooth((this.t - .25) / .7); a.copy(this.pos).multiplyScalar(-1 / l); b.crossVectors(a, UP).normalize(); a.multiplyScalar(4.6).addScaledVector(b, Math.sin(this.t * 4 + this.at) * 1.1); this.v.lerp(a, (1 - Math.exp(-dt * 4)) * k); this.pos.addScaledVector(this.v, dt); if (l < .8) { this.gone(); events.struck(yawTo(this.pos), 'rocket'); explode(this.pos.setLength(1.6), .4); return; }
+    this.t += dt; const l = this.pos.length(), k = smooth((this.t - .25) / .7); a.copy(this.pos).multiplyScalar(-1 / l); b.crossVectors(a, UP).normalize(); a.multiplyScalar(4.6).addScaledVector(b, Math.sin(this.t * 4 + this.at) * 1.1); this.v.lerp(a, (1 - Math.exp(-dt * 4)) * k); this.pos.addScaledVector(this.v, dt); if (l < .8) { this.gone(); events.struck(yawTo(this.pos), 'rocket'); smack(this.pos.setLength(1.5), 1.2); return; }
     const x = this.mesh; x.position.copy(this.pos); x.lookAt(a.copy(this.pos).add(this.v)); a.copy(this.v).normalize(); b.copy(this.pos).addScaledVector(a, -.3); flare({ pos: b, size: .75, once: true, hold: true, color: [6, 2, .4] }); shineAt(b, .4, .5, 1, .5, .2, 1.3); this.trail = (this.trail ?? 0) - dt; if (this.trail < 0) { this.trail = .035; puff(b, .3, { life: .9, alpha: .5, ember: 1.5, tint: [.45, .43, .4], from: .35 }); }
   }
 }
@@ -147,7 +148,8 @@ class Heavy extends Foe {
     const x = this.mesh = hide(new THREE.Group()), S = this.scale = 1.18; x.scale.setScalar(S); x.add(part('heavy', skin), part('heavylit', lit(this.glow)), this.core = part('core', lit(this.hotCore)));
     this.shields = [1, -1].map(s => { const p = new THREE.Group(), g = part(s > 0 ? 'shieldr' : 'shieldl', skin); p.position.set(s * HINGE, 0, .7); g.position.set(-s * HINGE, 0, -.7); p.add(g); x.add(p); return p; }); this.guns = GUNS.map(at => { const g = part('gun', skin); g.position.copy(at); x.add(g); return g; });
   }
-  start(from, hp) { Object.assign(this, { alive: true, doomed: 0, hp, full: hp, sore: 0, t: 0, open: 0, act: 'enter', left: 2.2, turnOf: 0, shots: 0, dying: 0, hot: false, coreHurt: 0, stun: 0, spin: 0, lost: false }); this.pos.copy(from); this.v.set(0, 0, 0); freeSpot(-yawTo(from), .1, 5.2, 6.4, this.goal, [.05, .2]); this.mesh.visible = true; for (const s of this.shields) s.visible = true; }
+  start(from, hp) { Object.assign(this, { alive: true, doomed: 0, hp, full: hp, sore: 0, t: 0, open: 0, act: 'enter', left: 2.2, turnOf: 0, shots: 0, dying: 0, hot: false, coreHurt: 0, stun: 0, spin: 0, lost: false }); this.pos.copy(from); this.v.set(0, 0, 0); freeSpot(-yawTo(from), .1, 5.2, 6.4, this.goal, [.02, .1]); this.mesh.visible = true; for (const s of this.shields) s.visible = true; }
+  coreAt(out) { return out.copy(CORE).applyMatrix4(this.mesh.matrixWorld); }
   // The ray in its own space: the core when it is open, the shield before it, the body, the fans.
   meets(ray) {
     const l = this.local.copy(ray).applyMatrix4(this.inverse); this.part = ''; let best = 0; const S = this.scale, hit = (at, r, name, flat = 1) => { a.copy(l.origin).sub(at); b.copy(l.direction); a.y *= flat; b.y *= flat; const n = b.length(); b.divideScalar(n); const mid = -a.dot(b), off = a.lengthSq() - mid * mid; if (mid < 0 || off > r * r) return; const far = (mid - Math.sqrt(r * r - off)) / n * S; if (!best || far < best) { best = far; this.part = name; } };
@@ -164,20 +166,20 @@ class Heavy extends Foe {
     const S = this.scale, x = this.mesh, w = 1 - this.hp / this.full; this.t += dt; this.left -= dt; this.sore = Math.max(0, this.sore - dt * 7); let aim = 1, open = 0, heat = 0;
     if (this.act === 'dying') { this.dying -= dt; this.v.y -= dt * 1.3; if (Math.random() < dt * 9) { a.set(rand(-.9, .9), rand(-.3, .3), rand(-.4, .6)).applyMatrix4(x.matrixWorld); explode(a, rand(.3, .55)); events.pop(a); } if (this.dying <= 0) { this.die(1); events.down(this.pos); return; } }
     else if (this.act === 'enter') { if (this.left < 0) this.next(events); }
-    else if (this.act === 'guns') { this.spin = Math.min(1, this.spin + dt * 2); if (this.left < this.wait && this.left > -9 && this.shots > 0 && this.spin > .7) { this.wait = this.left - .17; this.shots--; const g = this.shots % 2; a.set(0, 0, .72).applyMatrix4(this.guns[g].matrixWorld); const o = bolt(b.copy(a), a, 5.6); if (o) { o.weak = true; events.burst(a); } } if (this.shots <= 0) this.next(events); }
+    else if (this.act === 'guns') { this.spin = Math.min(1, this.spin + dt * 2); if (this.left < this.wait && this.left > -9 && this.shots > 0 && this.spin > .7) { this.wait = this.left - .17; this.shots--; const g = this.shots % 2; a.set(0, 0, .72).applyMatrix4(this.guns[g].matrixWorld); if (bolt(b.copy(a), a, 5.6, 'burst')) events.burst(a); } if (this.shots <= 0) this.next(events); }
     else if (this.act === 'rockets') { if (this.left < this.wait && this.shots > 0) { this.wait = this.left - .34; const s = this.shots-- % 2 ? 1 : -1, r = rockets.find(o => !o.alive); if (r) { a.set(s * .33, .36, .3).applyMatrix4(x.matrixWorld); r.at = rand(0, 6); r.start(a, b.set(s * rand(.8, 2), rand(2, 3.2), 0).add(c.copy(this.pos).normalize().multiplyScalar(-1.5))); events.rocket(a); flare({ pos: a, size: 1.6, life: .16, color: [7, 3, 1] }); puff(a, .8, { life: 1.1, alpha: .6, tint: [.5, .48, .45] }); } } if (this.shots <= 0 && this.left < -.8) this.next(events); }
-    else if (this.act === 'core') { open = 1; heat = smooth(1 - this.left / this.time); this.hot = true; if (this.left < 0) { this.hot = false; a.copy(CORE).setZ(.9).applyMatrix4(x.matrixWorld); const o = bolt(a, a, 4.6); if (o) { o.big = 1; } events.blast(a); wave(a, .8); this.act = 'cool'; this.left = 1.1; } }
+    else if (this.act === 'core') { open = 1; heat = smooth(1 - this.left / this.time); this.hot = true; if (this.left < 0) { this.hot = false; a.copy(CORE).setZ(.9).applyMatrix4(x.matrixWorld); bolt(a, a, 4.6, 'core'); events.blast(a); wave(a, .8); this.act = 'cool'; this.left = 1.1; } }
     else if (this.act === 'cool') { open = 1; if (this.left < 0) this.next(events); } else if (this.act === 'stunned') { open = 1; aim = .2; if (Math.random() < dt * 22) { a.copy(CORE).applyMatrix4(x.matrixWorld).add(r3(.3)); sparks(a, 5, 4, { life: .3, color: [7, 6, 5] }); } if (this.left < 0) this.next(events); }
     if (this.act !== 'dying') { a.copy(this.goal).sub(this.pos).multiplyScalar(1.5).addScaledVector(this.v, -1.9); a.x += Math.sin(t * .9) * .5; a.y += Math.sin(t * 1.4) * .4; this.v.addScaledVector(a, dt); if (this.v.lengthSq() > 9) this.v.setLength(3); } this.pos.addScaledVector(this.v, dt);
     const l = this.pos.length(); dir.copy(this.pos).divideScalar(l); if (this.t > 2.4 && this.act !== 'dying') { const far = reach(dir) - 1.1; if (l > far) this.pos.setLength(l + (Math.max(3, far) - l) * (1 - Math.exp(-dt * 3))); }
     b.crossVectors(dir, UP).normalize(); this.lean.x += (clamp(this.v.dot(b) * .14, -.4, .4) - this.lean.x) * (1 - Math.exp(-dt * 3)); this.open += (open - this.open) * (1 - Math.exp(-dt * 7)); this.spin = Math.max(0, this.spin - dt * .6); const shake = this.act === 'stunned' || this.act === 'dying' ? .09 : w * .02;
     x.position.copy(this.pos); x.lookAt(0, -.15, 0); x.rotateX(.05 + Math.sin(t * 1.1) * .03 + rand(-shake, shake)); x.rotateZ(this.lean.x + rand(-shake, shake) + (this.act === 'dying' ? (1.9 - this.dying) * .35 : 0)); this.shields.forEach((s, i) => { s.rotation.y = (i ? -1 : 1) * this.open * 1.9; }); this.guns.forEach((g, i) => { g.rotation.set(aim * .12, (i ? 1 : -1) * aim * .05, t * this.spin * 26); }); x.updateMatrixWorld(); this.inverse.copy(x.matrixWorld).invert(); shade(this.pos, 1.15);
     const beat = .75 + .25 * Math.sin(this.t * (4 + heat * 22)), k = .5 + heat * 1.6 + this.sore * .6; this.hotCore.value.setRGB(9 * k, 2.3 * k * (1 + heat * .6), .35 * k * (1 + heat * 2)).multiplyScalar(beat); this.glow.value.setRGB(4 + this.sore * 4, .8 + this.sore * 2, .1 + this.sore); a.copy(CORE).setZ(.75).applyMatrix4(x.matrixWorld);
-    if (this.open > .2) { flare({ pos: a, size: (.9 + heat * 1.7) * this.open, once: true, hold: true, color: [2.4 + heat * 3.4, .6 + heat * 1.1, .1 + heat * .4] }); flare({ pos: a, size: (1.5 + heat * 2.6) * this.open, kind: 1, once: true, hold: true, turn: t * .5, color: [1.6 * heat, .5 * heat, .12 * heat] }); shineAt(a, .8, (.8 + heat * 3.4) * this.open, 1, .42, .12, 1.6); if (heat > .1 && Math.random() < dt * 60 * heat) { b.copy(a).add(r3(1.1)); spark({ pos: b, v: c.copy(a).sub(b).multiplyScalar(2.6), life: .34, fall: 0, drag: 0, long: .05, wide: .012, color: [6, 2, .4] }); } }
+    if (this.open > .2) { flare({ pos: a, size: (.55 + heat * .75) * this.open, once: true, hold: true, color: [1.8 + heat * 2.2, .45 + heat * .7, .08 + heat * .25] }); flare({ pos: a, size: (.9 + heat * 1.6) * this.open, kind: 1, once: true, hold: true, turn: t * .5, color: [1.6 * heat, .5 * heat, .12 * heat] }); shineAt(a, .8, (.35 + heat * .95) * this.open, 1, .42, .12, 1.6); if (heat > .1 && Math.random() < dt * 60 * heat) { b.copy(a).add(r3(1.1)); spark({ pos: b, v: c.copy(a).sub(b).multiplyScalar(2.6), life: .34, fall: 0, drag: 0, long: .05, wide: .012, color: [6, 2, .4] }); } }
     if (w > .35) { this.leak = (this.leak ?? 0) - dt; if (this.leak < 0) { this.leak = w > .7 ? .04 : .08; a.set(.4, .3, .1).applyMatrix4(x.matrixWorld); puff(a, rand(.45, .7), { v: V(rand(-.2, .2), rand(.6, 1), 0), life: rand(1, 1.6), alpha: .6, ember: w > .6 ? 1 : 0, tint: [.1, .095, .09], from: .4 }); } }
   }
   next(events) {
-    const w = 1 - this.hp / this.full; this.coreHurt = 0; this.hot = false; const plan = ['guns', 'rockets', 'core'][this.turnOf++ % 3]; freeSpot(view(), .45, 4.8, 6.6, this.goal, [.03, .24]); this.act = plan;
+    const w = 1 - this.hp / this.full; this.coreHurt = 0; this.hot = false; const plan = ['guns', 'rockets', 'core'][this.turnOf++ % 3]; freeSpot(view(), .4, 4.8, 6.6, this.goal, [0, .13]); this.act = plan;
     if (plan === 'guns') { this.shots = 8 + Math.round(w * 6); this.left = 0; this.wait = -.5; } if (plan === 'rockets') { this.shots = 3 + Math.round(w * 3); this.left = 0; this.wait = -.5; } if (plan === 'core') { this.time = this.left = 2.7 - w * .7; events.charge(this.pos, true); }
   }
 }

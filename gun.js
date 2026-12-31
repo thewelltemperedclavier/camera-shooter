@@ -85,7 +85,7 @@ export function draw(t, dt, { reload = 0, turn = { x: 0, y: 0 }, aiming = 0, dry
   parts.left.visible = parts.right.visible = left.visible = playing; glassU.uRing.value = 1; if (every && (++since >= every || reload)) { since = 0; renderer.shadowMap.needsUpdate = true; }
   if (!playing) { menuPose(t, aspect); return; }
   gunLens.aspect = aspect; aimK += (aiming - aimK) * (1 - Math.exp(-dt * 13)); if (aiming && aimK > .995) aimK = 1; const k = smooth(aimK), live = calm ? 0 : 1; gunLens.fov = 50 - 9 * k; gunLens.updateProjectionMatrix();
-  key.color.setRGB(1, .955, .89).multiply(room.tint); key.intensity = room.level * 2.1; rim.intensity = 0; light.uGain.value = 1;
+  key.color.setRGB(1, .955, .89).multiply(room.tint); key.intensity = room.level * 2.1 * room.dim; rim.intensity = 0; light.uGain.value = room.dim;
 
   // from the hip: lower right. Aiming: the sight sits on the middle of the screen.
   const wide = Math.max(0, Math.min(1.5, aspect / .46 - 1)); from.copy(hip.pos); from.x += wide * .62; from.y -= wide * .1; from.z += .75; to.set(0, -.848, -2.5); hold.position.lerpVectors(from, to, k); q1.identity(); hold.quaternion.copy(hip.rot).slerp(q1, k); hold.position.y -= Math.sin(k * Math.PI) * .12;

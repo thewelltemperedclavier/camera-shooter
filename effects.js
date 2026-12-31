@@ -108,7 +108,7 @@ const streakWrite = (o, at, n) => {
   const f = Math.min(1, (1 - o.t / o.life) * 1.6); tail.copy(o.pos).addScaledVector(o.v, -o.long); put3(at[1], n, tail.x, tail.y, tail.z); put4(at[2], n, o.color[0] * f, o.color[1] * f * f, o.color[2] * f * f, o.wide);
 };
 export function stepEffects(time) {
-  dt = time; air.value.setRGB(1.5, 1.44, 1.36).multiply(room.tint).multiplyScalar(room.level * .95); blasts.live.sort(farFirst); puffs.live.sort(farFirst);
+  dt = time; air.value.setRGB(1.5, 1.44, 1.36).multiply(room.tint).multiplyScalar(room.level * .95 * (.18 + .82 * room.dim)); blasts.live.sort(farFirst); puffs.live.sort(farFirst);
   blasts.update(flipOn, blastWrite); puffs.update(flipOn, puffWrite); gunPuffs.update(flipOn, puffWrite); glows.update(glowOn, glowWrite); gunGlows.update(glowOn, glowWrite); holes.update(holeOn, holeWrite); streaks.update(streakOn, streakWrite);
 }
 export { rand };
