@@ -9,7 +9,7 @@ const clips = {}, voices = new Set(), rand = (a, b) => a + Math.random() * (b - 
 let ac = null, all, hands, around, daze;      // hands: the gun and what the player feels. around: the room, which steps back while the gun fires.
 
 const later = {}, once = name => (later[name] ??= load(name).catch(e => { later[name] = null; throw e; }));
-export const loadMore = () => once('sounds2'), loadHits = () => once('hits'), loadDead = () => once('sounds3');      // the machines and the walls, bullets on different things, and the night with the dead
+export const loadMore = () => once('sounds2'), loadHits = () => once('hits'), loadDead = () => once('sounds3'), loadCold = () => once('sounds4');      // the machines and the walls, bullets on different things, the night with the dead, and the arc gun and the freeze gun
 export async function load(set_ = 'sounds') {
   const file = name => fetch(new URL('art/' + name + '?v=17', document.baseURI)).then(r => { if (!r.ok) throw new Error(name + ' ' + r.status); return r; });
   const [map, data] = await Promise.all([file(set_ + '.json').then(r => r.json()), file(set_ + '.mp3').then(r => r.arrayBuffer())]);
@@ -108,9 +108,9 @@ function engine(d, dt, t, share) {
   if (d.kind === 'zombie') { tread(d, dt); return; }
   let e = d.engine; if (e && !voices.has(e.fans)) e = d.engine = null; if (!d.alive) { if (e) { cut(e.fans); cut(e.sparks); d.engine = null; } return; }
   const at = d.pos, far = at.length() / span(), hum = HUM[d.kind] ?? HUM.drone; if (!e) { const fans = play(clips[hum[0]] ? hum[0] : 'rotor', { at, follow: true, loop: true, near: hum[2], fade: 1.15, gain: .001, from: rand(0, 1.4) }); if (!fans) return; e = d.engine = { fans, sparks: null, pace: rand(.93, 1.08), far, coming: 0, up: 0 }; }
-  e.coming += ((dt ? (e.far - far) / dt : 0) - e.coming) * .3; e.far = far; e.up = Math.min(1, e.up + dt * 3); const worn = 1 - d.hp / d.full;
-  e.fans.gain = e.up * (d.kind === 'heavy' ? 1 : share) * hum[1] * (1 - .2 * worn) * (d.kind === 'crawler' ? d.mode === 'run' ? 1 : .15 : 1); set(e.fans.rate, e.pace * (1 + Math.max(-.08, Math.min(.2, e.coming * .007)) + (d.charge ? .05 : 0) - worn * .07 + (worn > .5 ? .05 * Math.sin(t * 23) + .03 * Math.sin(t * 9.1) : 0)), t);
-  if (worn > .3 && !e.sparks) e.sparks = play('strain', { at, follow: true, loop: true, from: rand(0, 1.8), gain: .5 }); if (e.sparks) e.sparks.gain = worn * .8;
+  e.coming += ((dt ? (e.far - far) / dt : 0) - e.coming) * .3; e.far = far; e.up = Math.min(1, e.up + dt * 3); const worn = 1 - d.hp / d.full, cold = d.cold || 0;
+  e.fans.gain = e.up * (d.kind === 'heavy' ? 1 : share) * hum[1] * (1 - .2 * worn) * (d.kind === 'crawler' ? d.mode === 'run' ? 1 : .15 : 1) * (d.iced > 0 ? 0 : 1 - .4 * cold); set(e.fans.rate, e.pace * (1 - .4 * cold) * (1 + Math.max(-.08, Math.min(.2, e.coming * .007)) + (d.charge ? .05 : 0) - worn * .07 + (worn > .5 ? .05 * Math.sin(t * 23) + .03 * Math.sin(t * 9.1) : 0)), t);
+  if (worn > .3 && !e.sparks) e.sparks = play('strain', { at, follow: true, loop: true, from: rand(0, 1.8), gain: .5 }); if (e.sparks) e.sparks.gain = d.iced > 0 ? 0 : worn * .8;
 }
 // Bare feet on the floor: most shuffle, and one that runs is heard coming.
 function tread(z, dt) {

@@ -2,7 +2,7 @@
 // Positions are in metres round the phone. Turning the phone turns the view.
 import * as THREE from './vendor/three.module.js';
 import { stage, lens, painted, picture, model, light, calm } from './scene.js';
-import { fireball, puff, flare, spark, sparks, tracer, beam, arc, clearEffects, stepEffects, rand, keepOff } from './effects.js';
+import { frosty, fireball, puff, flare, spark, sparks, tracer, beam, arc, clearEffects, stepEffects, rand, keepOff } from './effects.js';
 import * as cold from './cold.js';
 import { lamp, glow, shade, wave, onScreen, view, spot as wallColor } from './film.js';
 import { look } from './view.js';
@@ -143,7 +143,7 @@ export function reachOut(first, wide, hops, leap) {
 const flashes = [];
 export function lightning(from, list, far = 0) {
   let a = from, i = 0; if (!list.length) { setRay(); aimRay.at(far, p); list = [{ at: p.clone() }]; }
-  for (const { at, foe } of list) { const l = a.distanceTo(at), w = i ? Math.min(.95, .12 + l * .2) : Math.min(.8, .1 + l * .055); for (let n = 0; n < (i ? 1 : 2); n++) arc(a, at, { t: -i * .035, life: i ? .2 : .17, wide: [i ? w : .05, w], power: i || n ? .75 : 1.15 }); const k = foe ? Math.min(1.4, foe.r) : .5; flare({ pos: at, size: 1.3 * k, kind: 1, life: .13, turn: rand(0, 3), color: [1.7, 1.6, 4.2] }); flare({ pos: at, size: 1.5 * k, life: .16, color: [.42, .38, 1.5] }); sparks(at, calm ? 5 : i ? 8 : 14, 4.5, { life: rand(.2, .5), fall: 6, color: [3.6, 3.8, 9], wide: .007 }); flashes.push({ pos: at, t: -i * .035, k: i ? .3 : .45 }); a = at; i++; }
+  for (const { at, foe } of list) { const l = a.distanceTo(at), w = i ? Math.min(.95, .12 + l * .2) : Math.min(.8, .1 + l * .055); for (let n = 0; n < (i ? 1 : 2); n++) arc(a, at, { t: -i * .035, life: i ? .2 : .17, wide: [i ? w : .05, w], power: i || n ? .75 : 1.15 }); const k = foe ? Math.min(.8, foe.r * .8) : .5; flare({ pos: at, size: 1.2 * k, kind: 1, life: .13, turn: rand(0, 3), color: [1, .95, 2.7] }); flare({ pos: at, size: 1.3 * k, life: .16, color: [.24, .22, .95] }); sparks(at, calm ? 5 : i ? 8 : 14, 4.5, { life: rand(.2, .5), fall: 6, color: [3.6, 3.8, 9], wide: .007 }); flashes.push({ pos: at, t: -i * .035, k: i ? .3 : .45 }); a = at; i++; }
   while (flashes.length > 5) flashes.shift();
 }
 // Where it goes into something real: a burnt spot, and light that runs over it.
@@ -151,11 +151,11 @@ export function singe(far) { setRay(); aimRay.at(far, p); const d = aimRay.direc
 // ---- the freeze gun: a splinter of ice with a trail of cold air. Returns where it ends.
 export function iceShot(from, far, dir = null) {
   setRay(dir); aimRay.at(far, p); const at = p.clone(), l = from.distanceTo(at), n = Math.min(5, 2 + l * .4); tracer(from, at, 70, { color: [1.5, 3.4, 5.2], wide: .022, long: .9 }); tracer(from, at, 62, { color: [.5, 1.1, 1.8], wide: .05, long: 1.8 });
-  for (let i = 1; i < n; i++) { s.copy(from).lerp(at, i / n * .8); puff(s, rand(.12, .2) + l * .012, { v: V(rand(-.1, .1), -.12, rand(-.1, .1)), life: rand(.4, .8), alpha: .2, lift: -.25, tint: [.74, .86, .97], from: .4 }); } return at;
+  for (let i = 1; i < n; i++) { s.copy(from).lerp(at, i / n * .8); puff(s, rand(.12, .2) + l * .012, { v: V(rand(-.1, .1), -.12, rand(-.1, .1)), life: rand(.4, .8), alpha: .2, lift: -.25, tint: frosty(.9), from: .4 }); } return at;
 }
 // What it does to something real there: ice grows on it.
 export function freezeOver(at) { const l = at.length(); s.copy(at).divideScalar(l); landed = madeOf(s); splinter(at, s.clone().negate(), Math.sqrt(l / 4.2)); if (landed === 'alive' || landed === 'leaves' || !shape.on) return; facing(s, n0); rime(at, n0, .42 + l * .038); }
-export function splinter(at, way, k = 1) { for (let i = 0; i < (calm ? 4 : 9); i++) spark({ pos: at, v: r3(1.6 * k).addScaledVector(way, rand(.8, 2.6) * k), life: rand(.2, .55), fall: 7, drag: 1.2, long: .014, wide: rand(.005, .011) * k, color: i % 2 ? [1.3, 1.9, 2.4] : [2.6, 3.4, 4.2] }); puff(at, .36 * k, { v: way.clone().multiplyScalar(.4 * k), life: .7, alpha: .5, lift: -.3, tint: [.8, .9, .98], from: .4 }); flare({ pos: at, size: .5 * k, kind: 1, life: .09, turn: rand(0, 3), color: [1.4, 2.6, 3.6] }); }
+export function splinter(at, way, k = 1) { for (let i = 0; i < (calm ? 4 : 9); i++) spark({ pos: at, v: r3(1.6 * k).addScaledVector(way, rand(.8, 2.6) * k), life: rand(.2, .55), fall: 7, drag: 1.2, long: .014, wide: rand(.005, .011) * k, color: i % 2 ? [1.3, 1.9, 2.4] : [2.6, 3.4, 4.2] }); puff(at, .36 * k, { v: way.clone().multiplyScalar(.4 * k), life: .7, alpha: .5, lift: -.3, tint: frosty(.95), from: .4 }); flare({ pos: at, size: .5 * k, kind: 1, life: .09, turn: rand(0, 3), color: [1.4, 2.6, 3.6] }); }
 export const chill = cold.chill, shock = cold.shock;
 // Draws the round leaving the gun. Everything it does to its target has already happened by the rules; this is the look of it.
 export function shotFrom(from, dist, dir, more) { setRay(dir); aimRay.at(dist, p); tracer(from, p, 95, more); }
@@ -274,6 +274,8 @@ export function rehearse(on) {
   for (const m of [...drones.map(d => d.mesh), ...pieces, ...bolts, ...nades]) { m.visible = on; m.position.set(0, 0, -6); } for (const w of pieces) w.heat.value = on ? 1 : 0;
   if (!on) { reset(); return; } explode(V(0, 0, -6)); mark('wall', V(0, 0, -4), V(0, 0, 1)); burst('soft', V(0, 0, -4), V(0, 0, 1)); stepMarks(.02); tracer(V(0, 0, -1), V(0, 0, -5), 95); puff(V(0, 0, -5), 1); beam(V(.3, -.3, -1), V(0, 0, -6)); boomLight.intensity = boltLight.intensity = 1; stepEffects(.02);
 }
+// The same for what is only seen in a room that has been measured.
+export function rehearseRoom() { const at = V(0, 0, -4), n = V(0, 0, 1); mark('wall', at, n); blacken(at, n, .5); rime(at, n, .5); burst('soft', at, n); arc(V(-.3, -.3, -1), at); cold.rehearse(true); explode(V(0, 0, -6)); stepMarks(.02); stepEffects(.02); }
 // Everything the radar and the arrows show, with angles from where the player looks: 0 ahead, clockwise. `edge`: for a drone outside
 // the view, the way to it on the screen, 0 up, clockwise; null when it is in view. The same lists are filled again for every picture.
 export const contacts = [], incoming = []; const spare = [];

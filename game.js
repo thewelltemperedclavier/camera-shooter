@@ -49,10 +49,10 @@ let noPeople = false; eyes.load(p => { if (!noPeople) loadText = `Loading people
 // What every level needs on top of that: the program that measures rooms, the machines, their sounds. It comes while the start screen
 // is up. Whoever taps before it is there waits for the rest with the camera on.
 let got = 0, notice = '';      // got: how much of it is here, in percent. notice: something the player has to know
-const tellHome = () => { $('msg').textContent = notice || (battle.state.loaded ? '' : ready ? `Loading, ${got}%. The first time, the game downloads 46 MB.` : 'Loading. The first time, the game downloads 46 MB.'); };
-const prepare = () => battle.load([Promise.all([sfx.loadMore(), sfx.loadDead()]).catch(e => console.warn('some sounds could not load', e))], v => { got = v; tellHome(); }).then(tellHome);
+const tellHome = () => { $('msg').textContent = notice || (battle.state.loaded ? '' : ready ? `Loading, ${got}%. The first time, the game downloads 48 MB.` : 'Loading. The first time, the game downloads 48 MB.'); };
+const prepare = () => battle.load([Promise.all([sfx.loadMore(), sfx.loadDead(), sfx.loadCold()]).catch(e => console.warn('some sounds could not load', e))], v => { got = v; tellHome(); }).then(tellHome);
 // All of it drawn once out of sight, so that nothing stutters when it first comes.
-let warmed = false; function warm() { if (warmed) return; warmed = true; const on = walls.shape.on; still(); battle.rehearse(true); walls.shape.on = true; film.present(true, performance.now(), .016, { rehearse: true, quiet: true }); battle.rehearse(false); walls.shape.on = on; }
+let warmed = false; function warm() { if (warmed) return; warmed = true; const on = walls.shape.on; still(); walls.shape.on = true; battle.rehearse(true); film.present(true, performance.now(), .016, { rehearse: true, quiet: true }); battle.rehearse(false); walls.shape.on = on; }
 
 // ---- best scores, kept on this phone
 const best = { get(n) { try { return +localStorage.getItem(LEVELS[n - 1].best) || 0; } catch { return 0; } }, set(n, v) { try { localStorage.setItem(LEVELS[n - 1].best, v); } catch { /* private mode */ } } };

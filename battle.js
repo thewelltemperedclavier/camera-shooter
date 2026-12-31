@@ -39,7 +39,7 @@ export const left = () => state.level.length - state.time;
 export function end() { state.phase = 'off'; state.boss = null; walls.shape.on = false; mood.scan = -1; clear(); }
 function clear() { breach.clear(); gates.clear(); floor.forget(); crowd = []; boarded = false; sun = 0; wantDark = flicker = 0; wantNight = state.night = state.flash = 0; bolt = 9; breach.night.uDawn.value = breach.night.uFlash.value = 0; dim(0); }
 // All of it drawn once out of sight, so nothing stutters the first time.
-export function rehearse(on) { foes.rehearse(on); breach.rehearse(on); gates.rehearse(on); dead.rehearse(on); if (!on) world.reset(); }
+export function rehearse(on) { if (on) world.rehearseRoom(); foes.rehearse(on); breach.rehearse(on); gates.rehearse(on); dead.rehearse(on); if (!on) world.reset(); }
 
 // In front only: what is played in is the part of the room they have shown most of, near where they started. Returns how many of its 10 parts
 // are measured.

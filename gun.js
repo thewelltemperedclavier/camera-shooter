@@ -1,7 +1,7 @@
 // The guns, the hands that hold them, and everything they do: sway, aim, recoil, reload, changing from one to another.
 import * as THREE from './vendor/three.module.js';
 import { near, gunLens, lens, stage, painted, bendingShadow, picture, model, room, calm, gunView, NEAR_GLSL, ROOM_GLSL, light, renderer } from './scene.js';
-import { UNIT, gunSmoke, gunFlare, rand } from './effects.js';
+import { stepEffects, frosty, UNIT, gunSmoke, gunFlare, rand } from './effects.js';
 import { lamp, view } from './film.js';
 import { ARMS, RIFLE, SHOTGUN, RAILGUN, LAUNCHER, ARCGUN, FREEZER } from './arms.js';
 import * as set from './wall.js';
@@ -88,7 +88,7 @@ float h(vec3 p) { p = fract(p * .3183099 + .1) * 17.; return fract(p.x * p.y * p
 float n3(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f); return mix(mix(mix(h(i), h(i + vec3(1., 0., 0.)), f.x), mix(h(i + vec3(0., 1., 0.)), h(i + vec3(1., 1., 0.)), f.x), f.y), mix(mix(h(i + vec3(0., 0., 1.)), h(i + vec3(1., 0., 1.)), f.x), mix(h(i + vec3(0., 1., 1.)), h(i + 1.), f.x), f.y), f.z); }
 void main() {
   vec3 N = normalize(vN), v = normalize(-vP); if (dot(N, v) < 0.) N = -N; float on = dot(N, v), f = .05 + .95 * pow(1. - on, 4.), cloud = n3(vAt * 14.), crack = smoothstep(.09, .0, abs(n3(vAt * 9. + 5.) - .5)); vec3 here = roomDiffuse(N) * .8 + roomDiffuse(-v) * .35;
-  vec3 c = here * mix(vec3(.42, .66, .82), vec3(.92, .97, 1.), clamp(cloud * .8 + crack * .6, 0., 1.)) + roomShine(v, N, .1) * f * 1.5; float a = clamp(.42 + cloud * .3 + f + crack * .2, 0., 1.); gl_FragColor = vec4(c * a, a); }`, CLEAR);
+  vec3 c = here * mix(vec3(.42, .66, .82), vec3(.92, .97, 1.), clamp(cloud * .8 + crack * .6, 0., 1.)) + roomShine(v, N, .1) * f * 1.5; c = mix(c, dot(c, vec3(.32, .54, .14)) * vec3(.62, .98, 1.32), .8); float a = clamp(.42 + cloud * .3 + f + crack * .2, 0., 1.); gl_FragColor = vec4(c * a, a); }`, CLEAR);
 
 const muzzle = new THREE.Object3D(); held.add(muzzle); muzzle.add(flashLight); flashLight.position.set(-.5, .9, 1.4);
 export async function load() {
@@ -111,7 +111,10 @@ export async function load() {
 // Puts another gun in the hands.
 export function use(i) { cur.g.visible = false; cur = rigs[i]; cur.g.visible = true; if (!cur.info) return; muzzle.position.set(...cur.info.muzzle); screen.position.y = screenY + (cur.info.screen ?? 0); flashLight.color.setRGB(...cur.feel.color); shotAge = 9; shownAmmo = null; renderer.shadowMap.needsUpdate = true; }
 // All of them at once, for the first picture, so the phone has everything prepared.
-export function rehearse(on) { for (const r of rigs) r.g.visible = on || r === cur; for (const s of shells) s.visible = on; }
+export function rehearse(on) {
+  if (on) { const at = new V3(0, 0, -1); gunSmoke(at, .1); gunFlare({ pos: at, size: .1 }); stepEffects(.01); }      // its smoke and its flash too, or they stutter the first time
+  for (const r of rigs) r.g.visible = on || r === cur; for (const s of shells) s.visible = on;
+}
 
 // ---- spent rounds: brass from the rifle, red shells from the shotgun
 const brass = painted({}, { nearby: true, color: new THREE.Color(.62, .36, .1), roughness: .26, metalness: 1 }), plastic = painted({}, { nearby: true, color: new THREE.Color(.46, .03, .02), roughness: .38, metalness: 0 }), turned = list => new THREE.LatheGeometry(list.map(([x, y]) => new THREE.Vector2(x, y)), 18);
@@ -153,12 +156,12 @@ const petals = () => 3 + (Math.random() * 4 | 0), FIRE = [
     for (let i = 0; i < (calm ? 1 : 5); i++) gunSmoke(p, rand(1.6, 2.8) * s, { v: new V3(rand(-1, 1), rand(.1, 1.2), rand(-6, -1.5)), life: rand(.7, 1.35), alpha: .46, bright: 1.05, tint: [.55, .54, .52] });
   },
   (p, s) => {
-    gunFlare({ pos: p, size: rand(3, 3.8) * s, kind: 1, turn: rand(-.5, .5), life: .12, color: [1.5, 1.4, 4.4] }); gunFlare({ pos: p, size: 3.4 * s, life: .15, color: [.34, .3, 1.3] }); gunFlare({ pos: p, size: .4 * s, grow: 5, kind: 2, life: .16, ease: 2, color: [.7, .65, 2.2] });
+    gunFlare({ pos: p, size: rand(3, 3.8) * s, kind: 1, turn: rand(-.5, .5), life: .12, color: [.95, .9, 3] }); gunFlare({ pos: p, size: 3 * s, life: .15, color: [.2, .18, .85] }); gunFlare({ pos: p, size: .4 * s, grow: 5, kind: 2, life: .16, ease: 2, color: [.7, .65, 2.2] });
     if (!calm) gunSmoke(p, rand(.9, 1.4) * s, { v: new V3(rand(-.6, .6), rand(.2, .9), rand(-2, -.5)), life: rand(.35, .6), alpha: .12, bright: 1.5, tint: [.6, .58, .75] });
   },
   (p, s) => {
     gunFlare({ pos: p, size: rand(1.8, 2.3) * s, kind: 1, turn: rand(0, 3), life: .07, color: [.8, 1.9, 2.7] }); gunFlare({ pos: p, size: 2.1 * s, life: .08, color: [.12, .4, .62] });
-    for (let i = 0; i < (calm ? 1 : 2); i++) gunSmoke(p, rand(1, 1.8) * s, { v: new V3(rand(-.7, .7), rand(-.5, .5), rand(-6, -2)), lift: -1.2, life: rand(.4, .8), alpha: .3, bright: 1.35, tint: [.72, .84, .95] });
+    for (let i = 0; i < (calm ? 1 : 2); i++) gunSmoke(p, rand(1, 1.8) * s, { v: new V3(rand(-.7, .7), rand(-.5, .5), rand(-6, -2)), lift: -1.2, life: rand(.4, .8), alpha: .3, bright: 1.35, tint: frosty(.85) });
   },
 ];
 export function shoot() {
@@ -204,7 +207,7 @@ export function draw(t, dt, { reload = 0, turn = { x: 0, y: 0 }, aiming = 0, dry
     if (!calm && !stow && power.value > .5 && Math.random() < dt * 3.5) { near.worldToLocal(muzzle.getWorldPosition(tmp)); tmp.x += rand(-.02, .02); tmp.y += rand(-.02, .02); gunFlare({ pos: tmp, size: rand(.5, 1) * UNIT, kind: 1, turn: rand(0, 3), life: rand(.05, .1), color: [1.2, 1.1, 3.4] }); }
   } else if (P.ice) {      // the freeze gun: cold air falls off its nozzle
     charge.value = 1.05; cells.value = (r > .4 ? 1 : r ? Math.max(0, full - r) : full) + .04; burst.value = Math.max(0, 1 - shotAge / .1) * .6;
-    if (!calm && !stow && (steam += dt * (shotAge < .4 ? 9 : 4)) > 1) { steam = 0; near.worldToLocal(held.localToWorld(tmp.set(rand(-.3, .3), rand(-.34, .1), rand(-5.95, -5.1)))); gunSmoke(tmp, rand(.8, 1.3) * UNIT, { v: new V3(rand(-.12, .12), rand(-.5, -.2), rand(-.1, .2)), lift: -.5, life: rand(.8, 1.4), alpha: .17, drag: .8, bright: 1.35, tint: [.74, .85, .95] }); }
+    if (!calm && !stow && (steam += dt * (shotAge < .4 ? 9 : 4)) > 1) { steam = 0; near.worldToLocal(held.localToWorld(tmp.set(rand(-.3, .3), rand(-.34, .1), rand(-5.95, -5.1)))); gunSmoke(tmp, rand(.8, 1.3) * UNIT, { v: new V3(rand(-.12, .12), rand(-.5, -.2), rand(-.1, .2)), lift: -.5, life: rand(.8, 1.4), alpha: .17, drag: .8, bright: 1.35, tint: frosty(.85) }); }
   } else if (P.glow) {      // the rail gun fills up again after every shot, and needs its battery for that
     charge.value = r ? r < .2 ? 1.05 : r < .64 ? Math.max(0, 1.05 - (r - .2) * 14) : (r - .64) / .3 * 1.05 : Math.min(1.05, shotAge / .98); cells.value = (r > .4 ? 1 : full) + .05; burst.value = Math.max(0, 1 - shotAge / .11);
     if (!calm && shotAge < 1 && (steam += dt * 14) > 1) { steam = 0; const i = Math.random() * 5 | 0; near.worldToLocal(held.localToWorld(tmp.set(rand(-.2, .2), .34, -4.12 - i * .55))); gunSmoke(tmp, rand(.7, 1.1) * UNIT, { v: new V3(rand(-.2, .2), rand(.7, 1.2), 0), life: rand(.4, .7), alpha: .2 * (1 - shotAge), drag: .8, bright: 1.4, tint: [.6, .68, .7] }); }

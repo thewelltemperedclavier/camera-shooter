@@ -133,4 +133,6 @@ export function stepEffects(time) {
 }
 // Loose things glance off a ball round the player, so nothing fills the whole view on its way down.
 export function keepOff(p, v, r) { const l = p.length(); if (l > r || l < .01) return; const into = p.dot(v) / l; if (into < 0) v.addScaledVector(p, -into * 1.5 / l); p.multiplyScalar(1 + (r - l) / l * .25); }
+// The colour of cold mist. It stays blue, however warm the lamps in the room are.
+export const frosty = (k = 1) => { const a = air.value, l = (a.r * .32 + a.g * .54 + a.b * .14) * k; return [l * .68 / Math.max(.001, a.r), l * .95 / Math.max(.001, a.g), l * 1.2 / Math.max(.001, a.b)]; };
 export { rand, Pool, OVER, put3, put4, air };
