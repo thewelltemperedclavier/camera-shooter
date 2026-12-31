@@ -1,5 +1,6 @@
 // Runs in the background: works out from a small copy of the camera picture how far away everything in it is, and puts that
 // together, look by look, into one map of the whole room round the player. Distances here are in metres.
+// It also tells what things are made of, so that a couch and a wall are hit differently. That is all it does on level 1.
 importScripts('engine.js?v=11');
 
 const W = 350, H = 196, CW = 200, CH = 112;                 // dots of the copy, and the coarser dots the model answers with
@@ -61,12 +62,14 @@ function align(n) {
   return [s, t];
 }
 const ratios = new Float32Array(4096), known1 = new Float32Array(4096), known2 = new Float32Array(4096), trust = new Float32Array(4096), miss = new Float32Array(4096), close = new Uint8Array(MW * MH);      // close: places that had a closer look
-function add(m, half, tall, people, closer = false, ox = 0, oy = 0) {
+function covered(m, half, tall, ox, oy, MW, MH) {      // the part of a map that a look shows: [left, top, how wide, bottom]
   const D = [0, 0, 0], ray = (X, Y) => { for (let i = 0; i < 3; i++) D[i] = m[i * 3] * X + m[i * 3 + 1] * Y - m[i * 3 + 2]; return D; }, mid = Math.atan2(-m[2], m[8]); let lo = 9, hi = -9, bottom = 9, top = -9;
   for (let i = 0; i <= 24; i++) for (const [X, Y] of [[i / 12 - 1, 1], [i / 12 - 1, -1], [1, i / 12 - 1], [-1, i / 12 - 1], [i / 12 - 1, 0]]) { ray(X * half + ox, Y * tall + oy); let a = Math.atan2(D[0], -D[2]) - mid; a = Math.atan2(Math.sin(a), Math.cos(a)); const e = Math.atan2(D[1], Math.hypot(D[0], D[2])); lo = Math.min(lo, a); hi = Math.max(hi, a); bottom = Math.min(bottom, e); top = Math.max(top, e); }
   for (const s of [1, -1]) { const z = m[5] * s, X = m[3] * s / -z, Y = m[4] * s / -z; if (z < 0 && Math.abs(X - ox) < half && Math.abs(Y - oy) < tall) { lo = -Math.PI; hi = Math.PI; if (s > 0) top = Math.PI / 2; else bottom = -Math.PI / 2; } }      // straight up or down is in view
-  if (hi - lo > 5.5) { lo = -Math.PI; hi = Math.PI; } const y0 = Math.max(0, Math.floor((bottom / Math.PI + .5) * MH) - 1), y1 = Math.min(MH, Math.ceil((top / Math.PI + .5) * MH) + 1), wide = hi - lo > 6 ? MW : Math.min(MW, Math.ceil((hi - lo) / 2 / Math.PI * MW) + 3), x0 = ((Math.floor(((mid + lo) / 2 / Math.PI + .5) * MW) - 1) % MW + MW) % MW;
-  const fx = W / 2 / half, fy = H / 2 / tall, skip = (px, py) => { for (const p of people) if (px > p[0] * W && px < p[2] * W && py > p[1] * H && py < p[3] * H) return true; return false; };
+  if (hi - lo > 5.5) { lo = -Math.PI; hi = Math.PI; } const y0 = Math.max(0, Math.floor((bottom / Math.PI + .5) * MH) - 1), y1 = Math.min(MH, Math.ceil((top / Math.PI + .5) * MH) + 1), wide = hi - lo > 6 ? MW : Math.min(MW, Math.ceil((hi - lo) / 2 / Math.PI * MW) + 3), x0 = ((Math.floor(((mid + lo) / 2 / Math.PI + .5) * MW) - 1) % MW + MW) % MW; return [x0, y0, wide, y1];
+}
+function add(m, half, tall, people, closer = false, ox = 0, oy = 0) {
+  const [x0, y0, wide, y1] = covered(m, half, tall, ox, oy, MW, MH), fx = W / 2 / half, fy = H / 2 / tall, skip = (px, py) => { for (const p of people) if (px > p[0] * W && px < p[2] * W && py > p[1] * H && py < p[3] * H) return true; return false; };
   // The model may judge the whole room a little larger or smaller from one look to the next. The part already known sets that right.
   let n = 0; const every = closer ? 5 : 7; for (let y = y0 + 3; y < y1 && n < 4096; y += every) for (let k = 3; k < wide && n < 4096; k += every) {
     const x = (x0 + k) % MW, i = y * MW + x; if (sure[i] < 90) continue; const X = lonS[x] * latC[y], Y = latS[y], Z = -lonC[x] * latC[y], cz = m[2] * X + m[5] * Y + m[8] * Z; if (cz > -.2) continue; const u = ((m[0] * X + m[3] * Y + m[6] * Z) / -cz - ox) * fx + W / 2, v = H / 2 - ((m[1] * X + m[4] * Y + m[7] * Z) / -cz - oy) * fy;
@@ -137,16 +140,47 @@ function adopt(x0, w, y0, y1) { for (let y = y0; y < y1; y++) { const r = y * GW
 const smaller = ({ x, y, w, h }) => { const y0 = y >> 2; return { x: x >> 2, y: y0, w: Math.min(GW, (w >> 2) + 2), h: Math.min(GH, (y + h >> 2) + 1) - y0 }; };
 const finish = part => { const p = smaller(part); clean(p.x, p.w, p.y, p.y + p.h); return { data: pack(part), faces: soft(p), small: p }; };
 
+// ---- what things are made of: another look at the same small copy. For each of 88 x 49 dots the model answers how likely each of 13
+// kinds of surface is. Looks add up in the small map. Then every place goes with the places round it that have its colour (and, once the
+// room is measured, its distance), which puts the edges where they are in the picture.
+let teller = null; const SORTS = 13, KW = 88, KH = 49, likely = new Float32Array(G * SORTS), tint = new Uint8Array(G * 3), told = new Uint8Array(G), codes = new Uint8Array(G).fill(255);
+const FAMILY = [0, 1, 1, 3, 4, 5, 5, 7, 7, 9, 10, 11, 12], sum = new Float32Array(SORTS), all = new Float32Array(SORTS);      // kinds that are easily mixed up count together first: wall and ceiling, couch and curtain, window and TV
+const ROUND = []; for (let y = -3; y <= 3; y++) for (let x = -3; x <= 3; x++) if (x * x + y * y < 12) ROUND.push([x, y, 1 / (1 + (x * x + y * y) * .12)]);
+const forget = () => { told.fill(0); codes.fill(255); };
+async function tell({ m, half, tall, people }) {
+  const t = performance.now(), tensor = new Tensor(input, [1, H, W, 3]), out = await teller.run([tensor]); tensor.delete(); const z = out[0].toTypedArray(); out[0].delete(); const [x0, y0, wide, y1] = covered(m, half, tall, 0, 0, GW, GH), fx = W / 2 / half, fy = H / 2 / tall; let light = 0; for (let i = 0; i < input.length; i += 303) light += input[i + 1]; light /= input.length / 303;
+  for (let y = y0; y < y1; y++) for (let k = 0; k < wide; k++) {
+    const x = (x0 + k) % GW, o = y * GW + x, cz = m[2] * gx[o] + m[5] * gy[o] + m[8] * gz[o]; if (cz > -.1) continue; const u = (m[0] * gx[o] + m[3] * gy[o] + m[6] * gz[o]) / -cz * fx + W / 2, v = H / 2 - (m[1] * gx[o] + m[4] * gy[o] + m[7] * gz[o]) / -cz * fy, e = Math.min(u, v, W - u, H - v) - 3; if (e <= 0) continue;
+    if (people.some(p => u > p[0] * W && u < p[2] * W && v > p[1] * H && v < p[3] * H)) continue;
+    const a = Math.max(0, Math.min(KW - 1.001, u * KW / W - .5)), b = Math.max(0, Math.min(KH - 1.001, v * KH / H - .5)), i = Math.floor(a), j = Math.floor(b), f = a - i, g = b - j, q = (j * KW + i) * SORTS, r = q + KW * SORTS, c1 = (1 - f) * (1 - g), c2 = f * (1 - g), c3 = (1 - f) * g, c4 = f * g; if (z[q + 12] > .5) continue;      // someone
+    const n = told[o], w = n ? Math.min(1, e / 24) * (n > 2 ? .3 : .45) : 1, to = o * SORTS; for (let s = 0; s < SORTS; s++) likely[to + s] += (z[q + s] * c1 + z[q + SORTS + s] * c2 + z[r + s] * c3 + z[r + SORTS + s] * c4 - likely[to + s]) * w;
+    const p = (Math.floor(v) * W + Math.floor(u)) * 3; for (let s = 0; s < 3; s++) tint[o * 3 + s] = input[p + s]; if (n < 9) told[o]++;
+  }
+  for (let y = y0; y < y1; y++) for (let k = 0; k < wide; k++) {
+    const x = (x0 + k) % GW, o = y * GW + x; if (!told[o]) continue; const r = tint[o * 3], g = tint[o * 3 + 1], b = tint[o * 3 + 2], far = seen[o] ? grid[o * 4] : 0; let n = 0, R = 0, B = 0; sum.fill(0); all.fill(0);
+    for (const [dx, dy, near_] of ROUND) { const Y = y + dy; if (Y < 0 || Y >= GH) continue; const q = Y * GW + (x + dx + GW & GW - 1); if (!told[q]) continue; const i = q * 3, dr = tint[i] - r, dg = tint[i + 1] - g, db = tint[i + 2] - b, e = (dr * dr + dg * dg + db * db) / 900; let w = near_ / (1 + e * e); if (far && Math.abs(grid[q * 4] - far) > far * .07) w *= .08; n += w; R += w * tint[i]; B += w * tint[i + 2]; for (let s = 0, p = q * SORTS; s < SORTS; s++) sum[s] += w * likely[p + s]; }
+    if (light > 60 && Math.max(r, g, b) < 42) { sum[1] *= .4; sum[2] *= .4; }      // walls are seldom black; TVs and dark furniture are
+    let top = 0, kind = 0, most = -1; for (let s = 0; s < SORTS; s++) { const F = FAMILY[s]; all[F] += sum[s]; if (all[F] > all[top]) top = F; } for (let s = 0; s < SORTS; s++) if (FAMILY[s] === top && sum[s] > most) { most = sum[s]; kind = s; }
+    if (kind === 3 && R > 36 * n && (R - B) / R > .3) kind = 13;      // a floor of a warm colour: boards
+    codes[o] = kind | Math.min(15, Math.floor(all[top] / n * 16)) << 4;
+  }
+  return performance.now() - t;
+}
+
+const fill = px => { for (let i = 0, o = 0; o < input.length; i += 4) { input[o++] = px[i]; input[o++] = px[i + 1]; input[o++] = px[i + 2]; } };
 async function look({ pixels: px, m, half, tall, people, closer, ox, oy }) {
-  for (let i = 0, o = 0; o < input.length; i += 4) { input[o++] = px[i]; input[o++] = px[i + 1]; input[o++] = px[i + 2]; }
   const t = performance.now(), tensor = new Tensor(input, [1, H, W, 3]), out = await model.run([tensor]); tensor.delete(); const z = out[0].toTypedArray(); for (let i = 0; i < depth.length; i++) depth[i] = 1 / Math.max(.15, Math.min(20, z[i])); out[0].delete();
   for (let x = 0; x < CW; x++) { depth[x] = depth[CW + x]; depth[(CH - 1) * CW + x] = depth[(CH - 2) * CW + x]; } for (let y = 0; y < CH; y++) { depth[y * CW] = depth[y * CW + 1]; depth[y * CW + CW - 1] = depth[y * CW + CW - 2]; }      // the outermost dots are never right
   const t1 = performance.now(); smooth(2 * half / CW, 2 * tall / CH, ox, oy); sharpen(px); const part = add(m, half, tall, people, closer, ox, oy); if (!part) return null; const done = finish(part); return { ...part, ...done, ms: [t1 - t, performance.now() - t1] };
 }
 onmessage = async ({ data: m }) => {
+  const give = (what, ...with_) => { if (m.pixels && what.last) { what.pixels = m.pixels; with_.push(m.pixels.buffer); } postMessage(what, with_); };
   try {
-    if (m.type === 'load') { const [file] = await start(.12, ['room.tflite.gz', .88]); model = await compile(file); blank(); postMessage({ type: 'ready' }); }
-    if (m.type === 'blank') { blank(); const part = { x: 0, y: 0, w: MW, h: MH }, done = finish(part), g = grid.slice(), s = seen.slice(); postMessage({ type: 'room', ...part, ...done, grid: g, seen: s, fresh: true }, [g.buffer, s.buffer, done.data.buffer, done.faces.buffer]); }
-    if (m.type === 'look') { const r = await look(m); if (!r) { postMessage({ type: 'nothing', pixels: m.pixels, id: m.id }, [m.pixels.buffer]); return; } const g = grid.slice(), s = seen.slice(); postMessage({ type: 'room', ...r, grid: g, seen: s, pixels: m.pixels, id: m.id }, [g.buffer, s.buffer, r.data.buffer, r.faces.buffer, m.pixels.buffer]); }
-  } catch (e) { postMessage({ type: 'failed', text: String(e?.stack || e) }); }
+    if (m.type === 'load' && m.what === 'kinds') { const [file] = await start(0, ['surfaces.tflite.gz', 0]); teller = await compile(file); postMessage({ type: 'telling' }); }
+    else if (m.type === 'load') { const [file] = await start(.12, ['room.tflite.gz', .88]); model = await compile(file); blank(); postMessage({ type: 'ready' }); }
+    if (m.type === 'blank') { forget(); if (!model) return; blank(); const part = { x: 0, y: 0, w: MW, h: MH }, done = finish(part), g = grid.slice(), s = seen.slice(); give({ type: 'room', ...part, ...done, grid: g, seen: s, fresh: true }, g.buffer, s.buffer, done.data.buffer, done.faces.buffer); }
+    if (m.type === 'look') {
+      fill(m.pixels); const kinds = m.kinds && teller; if (m.room) { const r = await look(m); if (!r) { give({ type: 'nothing', id: m.id, last: !kinds }); } else { const g = grid.slice(), s = seen.slice(); give({ type: 'room', ...r, grid: g, seen: s, id: m.id, last: !kinds }, g.buffer, s.buffer, r.data.buffer, r.faces.buffer); } }
+      if (kinds) { const ms = await tell(m), c = codes.slice(); give({ type: 'kinds', codes: c, ms, id: m.id, last: true }, c.buffer); } }
+  } catch (e) { postMessage({ type: 'failed', what: m.what ?? m.type, text: String(e?.stack || e) }); }
 };

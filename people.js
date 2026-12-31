@@ -4,6 +4,7 @@
 import * as THREE from './vendor/three.module.js';
 import { glance, busy, COPY, pictures } from './film.js';
 import { cam, look, learn } from './view.js';
+import { notice } from './matter.js';
 
 const Q = THREE.Quaternion, V3 = THREE.Vector3, V4 = THREE.Vector4;
 export const people = [];          // {id, q, l, t, r, b, vx, vy, hp, seen, downUntil}
@@ -22,7 +23,7 @@ export function load(onProgress) {
     worker.onmessage = ({ data: m }) => {
       if (m.type === 'loading') { parts[m.file] = m.part; onProgress(Math.min(99, Math.round(Object.values(parts).reduce((a, b) => a + b, 0) * 100))); }
       if (m.type === 'note') console.warn(m.text); if (m.type === 'failed') failed(m.text); if (m.type === 'ready') { clearTimeout(slow); settled = on = true; outlines = m.outlines; ok(); }
-      if (m.type === 'outline') gotOutline(m.mask); if (m.type === 'people') { pixels = m.pixels; found(m.people, m.moved); }
+      if (m.type === 'outline') gotOutline(m.mask); if (m.type === 'people') { pixels = m.pixels; found(m.people, m.moved, m.things); }
     };
     worker.postMessage({ type: 'load' });
   });
@@ -45,8 +46,8 @@ export function ask(now, hiding) {
 function place(p, q, out, now) { const age = Math.min(.25, Math.max(0, (cam.at - p.at) / 1000)); ray.set((p.l + p.r) / 2 + p.vx * age, (p.t + p.b) / 2 + p.vy * age, -1).applyQuaternion(p.q).applyQuaternion(inv.copy(q).invert()); return out.set(ray.x / -ray.z, ray.y / -ray.z, -ray.z); }
 
 const overlap = (a, b) => { const w = Math.min(a.r, b.r) - Math.max(a.l, b.l), h = Math.min(a.t, b.t) - Math.max(a.b, b.b); return w <= 0 || h <= 0 ? 0 : w * h / ((a.r - a.l) * (a.t - a.b) + (b.r - b.l) * (b.t - b.b) - w * h); };
-function found(list, moved) {
-  const job = away; away = null; if (!job || job.stale) { previous = null; return; } if (previous && moved) learn(moved, previous.at, job.at); previous = job;
+function found(list, moved, things = []) {
+  const job = away; away = null; if (!job || job.stale) { previous = null; return; } notice(things, job); if (previous && moved) learn(moved, previous.at, job.at); previous = job;
   const now = performance.now(), { q, f, fy } = job, fresh = list.map(d => ({ l: (d.x - .5) / f, r: (d.x + d.w - .5) / f, t: (.5 - d.y) / fy, b: (.5 - d.y - d.h) / fy })), pairs = [];
   for (const p of people) {      // the same people, moved to where they are in the new picture
     const dt = Math.max(.02, (job.at - p.at) / 1000), x = (p.l + p.r) / 2, y = (p.t + p.b) / 2, w = (p.r - p.l) / 2, h = (p.t - p.b) / 2; ray.set(x + p.vx * Math.min(.3, dt), y + p.vy * Math.min(.3, dt), -1).applyQuaternion(p.q).applyQuaternion(inv.copy(q).invert()); if (ray.z > -.2) continue;

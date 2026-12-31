@@ -18,10 +18,16 @@ const overlap = (a, b) => { const w = Math.min(a[0] + a[2], b[0] + b[2]) - Math.
 async function find(px, wide) {
   for (let y = 0, o = PAD * W * 3; y < H; y++) for (let i = y * wide * 4, end = i + W * 4; i < end; i += 4) { small[o++] = px[i]; small[o++] = px[i + 1]; small[o++] = px[i + 2]; }
   const input = new Tensor(small, [1, 320, 320, 3]), out = await finder.run([input]); input.delete(); const big = out[0].type.layout.dimensions[2] === 90 ? 0 : 1, sure = out[big].toTypedArray(), move = out[1 - big].toTypedArray(); out.forEach(t => t.delete());
-  const list = []; for (let i = 0, k = 0; i < N; i++, k += 90) if (sure[k] > SCORE) { const b = i * 4, w = box[b + 2] * Math.exp(move[b + 3]), h = box[b + 3] * Math.exp(move[b + 2]); list.push([box[b] + move[b + 1] * box[b + 2] - w / 2, box[b + 1] + move[b] * box[b + 3] - h / 2 - PAD, w, h, sure[k]]); }
+  const list = []; for (let i = 0, k = 0; i < N; i++, k += 90) if (sure[k] > SCORE) list.push([...where(i, move), sure[k]]);
   list.sort((a, b) => b[4] - a[4]); const kept = []; for (const c of list) if (kept.length < 8 && !kept.some(k => overlap(k, c) > .5)) kept.push(c);
-  return kept.map(([x, y, w, h, s]) => { const x0 = Math.max(0, x), y0 = Math.max(0, y), x1 = Math.min(W, x + w), y1 = Math.min(H, y + h); return { x: x0 / W, y: y0 / H, w: (x1 - x0) / W, h: (y1 - y0) / H, sure: s }; }).filter(p => p.w > .01 && p.h > .02);
+  things.length = 0; if (turn++ % 3 === 0) for (const [at, kind] of OTHERS) { let best = -1, most = .42; for (let i = 0, k = at; i < N; i++, k += 90) if (sure[k] > most) { most = sure[k]; best = i; } if (best >= 0) things.push({ kind, ...part([...where(best, move), most]) }); }
+  return kept.map(part).filter(p => p.w > .01 && p.h > .02);
 }
+const where = (i, move) => { const b = i * 4, w = box[b + 2] * Math.exp(move[b + 3]), h = box[b + 3] * Math.exp(move[b + 2]); return [box[b] + move[b + 1] * box[b + 2] - w / 2, box[b + 1] + move[b] * box[b + 3] - h / 2 - PAD, w, h]; };
+const part = ([x, y, w, h, s]) => { const x0 = Math.max(0, x), y0 = Math.max(0, y), x1 = Math.min(W, x + w), y1 = Math.min(H, y + h); return { x: x0 / W, y: y0 / H, w: (x1 - x0) / W, h: (y1 - y0) / H, sure: s }; };
+// Other things the same model knows, by their number in its list, and what they are made of: TV, laptop, microwave, oven, clock, fridge,
+// toaster, toilet, vase, plant, teddy bear, and cats and dogs, which are left alone. One of each per look is plenty.
+const OTHERS = [[71, 'screen'], [72, 'screen'], [77, 'screen'], [78, 'screen'], [84, 'glass'], [81, 'metal'], [79, 'metal'], [69, 'stone'], [85, 'stone'], [63, 'leaves'], [87, 'soft'], [16, 'alive'], [17, 'alive']], things = []; let turn = 0;
 
 // ---- the outline: how sure each of 256 x 256 dots is to be person, 0 to 255
 const crop = new Float32Array(CROP * CROP * 3);
@@ -60,6 +66,6 @@ onmessage = async ({ data: m }) => {
     if (m.type === 'load') { await load(); postMessage({ type: 'ready', outlines: !!tracer }); return; }
     const px = m.pixels, wide = m.wide ?? W, t = performance.now(), next = shrink(px, wide), moved = was && !m.fresh ? slide(was, next) : null; was = next;
     if (m.outline && tracer) { const mask = await trace(px, wide); postMessage({ type: 'outline', id: m.id, mask }, [mask.buffer]); }
-    const people = await find(px, wide); postMessage({ type: 'people', id: m.id, people, moved, ms: performance.now() - t, pixels: px }, [px.buffer]);
+    const people = await find(px, wide); postMessage({ type: 'people', id: m.id, people, things: things.slice(), moved, ms: performance.now() - t, pixels: px }, [px.buffer]);
   } catch (e) { postMessage({ type: 'failed', text: String(e?.stack || e), id: m.id }); }
 };

@@ -6,6 +6,7 @@
 import * as THREE from './vendor/three.module.js';
 import { renderer, target, light } from './scene.js';
 import { cam, fold } from './view.js';
+import { matter, arrived as madeArrived, forget as forgetMade, fresh as newKinds } from './matter.js';
 
 const V3 = THREE.Vector3, V4 = THREE.Vector4, MW = 2048, MH = 1024, GW = 512, GH = 256;
 export const COPY = { w: 350, h: 196 };                     // dots of the small copy of the camera picture that gets measured
@@ -14,24 +15,28 @@ export const uniforms = { uShape: { value: null }, uFacing: { value: null }, uSc
 export const GLSL = `uniform sampler2D uShape, uFacing; uniform float uScale;
 vec2 round_(vec3 d) { return vec2(atan(d.x, -d.z) * .15915494 + .5, asin(clamp(d.y, -1., 1.)) * .31830989 + .5); }\n`;
 
-let worker = null, loading = null, map = null, faces = null, grid = null, known = null, pixels = null, away = false, lastAsk = 0, took = 300, strips = [], nextId = 1;
-export function load(onProgress = () => {}) {
-  return loading ??= new Promise((ok, no) => {
-    const parts = {}, give = why => { worker?.terminate(); worker = null; loading = null; no(new Error(why)); }; try { worker = new Worker(new URL('surveyor.js?v=11', document.baseURI)); } catch (e) { give(String(e)); return; }
-    worker.onerror = e => give(e.message); let up = false;
-    worker.onmessage = ({ data: m }) => {
-      if (m.type === 'loading') { parts[m.file] = m.part; onProgress(Math.min(99, Math.round(Object.values(parts).reduce((a, b) => a + b, 0) * 100))); }
-      if (m.type === 'ready') { up = true; pixels = new Uint8Array(COPY.w * COPY.h * 4); map = target(MW, MH, { type: THREE.HalfFloatType, format: THREE.RedFormat, wrapS: THREE.RepeatWrapping }); faces = target(GW, GH, { type: THREE.UnsignedByteType, wrapS: THREE.RepeatWrapping }); for (const t of [map, faces]) renderer.initRenderTarget(t); uniforms.uShape.value = map.texture; uniforms.uFacing.value = faces.texture; worker.postMessage({ type: 'blank' }); }
-      if (m.type === 'nothing') { pixels = m.pixels; away = false; }
-      if (m.type === 'room') { arrived(m); if (m.fresh && !shape.ready) { shape.ready = true; while (strips.length) step(); ok(); } }
-      if (m.type === 'failed') { if (up) { console.warn('a measurement failed', m.text); away = false; pixels ??= new Uint8Array(COPY.w * COPY.h * 4); } else give(m.text); }
-    };
-    worker.postMessage({ type: 'load' });
-  });
+let worker = null, loading = null, telling = null, map = null, faces = null, grid = null, known = null, pixels = null, away = false, lastAsk = 0, took = 300, tookKinds = 150, lastKinds = -1e9, strips = [], nextId = 1;
+const parts = {}, wait = {};      // wait: who waits for the room model (`look` in what fails) and for the one that knows materials
+function open() {
+  if (worker) return; worker = new Worker(new URL('surveyor.js?v=11', document.baseURI)); worker.onerror = e => { worker = null; away = false; shape.ready = matter.on = false; const why = new Error(e.message); wait.room?.no(why); wait.kinds?.no(why); };
+  worker.onmessage = ({ data: m }) => {
+    if (m.type === 'loading') { parts[m.file] = m.part; wait.room?.say(Math.min(99, Math.round(Object.values(parts).reduce((a, b) => a + b, 0) * 100))); }
+    if (m.type === 'ready') { pixels ??= away ? null : new Uint8Array(COPY.w * COPY.h * 4); map = target(MW, MH, { type: THREE.HalfFloatType, format: THREE.RedFormat, wrapS: THREE.RepeatWrapping }); faces = target(GW, GH, { type: THREE.UnsignedByteType, wrapS: THREE.RepeatWrapping }); for (const t of [map, faces]) renderer.initRenderTarget(t); uniforms.uShape.value = map.texture; uniforms.uFacing.value = faces.texture; worker.postMessage({ type: 'blank' }); }
+    if (m.type === 'telling') { pixels ??= away ? null : new Uint8Array(COPY.w * COPY.h * 4); matter.on = true; wait.kinds.ok(); }
+    if (m.type === 'room') { arrived(m); if (m.fresh && !shape.ready) { shape.ready = true; while (strips.length) step(); wait.room.ok(); } }
+    if (m.type === 'kinds' && m.id === away) { tookKinds += (m.ms - tookKinds) * .4; lastKinds = performance.now(); madeArrived(m.codes); }
+    if (m.pixels) { pixels = m.pixels; away = false; }
+    if (m.type === 'failed') { const w = m.what === 'kinds' ? wait.kinds : m.what === 'load' ? wait.room : null; if (w) w.no(new Error(m.text)); else { console.warn('a measurement failed', m.text); away = false; pixels ??= new Uint8Array(COPY.w * COPY.h * 4); } }
+  };
 }
+const asked = (name, message, say) => new Promise((ok, no) => { wait[name] = { ok, no, say }; try { open(); worker.postMessage(message); } catch (e) { no(e); } });
+// The program that measures the room, for level 2.
+export const load = (onProgress = () => {}) => loading ??= asked('room', { type: 'load' }, onProgress).catch(e => { loading = null; throw e; });
+// The one that tells what things are made of, for both levels.
+export const loadKinds = () => telling ??= asked('kinds', { type: 'load', what: 'kinds' }).catch(e => { telling = null; throw e; });
 const drawn = new Uint16Array(MW * MH);      // the large picture of the distances, as the graphics chip has it
 function arrived(m) {
-  grid = m.grid; known = m.seen; for (let y = 0; y < m.h; y++) { const to = (m.y + y) * MW, from = y * m.w, n = Math.min(m.w, MW - m.x); drawn.set(m.data.subarray(from, from + n), to + m.x); if (n < m.w) drawn.set(m.data.subarray(from + n, from + m.w), to); } if (m.pixels) { pixels = m.pixels; if (m.id !== away) { away = false; return; } away = false; shape.looks++; took += (m.ms[0] + m.ms[1] - took) * .4; shape.ms = took; }
+  grid = m.grid; known = m.seen; for (let y = 0; y < m.h; y++) { const to = (m.y + y) * MW, from = y * m.w, n = Math.min(m.w, MW - m.x); drawn.set(m.data.subarray(from, from + n), to + m.x); if (n < m.w) drawn.set(m.data.subarray(from + n, from + m.w), to); } if (!m.fresh) { if (m.id !== away) return; shape.looks++; took += (m.ms[0] + m.ms[1] - took) * .4; shape.ms = took; }
   if (m.fresh) { strips.length = 0; floorAt = -1; } let n = 0; for (let i = GW * 80; i < GW * 180; i++) if (known[i]) n++; shape.seen = n / (GW * 100);
   const rows = Math.max(24, Math.floor(150000 / m.w)); for (let y = 0; y < m.h; y += rows) strips.push({ to: map, x: m.x, y: m.y + y, w: m.w, h: Math.min(rows, m.h - y), wide: MW, data: m.data, from: y * m.w, form: gl => gl.RED, type: gl => gl.HALF_FLOAT, n: 1 }); if (m.small) strips.push({ to: faces, ...m.small, wide: GW, data: m.faces, from: 0, form: gl => gl.RGBA, type: gl => gl.UNSIGNED_BYTE, n: 4 });      // handed to the graphics chip a bit at a time, one bit per drawn picture
 }
@@ -42,9 +47,10 @@ export function step() {
   gl.texSubImage2D(gl.TEXTURE_2D, 0, p.x, p.y, first, p.h, p.form(gl), p.type(gl), p.data, p.from * p.n); if (first < p.w) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, p.y, p.w - first, p.h, p.form(gl), p.type(gl), p.data, (p.from + first) * p.n); st.pixelStorei(gl.UNPACK_ROW_LENGTH, 0); st.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
 }
 // Forget the room, for a new round that may be played somewhere else.
-export function forget() { if (!worker || !shape.ready) return; away = false; closer.fill(0); strips.length = 0; shape.looks = shape.seen = 0; lastAsk = 0; shape.scale = uniforms.uScale.value = 2; worker.postMessage({ type: 'blank' }); }
+export function forget() { forgetMade(); lastKinds = -1e9; if (!worker) return; if (away) away = -1; if (!shape.ready) { worker.postMessage({ type: 'blank' }); return; } closer.fill(0); strips.length = 0; shape.looks = shape.seen = 0; lastAsk = 0; shape.scale = uniforms.uScale.value = 2; worker.postMessage({ type: 'blank' }); }
 
-// ---- asking for the next look. Often while much of what is in view is new, seldom after that: measuring takes a lot of work.
+// ---- asking for the next look. Often while much of what is in view is new, seldom after that: measuring takes a lot of work. On level 1
+// only what things are made of is asked for.
 const m3 = new THREE.Matrix4(), ray = new V3();
 const fresh = () => { let n = 0; for (let j = -2; j <= 2; j++) for (let i = -3; i <= 3; i++) { ray.set(i / 3.6 * cam.half, j / 2.6 * cam.half * cam.h / cam.w, -1).applyQuaternion(cam.q).normalize(); if (!known[cell(ray)]) n++; } return n / 35; };
 // A closer look measures a part of the picture, enlarged. It shows single shelves and the edges of a table. `closer` keeps when each
@@ -57,11 +63,12 @@ function nextPart(now) { let best = null, most = 6; for (const p of NEAR) { let 
 // copy(pixels, then, part): fetches a small copy of the camera picture, or of a part of it. people: boxes in it that hold someone.
 // tired: the phone has trouble keeping up, so closer looks are seldom.
 export function ask(now, copy, people, hurry = false, tired = false) {
-  const still = 1 - Math.abs(was.dot(cam.q)) < 4e-5; was.copy(cam.q); if (!shape.on || !shape.ready || away || !pixels) return;
-  const k = fresh(), near = k < .12 && still ? nextPart(now) : null, wait = k > .12 || near && hurry ? took * .6 : near ? Math.max(tired ? 1700 : 750, took * (tired ? 8 : 3.4)) : Math.max(1700, took * 7); if (now - lastAsk < wait) return;
+  const still = 1 - Math.abs(was.dot(cam.q)) < 4e-5; was.copy(cam.q); const room = shape.on && shape.ready; if (away || !pixels || !room && !matter.on || shape.on && !room) return;
+  const n = matter.on ? newKinds() : 0, k = room ? fresh() : 0, near = room && n < .3 && k < .12 && still ? nextPart(now) : null, kinds = matter.on && !near && (!room || n > .3 || now - lastKinds > 9000);
+  const wait = !room ? n > .15 ? Math.max(tired ? 700 : 160, tookKinds * (tired ? 5 : .8)) : Math.max(4500, tookKinds * 30) : k > .12 || n > .3 || near && hurry ? took * .6 : near ? Math.max(tired ? 1700 : 750, took * (tired ? 8 : 3.4)) : Math.max(1700, took * 7); if (now - lastAsk < wait) return;
   const px = pixels, id = nextId++, e = m3.makeRotationFromQuaternion(cam.q).elements, m = [e[0], e[4], e[8], e[1], e[5], e[9], e[2], e[6], e[10]], half = cam.half, tall = half * cam.h / cam.w; pixels = null; away = id;
   const look = near ? { half: half / 2, tall: tall / 2, ox: near[0] * half, oy: near[1] * tall, closer: true } : { half, tall, ox: 0, oy: 0, closer: false }, L = near ? .25 + near[0] / 2 : 0, B = near ? .25 + near[1] / 2 : 0, w = near ? .5 : 1; if (near) { people = people.map(([l, t, r, b]) => [(l - L) / w, (t - (1 - B - w)) / w, (r - L) / w, (b - (1 - B - w)) / w]); covers_(near, k => { closer[k] = now; }); }
-  if (copy(px, got => worker.postMessage({ type: 'look', id, pixels: got, m, people, ...look }, [got.buffer]), [L, B, w, w])) lastAsk = now; else { pixels = px; away = false; }
+  if (copy(px, got => worker.postMessage({ type: 'look', id, pixels: got, m, people, room, kinds, ...look }, [got.buffer]), [L, B, w, w])) lastAsk = now; else { pixels = px; away = false; }
 }
 // Stretch the room so that its far side is about DEEP metres away. Done once, when the round starts.
 export const DEEP = 16;

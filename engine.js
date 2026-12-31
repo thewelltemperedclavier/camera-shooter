@@ -13,10 +13,14 @@ async function get(file, share) {
   const r = await fetch(at); if (!r.ok) throw new Error(file + ' ' + r.status); if (box) box.put(at, r.clone()).catch(() => {}); const total = +r.headers.get('content-length') || 0; let got = 0;
   return unpack(r.body.pipeThrough(new TransformStream({ transform(c, to) { got += c.length; if (total) postMessage({ type: 'loading', file, part: share * Math.min(1, got / total) }); to.enqueue(c); } })));
 }
-// models: [file, share] each. Gives back their contents once the engine runs.
-async function start(engineShare, ...models) {
-  const name = WebAssembly.validate(new Uint8Array(NEWER)) ? 'litert_fast' : 'litert_plain', [program, ...files] = await Promise.all([get(name + '.wasm.gz', engineShare), ...models.map(m => get(...m))]);
+async function run(share) {
+  const name = WebAssembly.validate(new Uint8Array(NEWER)) ? 'litert_fast' : 'litert_plain', program = await get(name + '.wasm.gz', share);
   const at = URL.createObjectURL(new Blob([program], { type: 'application/wasm' })); self.Module = { locateFile: () => at, print() {}, printErr() {} };
-  await LiteRT.loadLiteRt('vendor/' + name + '.js'); URL.revokeObjectURL(at); return files;
+  await LiteRT.loadLiteRt('vendor/' + name + '.js'); URL.revokeObjectURL(at);
+}
+// models: [file, share] each. Gives back their contents once the engine runs. Can be called again for more models.
+let running = null;
+async function start(engineShare, ...models) {
+  if (running) postMessage({ type: 'loading', file: 'engine', part: engineShare }); running ??= run(engineShare).catch(e => { running = null; throw e; }); const [, ...files] = await Promise.all([running, ...models.map(m => get(...m))]); return files;
 }
 const compile = file => LiteRT.loadAndCompile(file, { accelerator: 'wasm' });
