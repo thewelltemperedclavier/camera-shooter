@@ -38,7 +38,6 @@ export function load(extra, onProgress) {
 // keep: the same room as the last round, so its measurements still hold
 export function begin(e, say, keep) {
   events = e; tell = say; walls.shape.on = true; keep = keep && walls.shape.looks > 2; if (!keep) walls.forget(); next = 0; Object.assign(state, { phase: keep ? 'play' : 'scan', time: 0, part: 0, boss: null, bossDown: false, dark: 0 }); scanFor = 0; looks = walls.shape.looks; pulse = -1; quiet = 0; wantDark = 0; overIn = 0; breach.clear(); dim(0);
-  if (!keep) say('Turn around slowly to scan your room', 4200);
 }
 export function end() { state.phase = 'off'; state.boss = null; walls.shape.on = false; breach.clear(); mood.scan = -1; dim(0); }
 // All of it drawn once out of sight, so nothing stutters the first time.

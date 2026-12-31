@@ -6,10 +6,12 @@ const { Tensor } = LiteRT, warn = console.warn; console.warn = (...a) => { if (!
 
 const NEWER = [0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 15, 1, 13, 0, 65, 1, 253, 15, 65, 2, 253, 15, 253, 128, 2, 11];      // a tiny program that only newer browsers accept; they get the faster files
 // share: how much of the whole wait this file is
+const unpack = async stream => new Uint8Array(await new Response(stream.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+const BOX = 'engine-1';      // where the phone keeps these files, so they are fetched once. Raise the number when one of them changes.
 async function get(file, share) {
-  const r = await fetch('vendor/' + file); if (!r.ok) throw new Error(file + ' ' + r.status); const total = +r.headers.get('content-length') || 0; let got = 0;
-  const counted = r.body.pipeThrough(new TransformStream({ transform(c, to) { got += c.length; if (total) postMessage({ type: 'loading', file, part: share * Math.min(1, got / total) }); to.enqueue(c); } }));
-  return new Uint8Array(await new Response(counted.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+  const at = 'vendor/' + file; let box = null; try { box = await caches.open(BOX); const kept = await box.match(at); if (kept) { const all = await unpack(kept.body); postMessage({ type: 'loading', file, part: share }); return all; } } catch { try { await box?.delete(at); } catch { box = null; } }
+  const r = await fetch(at); if (!r.ok) throw new Error(file + ' ' + r.status); if (box) box.put(at, r.clone()).catch(() => {}); const total = +r.headers.get('content-length') || 0; let got = 0;
+  return unpack(r.body.pipeThrough(new TransformStream({ transform(c, to) { got += c.length; if (total) postMessage({ type: 'loading', file, part: share * Math.min(1, got / total) }); to.enqueue(c); } })));
 }
 // models: [file, share] each. Gives back their contents once the engine runs.
 async function start(engineShare, ...models) {

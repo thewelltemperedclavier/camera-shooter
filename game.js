@@ -223,7 +223,7 @@ function frame(now) {
   if (g.reloadAt && now - g.reloadAt >= RELOAD) { g.reloadAt = 0; g.dry = false; g.rounds = MAG; ammo(); }
   if (firing && !g.reloadAt && now >= g.nextShot && g.rounds) shoot(now);
   if (!g.rounds) reload();
-  g.spread *= Math.exp(-dt * 9); text($('status'), fetching ? `Loading level 2, ${fetching}%` : display.boss ? 'Gunship' : loadText); overlay(now, t); const r = g.reloadAt ? Math.max(.001, (now - g.reloadAt) / RELOAD) : 0; if (r) gun.showAmmo(r > .62 ? MAG : 0, MAG, r < .62 ? r / .62 : 0);
+  g.spread *= Math.exp(-dt * 9); text($('status'), fetching ? `Loading level 2, ${fetching}%` : two.state.phase === 'scan' ? 'Turn around slowly to scan your room' : display.boss ? 'Gunship' : loadText); overlay(now, t); const r = g.reloadAt ? Math.max(.001, (now - g.reloadAt) / RELOAD) : 0; if (r) gun.showAmmo(r > .62 ? MAG : 0, MAG, r < .62 ? r / .62 : 0);
   gun.draw(t, dt, { reload: r, turn: view.turning, aiming: aiming ? 1 : 0, dry: g.dry || !g.rounds });
   const target = eyes.people.find(p => p.id === film.cutout.id); if (film.cutout.on && now - film.cutout.at > Math.max(500, eyes.pace() * 5)) film.cutout.on = false;
   film.mood.hurt = hurt; film.mood.low = Math.max(0, 1 - g.health / 45) * .9; film.mood.flash = calm ? 0 : Math.min(1, world.blastGlow());
