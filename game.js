@@ -50,7 +50,7 @@ let noPeople = false; eyes.load(p => { if (!noPeople) loadText = `Loading people
 // is up. Whoever taps before it is there waits for the rest with the camera on.
 let got = 0, notice = '';      // got: how much of it is here, in percent. notice: something the player has to know
 const tellHome = () => { $('msg').textContent = notice || (battle.state.loaded ? '' : ready ? `Loading, ${got}%. The first time, the game downloads 45 MB.` : 'Loading. The first time, the game downloads 45 MB.'); };
-const prepare = () => battle.load([sfx.loadMore().catch(e => console.warn('some sounds could not load', e))], v => { got = v; tellHome(); }).then(tellHome);
+const prepare = () => battle.load([Promise.all([sfx.loadMore(), sfx.loadDead()]).catch(e => console.warn('some sounds could not load', e))], v => { got = v; tellHome(); }).then(tellHome);
 // All of it drawn once out of sight, so that nothing stutters when it first comes.
 let warmed = false; function warm() { if (warmed) return; warmed = true; const on = walls.shape.on; still(); battle.rehearse(true); walls.shape.on = true; film.present(true, performance.now(), .016, { rehearse: true, quiet: true }); battle.rehearse(false); walls.shape.on = on; }
 

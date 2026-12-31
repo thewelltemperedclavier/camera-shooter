@@ -9,16 +9,17 @@ const clips = {}, voices = new Set(), rand = (a, b) => a + Math.random() * (b - 
 let ac = null, all, hands, around, daze;      // hands: the gun and what the player feels. around: the room, which steps back while the gun fires.
 
 const later = {}, once = name => (later[name] ??= load(name).catch(e => { later[name] = null; throw e; }));
-export const loadMore = () => once('sounds2'), loadHits = () => once('hits');      // the machines and the walls, and bullets on different things
+export const loadMore = () => once('sounds2'), loadHits = () => once('hits'), loadDead = () => once('sounds3');      // the machines and the walls, bullets on different things, and the night with the dead
 export async function load(set_ = 'sounds') {
   const file = name => fetch(new URL('art/' + name + '?v=16', document.baseURI)).then(r => { if (!r.ok) throw new Error(name + ' ' + r.status); return r; });
   const [map, data] = await Promise.all([file(set_ + '.json').then(r => r.json()), file(set_ + '.mp3').then(r => r.arrayBuffer())]);
   const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext, desk = new Offline(2, 1, 48000), tape = await new Promise((ok, no) => { desk.decodeAudioData(data, ok, no)?.catch?.(no); });
   const rate = tape.sampleRate, left = tape.getChannelData(0); let pip = 0; while (pip < rate * .19 && Math.abs(left[pip]) < .2) pip++;      // a pip at .05 s shows how far this phone's decoder is off
   const late = pip < rate * .19 ? pip - rate * .05 : 0;
-  for (const [name, [at, long]] of Object.entries(map)) {
-    const a = Math.max(0, Math.round(at * rate + late)), n = Math.round(long * rate), b = desk.createBuffer(2, n, rate);
-    for (const c of [0, 1]) b.copyToChannel(tape.getChannelData(Math.min(c, tape.numberOfChannels - 1)).subarray(a, a + n), c); clips[name] = b;
+  for (const [name, [at, long, one]] of Object.entries(map)) {      // one: what has a place in the room needs one channel only
+    const a = Math.max(0, Math.round(at * rate + late)), n = Math.round(long * rate), b = desk.createBuffer(one ? 1 : 2, n, rate); clips[name] = b;
+    if (one) { const out = b.getChannelData(0), l = tape.getChannelData(0), r = tape.getChannelData(tape.numberOfChannels - 1); for (let i = 0; i < n; i++) out[i] = ((l[a + i] || 0) + (r[a + i] || 0)) * .5; continue; }
+    for (const c of [0, 1]) b.copyToChannel(tape.getChannelData(Math.min(c, tape.numberOfChannels - 1)).subarray(a, a + n), c);
   }
 }
 // Must be called from a tap, or the phone stays silent.
@@ -102,22 +103,33 @@ export function gone(at) { for (const v of voices) if (v.at === at) cut(v); }   
 const HUM = { drone: ['rotor', 1, 4.5], dart: ['buzz', .55, 3.5], crawler: ['legs', .9, 4.5], rocket: ['rush', .8, 4], heavy: ['heavy', 1.1, 7] };
 // Every drone has its own rotors: higher when it comes closer or winds up, uneven when it is badly hit.
 function engine(d, dt, t, share) {
-  if (d.kind === 'zombie') return;
+  if (d.kind === 'zombie') { tread(d, dt); return; }
   let e = d.engine; if (e && !voices.has(e.fans)) e = d.engine = null; if (!d.alive) { if (e) { cut(e.fans); cut(e.sparks); d.engine = null; } return; }
   const at = d.pos, far = at.length() / span(), hum = HUM[d.kind] ?? HUM.drone; if (!e) { const fans = play(clips[hum[0]] ? hum[0] : 'rotor', { at, follow: true, loop: true, near: hum[2], fade: 1.15, gain: .001, from: rand(0, 1.4) }); if (!fans) return; e = d.engine = { fans, sparks: null, pace: rand(.93, 1.08), far, coming: 0, up: 0 }; }
   e.coming += ((dt ? (e.far - far) / dt : 0) - e.coming) * .3; e.far = far; e.up = Math.min(1, e.up + dt * 3); const worn = 1 - d.hp / d.full;
   e.fans.gain = e.up * (d.kind === 'heavy' ? 1 : share) * hum[1] * (1 - .2 * worn) * (d.kind === 'crawler' ? d.mode === 'run' ? 1 : .15 : 1); set(e.fans.rate, e.pace * (1 + Math.max(-.08, Math.min(.2, e.coming * .007)) + (d.charge ? .05 : 0) - worn * .07 + (worn > .5 ? .05 * Math.sin(t * 23) + .03 * Math.sin(t * 9.1) : 0)), t);
   if (worn > .3 && !e.sparks) e.sparks = play('strain', { at, follow: true, loop: true, from: rand(0, 1.8), gain: .5 }); if (e.sparks) e.sparks.gain = worn * .8;
 }
+// Bare feet on the floor: most shuffle, and one that runs is heard coming.
+function tread(z, dt) {
+  if (!z.alive || z.outside || z.act !== 'walk' || z.went < .12) return; const n = z.now; z.tread = (z.tread ?? Math.random()) + dt * 2 * n.speed / n.c.T; if (z.tread < 1) return; z.tread %= 1; const fast = z.went > 1.1;
+  if (z.strong) at2('body', z.pos, { gain: .5, rate: rand(.7, .8), near: 6 }); else if (!fast && Math.random() < .4) at2('drag', z.pos, { gain: .9, near: 4 }); else at2('foot', z.pos, { gain: fast ? 1.5 : .9, near: fast ? 6 : 4, rate: rand(.9, 1.1) });
+}
 // ---- walls that burst, and the machines that come through
-const at2 = (name, at, more) => { const n = counts[name] ??= Object.keys(clips).filter(k => k.replace(/\d+$/, '') === name && /\d$/.test(k)).length; return play(n ? any(name, n) : name, { at, rate: rand(.95, 1.05), ...more }); }, counts = {}; let bricksAt = 0, burstAt = 0;
+const at2 = (name, at, more) => { const n = counts[name] ||= Object.keys(clips).filter(k => k.replace(/\d+$/, '') === name && /\d$/.test(k)).length; return play(n ? any(name, n) : name, { at, rate: rand(.95, 1.05), ...more }); }, counts = {}; let bricksAt = 0, burstAt = 0, moanAt = 0, wind = null;
 export const more = {
   thump: (at, n) => at2('thump', at, { gain: .7 + n * .15, near: 7, fade: .4 }), breach: (at, big) => { at2('breach', at, { near: 8, fade: .4, rate: big ? rand(.8, .86) : rand(.95, 1.05) }); }, brick: (at, hard) => { if (!ac || ac.currentTime - bricksAt < .05) return; bricksAt = ac.currentTime; at2('brick', at, { gain: Math.min(1, .3 + hard * .1), rate: rand(.85, 1.2) }); },
   whine: at => at2('whine', at, { follow: true, near: 7 }), land: at => at2('land', at), jump: at => at2('jump', at), hiss: at => at2('hiss', at, { follow: true, near: 7 }), scurry: at => at2('scurry', at, { follow: true }),
   burst: at => { if (!ac || ac.currentTime - burstAt < .06) return; burstAt = ac.currentTime; at2('gunburst', at, { near: 7 }); }, rocket: at => at2('launch', at, { near: 7 }), blast: at => at2('blast', at, { near: 8, fade: .4 }),
   power: on => { play(on ? 'powerdown' : 'powerup'); if (on) play('switch', { wait: .55, pan: .2 }); }, scanned: () => play('scan', { rate: rand(.97, 1.03) }), mapped: () => play('mapped'), bossDown: () => play('cleared', { wait: 1.9 }),
   // the night with the dead
-  nightfall: () => {}, wave: last => {}, sunrise: () => {}, thunder: wait => {}, nail: at => {}, knock: (at, broke) => {}, plank: (at, hard) => {}, flesh: (at, skull) => {}, moan: at => {}, lunge: at => {}, torn: at => {}, dead: at => {}, thud: at => {}, claw: angle => {},
+  nightfall() { play('dusk'); wind = play('night', { loop: true, wait: 1.2, gain: .001 }); if (wind) { wind.loud.a = wind.loud.b = .001; set(wind.loud, .75, ac.currentTime + 1.2, 3); } },
+  sunrise() { cut(wind, 2.5); wind = null; play('dawn', { wait: .25 }); }, wave: last => { play(last ? 'wavelast' : 'wave', { wait: .1 }); }, thunder: wait => { play(any('thunder', 2), { wait, pan: rand(-.5, .5), gain: rand(.6, 1), rate: rand(.9, 1.05) }); },
+  nail: at => { at2('nail', at, { near: 7 }); at2('nail', at, { near: 7, wait: rand(.12, .16), gain: .55 }); }, knock: (at, broke) => { at2('bang', at, { near: 7, gain: rand(.75, 1.05) }); if (broke) at2('snap', at, { near: 7 }); }, plank: (at, hard) => at2('plank', at, { gain: Math.min(1, .35 + hard * .12), rate: rand(.88, 1.12) }),
+  flesh: (at, skull) => at2(skull ? 'skull' : 'flesh', at, { near: 7 }), torn: at => at2('torn', at, { near: 6 }), burn: at => at2('ash', at, { near: 5 }), claw: angle => play(any('claw', 3), { pan: Math.sin(angle) * .6 + .001 }),
+  moan(at, z) { if (!ac || ac.currentTime - moanAt < (z.strong ? .3 : .55)) return; moanAt = ac.currentTime; if (z.strong) at2('brute', at, { follow: true, near: 7, gain: .7, rate: rand(.82, .92) }); else at2('moan', at, { follow: true, gain: z.outside ? .6 : .9, rate: rand(.9, 1.1) * (z.size_ > 1 ? .96 : 1.04) }); },
+  lunge(at, z) { if (z.strong) at2('brute', at, { follow: true, near: 8 }); else if (z.act === 'climb' && z.gait.clip === 'run') at2('scream', at, { follow: true, near: 7 }); else if (z.act !== 'climb' || Math.random() < .5) at2('lunge', at, { follow: true, near: 6, rate: rand(.92, 1.08) }); },
+  dead: (at, z) => { if (z.strong) at2('brute', at, { near: 8, rate: rand(.66, .72) }); else if (!z.lost.head) at2('groan', at, { near: 6, gain: .9 }); }, thud: (at, strong) => { if (strong) play('bodybig', { at, near: 8 }); else at2('body', at, { gain: .9, near: 5 }); },
 };
 export const chargeBig = (at, time) => at2('charge2', at, { follow: true, near: 8, fade: .5, rate: 1, from: Math.max(0, (clips.charge2?.duration ?? 0) - time) });      // it ends as the core goes off
 

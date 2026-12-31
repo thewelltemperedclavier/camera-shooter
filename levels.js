@@ -18,7 +18,8 @@
 //
 // With waves, it is a night with the dead. The next wave comes when nobody is left of the last one, and after the last one the sun is up.
 // waves: come: how many of each: shamble, reach and drag are slow, run is fast, and the brute is large and hard to stop. every: seconds
-//   between two of them. hp: how much each takes (a rifle bullet takes 25, or 130 in the head). brute: how much the brute takes. hole: a way
+//   between two of them. hp: how much each takes (a rifle bullet takes 25, or 130 in the head). brute: how much the brute takes. apart: seconds between two of their
+//   strikes, whoever they come from. hole: a way
 //   in through a wall as well: true always, 'few' only where fewer than two windows were found.
 export const LEVELS = [
   {
@@ -44,12 +45,12 @@ export const LEVELS = [
     name: 'Infestation', note: 'The dead climb in through your windows', best: 'breach-best-infestation', foes: 'Zombies', ready: 'Room mapped. Night is falling', won: 'You made it to sunrise',
     survive: 1000, medals: [3500, 7000, 11000],
     waves: [
-      { come: { shamble: 2, reach: 1 }, every: 1.7, hp: 90 },
-      { come: { shamble: 3, reach: 1, drag: 1 }, every: 1.6, hp: 100, hole: 'few' },
-      { come: { shamble: 3, drag: 1, run: 2 }, every: 1.5, hp: 110 },
-      { come: { shamble: 3, reach: 1, run: 3 }, every: 1.4, hp: 120, hole: true },
-      { come: { shamble: 2, drag: 2, run: 5 }, every: 1.2, hp: 125 },
-      { come: { shamble: 2, run: 4, brute: 1 }, every: 1.4, hp: 130, brute: 1100 },
+      { come: { shamble: 2, reach: 1 }, every: 1.7, hp: 90, apart: 1.7 },
+      { come: { shamble: 3, reach: 1, drag: 1 }, every: 1.6, hp: 100, apart: 1.5, hole: 'few' },
+      { come: { shamble: 3, drag: 1, run: 2 }, every: 1.5, hp: 110, apart: 1.3 },
+      { come: { shamble: 3, reach: 1, run: 3 }, every: 1.4, hp: 120, apart: 1.1, hole: true },
+      { come: { shamble: 2, drag: 2, run: 5 }, every: 1.2, hp: 125, apart: .95 },
+      { come: { shamble: 2, run: 4, brute: 1 }, every: 1.4, hp: 130, apart: .9, brute: 1100 },
     ],
   },
 ];

@@ -15,4 +15,4 @@ Scripts that make the models and textures in `art/`. They run in Blender as a Py
 
 The hand shape under the gloves is the WebXR generic hand model, MIT licence, © 2019 Amazon.
 
-`sounds/` mixes the sounds: `python pack.py ../../art` makes every clip and packs them into three files: one with the guns and the drones, one with the bursting walls and the other machines, and one with bullets on different things (that one alone with `python pack.py ../../art hits`). It needs numpy, scipy, soundfile and ffmpeg, and the recordings named in the main readme, unpacked where `kit.py` says.
+`sounds/` mixes the sounds: `python pack.py ../../art` makes every clip and packs them into three files: one with the guns and the drones, one with the bursting walls and the other machines, and one with bullets on different things (that one alone with `python pack.py ../../art hits`). `python dead.py ../../art` makes the fourth, the night with the zombies. It needs numpy, scipy, soundfile and ffmpeg, and the recordings named in the main readme, unpacked where `kit.py` says.

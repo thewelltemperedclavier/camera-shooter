@@ -79,7 +79,7 @@ function hole() { return breach.breaches.length < 4 ? gates.dig(view(), field.ha
 const HEAVY = { gait: 'shamble', strong: true, big: 1.24 };
 function nextWave() {
   const L = state.level, w = L.waves[state.wave++]; crowd = []; for (const [kind, n] of Object.entries(w.come)) for (let i = 0; i < n; i++) crowd.push({ kind, when: (kind === 'run' ? .8 : kind === 'brute' ? .7 : 0) + rand(0, 1.1) }); crowd.sort((a, b) => a.when - b.when); state.size = state.left = crowd.length; waveFor = 0; pause = WAVES.pause; comeIn = .3;
-  if (!gates.gates.length || w.hole === true || w.hole === 'few' && gates.gates.length < 2) { const windows = gates.gates.length; if (hole()) comeIn = windows ? .6 : .2; } if (state.wave > 1 && Math.random() < .6) lightning(.55); events.wave(state.wave, state.wave === L.waves.length);
+  if (!gates.gates.length || w.hole === true || w.hole === 'few' && gates.gates.length < 2) { const windows = gates.gates.length; if (hole()) comeIn = windows ? .6 : .2; } dead.rules.apart = w.apart ?? 1; if (state.wave > 1 && Math.random() < .6) lightning(.55); events.wave(state.wave, state.wave === L.waves.length);
 }
 // Which way the next one comes: where few are waiting, and rather where the player looks.
 function gate() { let best = null, low = 99; for (const g of gates.gates) { const v = g.queue.length * 1.1 + Math.abs(wrap(Math.atan2(g.x, -g.z) - view())) * .35 + rand(0, 1.3); if (v < low) { low = v; best = g; } } return best; }
