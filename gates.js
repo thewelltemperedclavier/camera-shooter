@@ -42,14 +42,14 @@ function fit(cells, X0, X1, Y0, Y1) {
   if (w < .4 || h < .4 || fill < .42 || w / h > 7) return null; const floor = ground.y, sill = (y0 - floor) / U, top = (y1 - floor) / U; if (top < 1.15 || sill > 1.75) return null;
   // the opening itself: as large as the window, within what somebody can climb through
   let mid = (x0 + x1) / 2, W = clamp(w, LEAST.w, MOST.w), low = Math.max(0, sill), H = clamp(top - low, LEAST.h, low < .3 ? 2 : MOST.h); if (w > MOST.w) { const seen = D * Math.tan(wrap(Math.atan2(-n.x, n.z) - (hasMotion && field.half ? field.front : Math.atan2(d.x, -d.z)))) * -1; mid = clamp(Number.isFinite(seen) ? seen : mid, x0 + W * U / 2, x1 - W * U / 2); } if (top - low > H) low = low < .3 ? 0 : Math.max(low, Math.min(top - H, 1)); else if (top - low < H) low = Math.max(.35, (low + top - H) / 2);
-  const pos = V().copy(n).multiplyScalar(-D).addScaledVector(side, mid); pos.y = floor + (low + H / 2) * U; const far = pos.length(), real = Math.hypot(pos.x, pos.z) / U, turn = Math.atan2(pos.x, -pos.z), on = -n.dot(b.copy(pos).divideScalar(far));
-  if (real < 1.35 || real > 8.5 || on < .4 || !inside(pos, W * U / 2)) return null; return { pos, n: n.clone(), w: W * U / 2, h: H * U / 2, sill: low, far, real, turn, fill, good: Math.min(1, fill) + on * .6 - Math.abs(real - 3.4) * .14 - (sill > 1.3 ? .4 : 0) };
+  const pos = V().copy(n).multiplyScalar(-D).addScaledVector(side, mid); pos.y = floor + (low + H / 2) * U; x0 = Math.min(x0, mid - W * U / 2); x1 = Math.max(x1, mid + W * U / 2); y0 = Math.min(y0, floor + low * U); y1 = Math.max(y1, floor + (low + H) * U); const whole = { pos: V().copy(n).multiplyScalar(-D).addScaledVector(side, (x0 + x1) / 2).setY((y0 + y1) / 2), w: (x1 - x0) / 2, h: (y1 - y0) / 2, left: mid - W * U / 2 - x0, right: x1 - mid - W * U / 2, below: floor + low * U - y0, above: y1 - floor - (low + H) * U }; const far = pos.length(), real = Math.hypot(pos.x, pos.z) / U, turn = Math.atan2(pos.x, -pos.z), on = -n.dot(b.copy(pos).divideScalar(far));
+  if (real < 1.35 || real > 8.5 || on < .4 || !inside(pos, W * U / 2)) return null; return { pos, whole, n: n.clone(), w: W * U / 2, h: H * U / 2, sill: low, far, real, turn, fill, good: Math.min(1, fill) + on * .6 - Math.abs(real - 3.4) * .14 - (sill > 1.3 ? .4 : 0) };
 }
 // In front only: is all of it in the part of the room that is played in?
 const inside = (pos, half) => !(hasMotion && field.half) || Math.abs(wrap(Math.atan2(pos.x, -pos.z) - field.front)) < WIDE - Math.atan(half / Math.hypot(pos.x, pos.z)) * .7;
 
 // ---- boards: planks across the window, its frame, and the pieces when they break
-const MAX = 72, list = []; let wood = null; const M = new THREE.Matrix4(), S = V(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), basis = new THREE.Matrix4(), v = V();
+const MAX = 110, list = []; let wood = null; const M = new THREE.Matrix4(), S = V(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), basis = new THREE.Matrix4(), v = V();
 const real = { uReal: { value: 3 } };
 const WOOD = { id: 5, uniforms: real, vertex: 'uniform float uReal; varying vec3 vSize; vec3 sized() { return vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz)) / uReal; }\n', at: 'position * sized(); vSize = sized() * .5', pars: `varying vec3 vWall, vSize;
 float wh(vec2 p) { return fract(sin(dot(p, vec2(41.7, 289.3))) * 43758.5453); }
@@ -63,7 +63,7 @@ float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); r
 export function load() {
   if (wood) return; const g = new THREE.BoxGeometry(1, 1, 1, 7, 1, 1), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), k = Math.sin(x * 7.3) * .035 + Math.sin(x * 17.1) * .02; p.setY(i, p.getY(i) * (1 + k * Math.sign(p.getY(i))) + Math.sin(x * 4.1) * .03); p.setZ(i, p.getZ(i) + Math.sin(x * 3.3 + 1) * .12); } g.computeVertexNormals();
   wood = new THREE.InstancedMesh(g, painted({}, { color: new THREE.Color(1, 1, 1), roughness: .86, metalness: 0, look: WOOD }), MAX); wood.frustumCulled = false; wood.instanceMatrix.setUsage(THREE.DynamicDrawUsage); wood.visible = false; stage.add(wood); const tone = new THREE.Color();
-  for (let i = 0; i < MAX; i++) { list.push({ act: 'off', p: V(), q: new THREE.Quaternion(), size: V(), v: V(), w: V(), at: V(), turn: 0, jolt: 0, joltV: 0, hits: 0, gate: null }); wood.setColorAt(i, tone.setRGB(rand(.72, 1.08), rand(.7, 1.02), rand(.68, 1))); }
+  for (let i = 0; i < MAX; i++) { list.push({ act: 'off', p: V(), q: new THREE.Quaternion(), size: V(), v: V(), w: V(), at: V(), turn: 0, jolt: 0, joltV: 0, hits: 0, gate: null }); const k = rand(.74, 1.06); wood.setColorAt(i, tone.setRGB(k * rand(.985, 1.015), k * rand(.975, 1), k * rand(.95, .99))); }
 }
 const spare = () => { let o = list.find(l => l.act === 'off'); if (!o) { let old = -1; for (const l of list) if (l.act === 'lies' && l.age > old) { old = l.age; o = l; } } return o; };
 // One board on a gate. x, y: where on it, in game metres from its middle; out: how far in front of the wall; the rest in real metres
@@ -73,7 +73,7 @@ function fix(l) { const g = l.gate; l.p.copy(g.pos).addScaledVector(g.side, l.at
 // ---- the gates
 export const gates = [];
 class Gate {
-  constructor(kind, q, sill, w, h) { const U = ground.unit; Object.assign(this, { kind, q, pos: q.pos, n: q.n, side: q.side, high: q.high, w, h, sill, x: q.pos.x / U, z: q.pos.z / U, nx: q.n.x, nz: q.n.z, wide: w / U, tall: h / U, open: false, queue: [], climbing: null, planks: [], seed: rand(0, 9) }); const l = Math.hypot(this.nx, this.nz) || 1; this.nx /= l; this.nz /= l; this.turn = Math.atan2(this.nx, this.nz); this.sx = this.nz; this.sz = -this.nx; }
+  constructor(kind, q, pos, sill, w, h) { const U = ground.unit; Object.assign(this, { kind, q, pos, n: q.n, side: q.side, high: q.high, w, h, sill, x: pos.x / U, z: pos.z / U, nx: q.n.x, nz: q.n.z, wide: w / U, tall: h / U, open: false, queue: [], climbing: null, planks: [], seed: rand(0, 9) }); const l = Math.hypot(this.nx, this.nz) || 1; this.nx /= l; this.nz /= l; this.turn = Math.atan2(this.nx, this.nz); this.sx = this.nz; this.sz = -this.nx; }
   get room() { return this.wide > .5 ? 2 : 1; }      // how many can stand at it side by side
   get nailed() { return this.planks.filter(l => l.act === 'nailed').length; }
   // A blow from outside, by somebody this far along the opening (real metres) and about this high above the floor.
@@ -95,8 +95,11 @@ function splinters(at, way, n, hard) { const U = ground.unit; for (let i = 0; i 
 
 // Boards up a window. w: from windows().
 export function board(w, events) {
-  const q = pane({ d: V().copy(w.pos).normalize(), far: w.pos.length(), n: w.n }, w.w, w.h, events), U = ground.unit, g = new Gate('window', q, w.sill, w.w, w.h), W = g.wide, H = g.tall; gates.push(g); real.uReal.value = U; wood.visible = true;
+  const o = w.whole, q = pane({ d: V().copy(o.pos).normalize(), far: o.pos.length(), n: w.n }, o.w, o.h, events), U = ground.unit, g = new Gate('window', q, w.pos, w.sill, w.w, w.h), W = g.wide, H = g.tall; gates.push(g); real.uReal.value = U; wood.visible = true;
   for (const y of [-1, 1]) nail(g, 0, y * (w.h + .035 * U), .012, W * 2 + .2 + (y < 0 ? .12 : 0), .085, y < 0 ? .11 : .06, 0, 'frame'); for (const x of [-1, 1]) nail(g, x * (w.w + .035 * U), 0, .01, H * 2 + .1, .085, .055, PI / 2, 'frame');
+  // what is left of a larger window round it is boarded up as well, for good
+  const more = (x, y, wide, high) => { if (wide < .16 || high < .16) return; const n = clamp(Math.round(high / .3), 1, 6); for (let i = 0; i < n; i++) nail(g, x * U + rand(-.03, .03) * U, (y - high / 2 + (i + .5) / n * high) * U, .04 + (i % 2) * .008, wide + rand(.06, .16), rand(.115, .165), rand(.02, .028), rand(-.06, .06) / Math.max(1, wide), 'frame'); };
+  const l = Math.min(2.2, o.left / U), r = Math.min(2.2, o.right / U), under = o.below / U, over = Math.min(.9, o.above / U); more(-W - l / 2, 0, l, H * 2); more(W + r / 2, 0, r, H * 2); more((r - l) / 2, -H - under / 2, W * 2 + l + r, under); more((r - l) / 2, H + over / 2, W * 2 + l + r, over);
   const N = clamp(Math.round(H * 2 / .235), 3, 7); for (let i = 0; i < N; i++) { const l = nail(g, rand(-.05, .05) * U, (-H + (i + .5) / N * H * 2 + rand(-.025, .025)) * U, .055 + (i % 2) * .008, W * 2 + rand(.22, .42), rand(.115, .165), rand(.02, .028), rand(-.075, .075) * (i % 3 ? 1 : 1.9)); if (l) g.planks.push(l); }
   if (H > .5 && W > .4) { const l = nail(g, 0, rand(-.1, .1) * U, .088, Math.min(Math.hypot(W, H) * 2, W * 2.5) * .92, .125, .024, (Math.random() < .5 ? -1 : 1) * Math.min(.62, Math.atan(H / W) * .8)); if (l) g.planks.push(l); }
   return g;
@@ -104,7 +107,7 @@ export function board(w, events) {
 // A hole in a wall, low enough to get through. `then(gate)` runs when it is open.
 export function dig(turn, spread, events, then, time = 2.8) {
   const U = ground.unit, half = .8, at = find(turn, spread, half * U, to => { const D = Math.max(1.2, wall(to)), up = Math.random() < .7 ? rand(.86, 1) : rand(1, 1.5); return Math.atan2(up - ground.eye, D); }); if (!at) return null;
-  const q = begin(at, half * U, events, null, time, { night: true }), sill = Math.max(0, (q.pos.y - ground.y) / U - half * .93), g = new Gate('hole', q, sill, half * U * .8, half * U * .9); q.then = () => { g.open = true; then?.(g); }; gates.push(g); while (gates.length > 3) gates.shift(); return g;
+  const q = begin(at, half * U, events, null, time, { night: true }), sill = Math.max(0, (q.pos.y - ground.y) / U - half * .93), g = new Gate('hole', q, q.pos, sill, half * U * .8, half * U * .9); q.then = () => { g.open = true; then?.(g); }; gates.push(g); while (gates.length > 3) gates.shift(); return g;
 }
 export function clear() { gates.length = 0; for (const l of list) l.act = 'off'; if (wood) { wood.visible = false; wood.userData.set = false; } }
 

@@ -54,7 +54,7 @@ vec3 shine(vec3 c, vec3 P, vec3 N, vec3 d, float far) {      // c: light from th
   vec3 skin = min(c / (uMean * 2.4 + .035), vec3(1.)), add = vec3(0.), air = uFogColor; float shadow = 1., mist = misty(P, far);
   for (int i = 0; i < ${SHADES}; i++) { if (i >= uShadeN) break; vec4 e = uShade[i]; float r = abs(e.w); vec3 L = e.xyz - P; float q = dot(L, L); shadow *= 1. - min(.72, r * r / (q + r * r * .25) * max(0., dot(N, L) / sqrt(q) * .85 + .1) * .8); if (e.w > 0. && N.y > .2 && L.y > 0.) { float w = r * (.8 + L.y * .22); shadow *= 1. - .55 * exp(-dot(L.xz, L.xz) / (w * w)) / (1. + L.y * .28) * N.y; } }
   c *= shadow; vec3 night = vec3(dot(c, vec3(.2126, .7152, .0722))) * vec3(.42, .6, 1.) * .045 + c * .012; c = mix(c, night, uDark);
-  if (uNight > 0.) { float l = dot(c, vec3(.2126, .7152, .0722)); c = mix(c, vec3(l) * vec3(.115, .175, .29) + c * .045, uNight); }
+  if (uNight > 0.) { float l = dot(c, vec3(.2126, .7152, .0722)); skin *= mix(1., .38, smoothstep(uMean * 1.5, uMean * 4., l) * uNight); float n = .6 * l / (l + uMean * 1.5); c = mix(c, vec3(n) * vec3(.115, .175, .29) + c * (.05 / (1. + l / uMean)), uNight); }
   if (uTorch.w > 0.) { float m = dot(d, uTorch.xyz), k = smoothstep(.915, .985, m) * .75 + smoothstep(.975, .998, m) * .7 + smoothstep(.6, .95, m) * .05; vec3 beam = vec3(1., .95, .86) * k * uTorch.w / (.8 + far * far / (uScale * uScale) * .09); add += beam * max(.12, dot(N, -d)); air += beam * .075; }
   for (int i = 0; i < ${GLOWS}; i++) { if (i >= uGlowN) break; vec3 L = uGlow[i].xyz - P; float q = dot(L, L); vec3 g = uGlowColor[i] * uGlow[i].w / (1. + q); add += g * max(0., dot(N, L) / sqrt(q) * .86 + .14); air += g * .09; }
   return mix(c + skin * add, air, mist); }
