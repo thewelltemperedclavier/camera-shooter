@@ -63,7 +63,7 @@ export function spawn(spread, fireEvery, hp) {
   const d = drones.find(q => !q.alive); if (!d) return;
   const h = yaw(), side = Math.random() < .5 ? -1 : 1;
   if (!hasMotion) spread = .16;                       // without motion the view can't turn, so keep them in front
-  Object.assign(d, { alive: true, doomed: 0, hp, full: hp, yaw: -fold(-h - side * rand(spread * .3, spread), .26), pitch: hasMotion ? rand(.02, .34) : rand(-.02, .2), goalDist: rand(5, 8), away: 26, phase: rand(0, 6), sway: rand(.05, .13), speed: rand(.7, 1.3), fireEvery, fireIn: rand(1.8, 3), charge: 0, sore: 0, leak: 0, kickX: 0, kickZ: 0, brain: null });
+  Object.assign(d, { alive: true, doomed: 0, hp, full: hp, yaw: -fold(-h - side * rand(spread * .3, spread), .42), pitch: hasMotion ? rand(.02, .34) : rand(-.02, .2), goalDist: rand(5, 8), away: 26, phase: rand(0, 6), sway: rand(.05, .13), speed: rand(.7, 1.3), fireEvery, fireIn: rand(1.8, 3), charge: 0, sore: 0, leak: 0, kickX: 0, kickZ: 0, brain: null });
   d.home = d.yaw; place(d, d.pos); if (d.mesh) d.mesh.visible = true; return d;
 }
 

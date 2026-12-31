@@ -3,7 +3,7 @@
 import * as THREE from './vendor/three.module.js';
 import { renderer, calm } from './scene.js';
 import { onScreen, view } from './film.js';
-import { size as page } from './view.js';
+import { size as page, WIDE } from './view.js';
 
 const MAX = 220, box = new Float32Array(MAX * 4), form = new Float32Array(MAX * 4), ink = new Float32Array(MAX * 4); let n = 0;
 const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
@@ -28,7 +28,7 @@ void main() {
   else if (kind < 6.5) { float t = fract(atan(p.x, -p.y) / 6.2831853 + 1.), R = vHalf.x * .92, d = a > 0. ? abs(r - vHalf.x) - a : abs(r - R) - vHalf.x * .05; float cut = a > 0. ? step(.09, abs(fract(t * 4. + .5) - .5)) : 1.; c = over(flat_(vInk.rgb, on(d) * step(t, b) * cut), vec4(0., 0., 0., a > 0. ? .3 * on(d - 1.) * cut * step(t, b) : 0.)) * vInk.a; }      // a ring that fills up; with a line width in a it is a broken circle
   else if (kind < 7.5) { float R = vHalf.x - 4.7, t = atan(p.x, -p.y), k = clamp(r / R, 0., 1.); c = vec4(vec3(.043, .063, .059) * .5, .5) * on(r - R); float cone = clamp((b - abs(t)) * max(r, 1.) / uPx + .5, 0., 1.) * on(r - R); c = over(flat_(vInk.rgb, cone * mix(.42, .08, k)), c);
     c = over(flat_(vInk.rgb, .25 * on(abs(r - R * .5) - .35)), c); c = over(flat_(vInk.rgb, .82 * on(abs(r - R) - .5)), c); float s = (t - a) / .26179939, i = floor(s + .5), w = abs(s - i) * .26179939 * r, big = step(abs(mod(i + .5, 6.) - .5), .1); c = over(flat_(mix(vInk.rgb, vec3(.92, 1., .98), big), mix(.56, 1., big) * on(max(w - .5, abs(r - R + mix(1.5, 0., big)) - mix(1.5, 3., big)))), c); }      // the radar's dial
-  else if (kind > 8.5) { float R = vHalf.x - 4.7; c = over(flat_(vInk.rgb, .6 * on(abs(p.y) - .5) * on(r - R)), vec4(vec3(.043, .063, .059) * .62, .62) * on(r - R) * on(-p.y)) * vInk.a; }      // the half of the radar nothing comes from
+  else if (kind > 8.5) { float R = vHalf.x - 4.7, shut = -p.y * ${Math.sin(WIDE).toFixed(4)} - abs(p.x) * ${Math.cos(WIDE).toFixed(4)}; c = over(flat_(vInk.rgb, .6 * on(abs(shut) - .5) * on(r - R)), vec4(vec3(.043, .063, .059) * .62, .62) * on(r - R) * on(shut)) * vInk.a; }      // the part of the radar nothing comes from
   else { p.x += p.y * .2493; float d = rect(p, vHalf), full = step(vHalf.y - p.y, a * vHalf.y * 2.); c = mix(vec4(0., 0., 0., .5), vec4(vInk.rgb, 1.), full) * on(d) * vInk.a; }      // one piece of the health bar
   if (c.a < .003) discard; gl_FragColor = c; }` }));
 mesh.frustumCulled = false; const scene = new THREE.Scene(), eye = new THREE.Camera(); scene.add(mesh); scene.matrixWorldAutoUpdate = false;
@@ -78,6 +78,6 @@ export function draw(s, dt) {
   // radar: the player in the middle, always facing up. The rim turns with the phone, like a compass.
   const q = at.radar, R = q.r - 4.7, REACH = 9; put(DIAL, q.x, q.y, q.r, q.r, 0, s.yaw, s.sees, INK.glass); if (s.front !== null) put(SHUT, q.x, q.y, q.r, q.r, s.front, 0, 0, INK.glass); const blip = (o, h, w, turn, c, alpha) => { const d = Math.min(1, o.dist / REACH) * (R - 4); put(turn === null ? DOT : BAR, q.x + Math.sin(o.angle) * d, q.y - Math.cos(o.angle) * d, h, turn === null ? h : w, turn ?? 0, 0, .3, c, alpha); };
   for (const p of s.people) blip(p, 2, 2, 0, INK.white, p.down ? .35 : 1); for (const d of s.contacts) { if (d.hot) blip(d, 5.6 + Math.sin(s.t * 14) * .8, 0, null, INK.harm, .45); blip(d, 3, 3, Math.PI / 4, d.hot ? INK.harm : INK.signal, 1); } for (const d of s.incoming) blip(d, 1.7, 0, null, INK.amber, 1); put(ARROW, q.x, q.y, 3.4, 4, 0, .3, 0, INK.white);
-  if (s.scan) for (let i = 0; i < 24; i++) { const w = (i + .5) / 24 * Math.PI * 2 - Math.PI + s.yaw, o = R * .82; if (s.front !== null && Math.cos(w - s.front) < 0) continue; put(BAR, q.x + Math.sin(w) * o, q.y - Math.cos(w) * o, 5, s.scan[i] ? 3.4 : 1, w, 0, 0, s.scan[i] ? INK.signal : INK.glass, s.scan[i] ? 1 : .4); }
+  if (s.scan) for (let i = 0; i < 24; i++) { const w = (i + .5) / 24 * Math.PI * 2 - Math.PI + s.yaw, o = R * .82; if (s.front !== null && Math.cos(w - s.front) < Math.cos(WIDE)) continue; put(BAR, q.x + Math.sin(w) * o, q.y - Math.cos(w) * o, 5, s.scan[i] ? 3.4 : 1, w, 0, 0, s.scan[i] ? INK.signal : INK.glass, s.scan[i] ? 1 : .4); }
   g.instanceCount = n; for (const b of slots) { b.clearUpdateRanges(); b.addUpdateRange(0, n * 4); b.needsUpdate = true; } renderer.setRenderTarget(null); renderer.render(scene, eye);
 }
