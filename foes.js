@@ -1,0 +1,187 @@
+// The machines of level 2. They live in the real room: scouts hide behind its furniture and lean out to shoot, darts swarm and dive,
+// crawlers run over its walls and jump, and a gunship breaks in at the end. Distances are in stretched metres, see shape.js.
+import * as THREE from './vendor/three.module.js';
+import { stage, painted, picture, model, light, calm } from './scene.js';
+import { Foe, addPieces, fling, explode, bolt, spawn, yaw, yawTo, r3, shineAt } from './world.js';
+import { shape, reach, facing, cover, toward, isKnown } from './shape.js';
+import { shade, wave } from './film.js';
+import { look } from './view.js';
+import { flare, puff, spark, sparks, rand } from './effects.js';
+
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), UP = V(0, 1, 0), M4 = THREE.Matrix4, Q4 = THREE.Quaternion;
+const a = V(), b = V(), c = V(), d = V(), e = V(), m = new M4(), q = new Q4(), dir = V();
+const smooth = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); }, clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+export let ready = false; let G = null, skin = null;
+
+const lit = u => new THREE.ShaderMaterial({ uniforms: { c: u }, vertexShader: 'varying vec3 vN, vP; void main() { vec4 p = modelViewMatrix * vec4(position, 1.); vP = p.xyz; vN = normalMatrix * normal; gl_Position = projectionMatrix * p; }', fragmentShader: 'varying vec3 vN, vP; uniform vec3 c; void main() { float f = max(0., dot(normalize(vN), normalize(-vP))); gl_FragColor = vec4(c * (.35 + .9 * f * f), 1.); }' });
+export async function load() {
+  const [g, base, orm, normal] = await Promise.all([model('foes.bin'), picture('foes_base', { color: true }), picture('foes_orm'), picture('foes_normal')]); G = g.parts; const maps = { base, orm, normal }; skin = painted(maps, {});
+  for (const x of darts) x.build(); for (const x of crawlers) x.build(); for (const x of rockets) x.build(); heavy.build();
+  for (const [name, geo] of [['femurs', G.femur], ['tibias', G.tibia]]) { const i = legs[name] = new THREE.InstancedMesh(geo, skin, crawlers.length * 6); i.frustumCulled = false; i.count = 0; i.instanceMatrix.setUsage(THREE.DynamicDrawUsage); stage.add(i); }
+  addPieces(10, o => painted(maps, o), G.crawler); ready = true;
+}
+const part = (name, material) => new THREE.Mesh(G[name], material), hide = x => { x.visible = false; stage.add(x); return x; };
+
+// ---- finding a way through the room
+// Somewhere free in the room round a direction: not closer than `lo`, not further than `hi`, and clear of what is there.
+export function freeSpot(turn, spread, lo, hi, out, up = [-.02, .36]) {
+  let best = 0; for (let i = 0; i < 10; i++) { toward(turn + rand(-spread, spread), rand(up[0], up[1]), dir); const far = reach(dir) - .95; if (far > best) { best = far; out.copy(dir).multiplyScalar(clamp(rand(lo, hi), 1.5, Math.max(1.5, far))); } if (far > lo) break; } return out;
+}
+const view = () => -yaw();      // where the player looks, turned to the right, as shape.js counts
+const angle = (x, y) => Math.abs(Math.atan2(Math.sin(x - y), Math.cos(x - y)));
+
+// ---- scouts, from world.js, with a mind of their own here
+export function scout(from, fireEvery, hp) {
+  const s = spawn(1, fireEvery, hp); if (!s) return null; s.pos.copy(from); s.mind = { mode: 'enter', left: rand(1.1, 1.6), v: V(), goal: freeSpot(-yawTo(from), .5, 3, 6.2, V()), hide: null }; s.lean = { x: 0, y: 0 }; s.brain = think; s.fireIn = rand(2.2, 3.4); return s;
+}
+function think(s, dt, t) {
+  const k = s.mind; k.left -= dt;
+  if (k.left < 0) {
+    if (k.mode === 'hide') { place(k.hide, -1, k.goal); k.mode = 'peek'; k.left = rand(2.3, 3.2); s.fireIn = Math.min(s.fireIn, rand(1.15, 1.5)); }
+    else {
+      const here = -yawTo(s.pos), list = cover(performance.now()).filter(x => angle(x.turn, here) < 1.1 && angle(x.turn, view()) < 1.5); k.hide = Math.random() < .68 && list.length ? list[Math.floor(Math.random() * list.length)] : null;
+      if (k.hide) { place(k.hide, 1, k.goal); k.mode = 'hide'; k.left = rand(1.6, 2.6); } else { freeSpot(Math.random() < .5 ? here : view(), .7, 3, 6.4, k.goal); k.mode = 'roam'; k.left = rand(2.4, 4.2); } }
+  }
+  a.copy(k.goal).sub(s.pos).multiplyScalar(3.4); a.addScaledVector(k.v, -2.9); a.x += Math.sin(t * s.speed * 1.7 + s.phase) * .8; a.y += Math.sin(t * s.speed * 2.3 + s.phase * 2) * .35; k.v.addScaledVector(a, dt); if (k.v.lengthSq() > 25) k.v.setLength(5); s.pos.addScaledVector(k.v, dt);
+  const l = s.pos.length(); dir.copy(s.pos).divideScalar(l); const far = reach(dir); if (k.mode !== 'hide' && k.mode !== 'enter' && k.mode !== 'peek' && l > far - .75) s.pos.setLength(l + (Math.max(1.5, far - .75) - l) * (1 - Math.exp(-dt * 7)));
+  b.crossVectors(dir, UP).normalize(); s.lean.x += (clamp(k.v.dot(b) * .16, -.6, .6) - s.lean.x) * (1 - Math.exp(-dt * 6)); s.lean.y += (clamp(k.v.dot(dir) * .07, -.35, .35) - s.lean.y) * (1 - Math.exp(-dt * 6));
+  return k.mode !== 'hide' && l < far + .5;      // it only shoots from where it can be seen
+}
+// The place behind a piece of furniture (side 1) or beside it, in view (side -1).
+function place(x, side, out) { const far = Math.min(x.far - .7, x.near + 1.5), off = side > 0 ? -.78 / far : .82 / far; return toward(x.turn + x.dx * off, x.rise + x.dy * off * .9 + (x.dx ? .03 : 0), out).multiplyScalar(far); }
+
+// ---- darts: small, quick, one hit each. They circle for a moment, then dive one after the other.
+class Dart extends Foe {
+  constructor() { super(); Object.assign(this, { kind: 'dart', name: 'Dart', r: .46, size: .4, skin: .15, v: V(), glow: { value: new THREE.Color() } }); }
+  build() { this.mesh = hide(new THREE.Group()); this.mesh.add(part('dart', skin), part('dartlit', lit(this.glow))); this.mesh.scale.setScalar(1.25); }
+  start(from, i, n, home) { Object.assign(this, { alive: true, doomed: 0, hp: 25, full: 25, sore: 0, t: 0, dive: 2.2 + i * .75 + rand(0, .3), diving: false, hot: false, at: i / n * 6.283, turn: rand(1.8, 2.6) * (Math.random() < .5 ? -1 : 1), home }); this.pos.copy(from).add(r3(.25)); this.v.copy(home).sub(from).setLength(3.5); this.mesh.visible = true; }
+  die(big) { this.gone(); explode(this.pos, .5 * big); }
+  step(dt, t, events) {
+    this.t += dt; const v = this.v; if (!this.diving) { const w = this.at + this.t * this.turn; a.copy(this.home).normalize(); b.crossVectors(a, UP).normalize(); c.crossVectors(b, a); a.copy(this.home).addScaledVector(b, Math.cos(w) * 1.15).addScaledVector(c, Math.sin(w) * .6).sub(this.pos).multiplyScalar(4.2); a.addScaledVector(v, -2.2); v.addScaledVector(a, dt); if (v.lengthSq() > 20) v.setLength(4.5); if (this.t > this.dive - .55 && !this.hot) { this.hot = true; events.whine(this.pos); } if (this.t > this.dive) this.diving = true; }
+    else { const l = this.pos.length(), w = this.t * 7; a.copy(this.pos).multiplyScalar(-1 / l); b.crossVectors(a, UP).normalize(); c.crossVectors(b, a); a.multiplyScalar(6.6).addScaledVector(b, Math.cos(w) * 1.5).addScaledVector(c, Math.sin(w) * 1.5); v.lerp(a, 1 - Math.exp(-dt * 5)); if (l < .85) { this.gone(); events.struck(yawTo(this.pos), 'dart'); explode(this.pos.setLength(1.6), .35); return; } }
+    this.pos.addScaledVector(v, dt); if (!this.diving) { const l = this.pos.length(); dir.copy(this.pos).divideScalar(l); const far = reach(dir) - .4; if (l > far && this.t > 1) this.pos.setLength(Math.max(1.2, far)); }
+    const x = this.mesh; x.position.copy(this.pos); a.copy(this.pos).add(v); x.lookAt(a); x.rotateZ(this.t * (this.diving ? 9 : 3)); const k = this.hot ? .6 + .4 * Math.sin(this.t * 46) : .5; this.glow.value.setRGB(6 + k * 8, 1.1 + k * 1.6, .1 + k * .3); shade(this.pos, .3);
+    a.copy(v).normalize(); b.copy(this.pos).addScaledVector(a, -.34); flare({ pos: b, size: this.diving ? .5 : .3, once: true, hold: true, color: [3.2, .8, .12] }); this.trail = (this.trail ?? 0) - dt; if (this.trail < 0) { this.trail = this.diving ? .03 : .06; puff(b, this.diving ? .26 : .17, { v: V(0, .1, 0), life: .55, alpha: .34, ember: this.diving ? 1.4 : .3, tint: [.3, .28, .26], from: .4 }); }
+    if (this.hot) { c.copy(this.pos).addScaledVector(a, .4); flare({ pos: c, size: .5 + k * .5, kind: 1, once: true, hold: true, turn: t, color: [2.6, .5, .08] }); }
+  }
+}
+export const darts = Array.from({ length: 8 }, () => new Dart());
+export function swarm(from, n) { const home = freeSpot(-yawTo(from), .35, 3.4, 5, V(), [.02, .3]); let i = 0; for (const x of darts) if (!x.alive && i < n) x.start(from, i++, n, home); return i; }
+
+// ---- crawlers: six legs that really stand on the walls and furniture. They run in bursts, crouch, and jump at the player.
+const legs = {}, SIZE = 1.3, FEMUR = .30 * SIZE, TIBIA = .43 * SIZE, HIPS = [], RISE = .2 * SIZE; for (const s of [1, -1]) for (const z of [.175, 0, -.175]) HIPS.push({ at: V(s * (z ? .165 : .188), 0, z), rest: V(s * .47, -.17, z * 2.25), group: (s > 0 ? 0 : 1) ^ (z ? 0 : 1) });
+class Crawler extends Foe {
+  constructor() { super(); Object.assign(this, { kind: 'crawler', name: 'Crawler', r: .56, size: .7, skin: .25, dir: V(0, 0, -1), n: V(0, 1, 0), head: V(0, 0, 1), goal: V(), from: V(), to: V(), feet: HIPS.map(() => ({ at: V(), from: V(), to: V(), t: 1 })), glow: { value: new THREE.Color() } }); }
+  build() { this.mesh = hide(new THREE.Group()); this.mesh.add(part('crawler', skin), part('crawlerlit', lit(this.glow))); this.mesh.scale.setScalar(SIZE); }
+  // from: where it comes out; it jumps from there to the nearest wall, floor or furniture
+  start(from, hp) { Object.assign(this, { alive: true, doomed: 0, hp, full: hp, sore: 0, t: 0, runs: 0, hot: false, flick: rand(0, 9) }); this.pos.copy(from); this.n.copy(from).normalize().negate(); this.head.set(0, -1, 0); this.pickSpot(-yawTo(from), .55, this.to); this.leap(this.to, .75); for (const f of this.feet) { f.at.copy(from); f.t = 1; } this.mesh.visible = true; }
+  pickSpot(turn, spread, out) { for (let i = 0; i < 12; i++) { toward(turn + rand(-spread, spread), rand(-.42, .4), dir); if (isKnown(dir) && reach(dir) > 2.4) break; } return out.copy(dir).multiplyScalar(reach(dir)); }
+  leap(to, time) { this.mode = 'leap'; this.from.copy(this.pos); this.to.copy(to); this.time = time; this.left = time; }
+  die(big) {
+    this.gone(); explode(this.pos, .62 * big); this.mesh.updateMatrixWorld(); a.copy(this.n).multiplyScalar(2).add(r3(1)); fling(G.crawler, this.mesh.matrixWorld, a, r3(7), 3.2);
+    for (let i = 0; i < 3; i++) { m.compose(this.feet[i * 2].at, q.setFromAxisAngle(UP, i), a.setScalar(SIZE)); fling(i % 2 ? G.femur : G.tibia, m, r3(2.4).addScaledVector(this.n, 2.2).add(V(0, 1.4, 0)), r3(12), 2.6); }
+  }
+  step(dt, t, events) {
+    this.t += dt; this.left -= dt; let body = RISE, crouch = 0;
+    if (this.mode === 'leap' || this.mode === 'pounce') {
+      const k = clamp(1 - this.left / this.time, 0, 1); b.copy(this.pos); this.pos.lerpVectors(this.from, this.to, this.mode === 'pounce' ? k * k * .4 + k * .6 : k); this.pos.y += Math.sin(k * Math.PI) * (this.mode === 'pounce' ? .5 : .7);
+      if (this.mode === 'pounce') { a.copy(this.pos).normalize().negate(); this.n.lerp(V(0, .75, 0).addScaledVector(a, .4).normalize(), 1 - Math.exp(-dt * 7)).normalize(); this.head.copy(a); if (this.pos.length() < .95 || k >= 1) { this.gone(); events.struck(yawTo(this.from), 'crawler'); explode(this.pos.setLength(1.7), .45); return; } }
+      else { dir.copy(this.to).normalize(); facing(dir, a); this.n.lerp(a, 1 - Math.exp(-dt * (3 + k * 10))).normalize(); if (k >= 1) { this.dir.copy(this.to).normalize(); this.mode = 'rest'; this.left = rand(.25, .6); events.land(this.pos); puff(this.pos, .5, { life: .7, alpha: .35, tint: [.5, .47, .43] }); } }
+    } else if (this.mode === 'run') {
+      // along the room towards the goal, always on its surface
+      const far = reach(this.dir), speed = (2.1 + this.runs * .16) * smooth(this.left * 5) * smooth((this.time - this.left) * 6 + .2); a.copy(this.goal).addScaledVector(this.dir, -this.goal.dot(this.dir)); const off = a.length(); if (off > 1e-4) a.divideScalar(off); b.copy(this.pos);
+      a.addScaledVector(c.crossVectors(this.dir, a), Math.sin(this.t * 5 + this.flick) * .5).normalize(); this.dir.addScaledVector(a, speed * dt / far).normalize(); const now = reach(this.dir);
+      if (Math.abs(now - far) > .75) { a.copy(this.dir).addScaledVector(a, .55 / now).normalize(); this.leap(b.copy(a).multiplyScalar(reach(a)), .34 + Math.abs(now - far) * .035); events.jump(this.pos); }
+      else { facing(this.dir, a); this.n.lerp(a, 1 - Math.exp(-dt * 9)).normalize(); c.copy(this.dir).multiplyScalar(now); this.head.lerp(d.copy(c).sub(b).normalize(), 1 - Math.exp(-dt * 10)); this.pos.copy(c); if (off < .06 || this.left < 0) { this.mode = 'rest'; this.left = rand(.35, .9); } }
+    } else {      // standing still: it looks at the player, and at last crouches to jump
+      const now = reach(this.dir); this.pos.copy(this.dir).multiplyScalar(now); facing(this.dir, a); this.n.lerp(a, 1 - Math.exp(-dt * 6)).normalize(); this.head.lerp(a.copy(this.pos).normalize().negate(), 1 - Math.exp(-dt * 7));
+      if (this.mode === 'crouch') { crouch = smooth(1 - this.left / this.time); if (this.left < 0) { this.mode = 'pounce'; this.from.copy(this.pos).addScaledVector(this.n, RISE); this.pos.copy(this.from); this.to.copy(this.pos).setLength(.5); this.time = this.left = clamp(this.pos.length() / 6.2, .62, 1.3); events.jump(this.pos); } }
+      else if (this.left < 0) { if (++this.runs > 3 && angle(-yawTo(this.pos), view()) < .75 || this.runs > 7) { this.mode = 'crouch'; this.time = this.left = 1; this.hot = true; events.hiss(this.pos); } else { this.pickSpot(this.runs > 1 ? view() : -yawTo(this.pos), this.runs > 1 ? .5 : .8, a); this.goal.copy(a).normalize(); this.mode = 'run'; this.time = this.left = rand(.8, 1.7); events.scurry?.(this.pos); } }
+    }
+    this.sore = Math.max(0, this.sore - dt * 6); const flying = this.mode === 'leap' || this.mode === 'pounce', x = this.mesh, w = 1 - this.hp / this.full;
+    // the body: its back along the way the surface faces, its head forward
+    c.copy(this.n); a.copy(this.head).addScaledVector(c, -this.head.dot(c)); if (a.lengthSq() < 1e-3) a.crossVectors(c, UP); a.normalize(); b.crossVectors(c, a); m.makeBasis(b, c, a); q.setFromRotationMatrix(m); x.quaternion.slerp(q, 1 - Math.exp(-dt * 14)); body *= 1 - crouch * .55; x.position.copy(this.pos); if (!flying) x.position.addScaledVector(c, body + Math.sin(this.t * 17) * .012 * (this.mode === 'run' ? 1 : .2)); x.updateMatrixWorld();
+    if (!flying) { shade(x.position, .52, 0); }
+    const heat = crouch + (this.mode === 'pounce' ? 1 : 0), pulse = .8 + .2 * Math.sin(this.t * (6 + heat * 26)); this.glow.value.setRGB(5 + heat * 9 + this.sore * 8, .6 + heat * 2.2 + this.sore * 5, .08 + heat * .5).multiplyScalar(pulse); e.set(0, .005, .37).applyMatrix4(x.matrixWorld); flare({ pos: e, size: .3 + heat * .55, once: true, hold: true, color: [1.1 + heat * 2, .12 + heat * .35, .02] }); if (heat > .1) shineAt(e, .4, heat * .7, 1, .2, .05, 1.4);
+    if (w > .4 && Math.random() < dt * 9) { a.copy(x.position).add(r3(.12)); puff(a, .28, { life: .7, alpha: .5, tint: [.12, .11, .1], v: V(0, .4, 0) }); }
+    HIPS.forEach((h, i) => {
+      const f = this.feet[i]; a.copy(h.rest); if (flying) a.set(h.rest.x * (this.mode === 'pounce' ? 1.1 : .9), .06, h.rest.z * 1.3 + (this.mode === 'pounce' && h.rest.z > .1 ? .22 : 0)); a.applyMatrix4(x.matrixWorld);
+      if (flying) { f.at.lerp(a, 1 - Math.exp(-dt * 22)); f.t = 1; } else {
+        const l = a.length(); dir.copy(a).divideScalar(l); const far = reach(dir); if (Math.abs(far - l) < .5) a.copy(dir).multiplyScalar(far); if (f.t >= 1 && f.at.distanceTo(a) > (this.mode === 'run' ? .2 : .1) && this.feet.every((o, j) => o.t >= 1 || HIPS[j].group === h.group)) { f.from.copy(f.at); f.to.copy(a); if (this.mode === 'run') f.to.addScaledVector(b.copy(this.head), .13); f.t = 0; }
+        if (f.t < 1) { f.t = Math.min(1, f.t + dt / .1); f.at.lerpVectors(f.from, f.to, smooth(f.t)).addScaledVector(this.n, Math.sin(f.t * Math.PI) * .13); } }
+      a.copy(h.at).applyMatrix4(x.matrixWorld); leg(a, f.at, c.copy(this.n));
+    });
+  }
+}
+// One leg from the hip to the foot, bent upwards at the knee. Adds it to what is drawn this time.
+const u = V(), w = V(), knee = V(), sideways = V(), one = V(SIZE, SIZE, SIZE); let legN = 0;
+function leg(hip, foot, up) {
+  if (!legs.femurs) return; u.copy(foot).sub(hip); let l = u.length(); u.divideScalar(l || 1); l = clamp(l, Math.abs(FEMUR - TIBIA) + .02, FEMUR + TIBIA - .005); w.copy(up).addScaledVector(u, -up.dot(u)); if (w.lengthSq() < 1e-4) w.set(0, 1, 0); w.normalize(); const k = Math.acos(clamp((FEMUR * FEMUR + l * l - TIBIA * TIBIA) / (2 * FEMUR * l), -1, 1));
+  knee.copy(hip).addScaledVector(u, Math.cos(k) * FEMUR).addScaledVector(w, Math.sin(k) * FEMUR); sideways.crossVectors(w, u).normalize(); bone(legs.femurs, hip, knee); bone(legs.tibias, knee, foot); legN++;
+}
+const Y = V(), Z = V(); function bone(mesh, from, to) { Y.copy(to).sub(from).normalize(); Z.crossVectors(sideways, Y); m.makeBasis(sideways, Y, Z).scale(one).setPosition(from); mesh.setMatrixAt(legN, m); }
+export const crawlers = Array.from({ length: 5 }, () => new Crawler());
+export function crawl(from, hp = 50) { const x = crawlers.find(f => !f.alive); if (x) x.start(from, hp); return x; }
+// Before the machines move, and after: the legs are gathered afresh for every picture.
+export function before() { legN = 0; }
+export function after() { if (!legs.femurs) return; for (const i of [legs.femurs, legs.tibias]) { i.count = legN; i.visible = legN > 0; if (legN) i.instanceMatrix.needsUpdate = true; } }
+
+// ---- rockets the gunship sends. Slow enough to shoot down.
+class Rocket extends Foe {
+  constructor() { super(); Object.assign(this, { kind: 'rocket', name: 'Rocket', r: .42, size: .3, skin: 0, v: V(), glow: { value: new THREE.Color(9, 2.4, .4) } }); }
+  build() { this.mesh = hide(new THREE.Group()); this.mesh.add(part('dart', skin), part('dartlit', lit(this.glow))); this.mesh.scale.set(.42, .42, .8); }
+  start(from, out) { Object.assign(this, { alive: true, doomed: 0, hp: 1, full: 1, t: 0, hot: true }); this.pos.copy(from); this.v.copy(out); this.mesh.visible = true; }
+  die(big) { this.gone(); explode(this.pos, .42 * big); }
+  step(dt, t, events) {
+    this.t += dt; const l = this.pos.length(), k = smooth((this.t - .25) / .7); a.copy(this.pos).multiplyScalar(-1 / l); b.crossVectors(a, UP).normalize(); a.multiplyScalar(4.6).addScaledVector(b, Math.sin(this.t * 4 + this.at) * 1.1); this.v.lerp(a, (1 - Math.exp(-dt * 4)) * k); this.pos.addScaledVector(this.v, dt); if (l < .8) { this.gone(); events.struck(yawTo(this.pos), 'rocket'); explode(this.pos.setLength(1.6), .4); return; }
+    const x = this.mesh; x.position.copy(this.pos); x.lookAt(a.copy(this.pos).add(this.v)); a.copy(this.v).normalize(); b.copy(this.pos).addScaledVector(a, -.3); flare({ pos: b, size: .75, once: true, hold: true, color: [6, 2, .4] }); shineAt(b, .4, .5, 1, .5, .2, 1.3); this.trail = (this.trail ?? 0) - dt; if (this.trail < 0) { this.trail = .035; puff(b, .3, { life: .9, alpha: .5, ember: 1.5, tint: [.45, .43, .4], from: .35 }); }
+  }
+}
+export const rockets = Array.from({ length: 8 }, () => new Rocket());
+
+// ---- the gunship
+const CORE = V(0, -.01, .585), GUNS = [V(.33, -.34, .12), V(-.33, -.34, .12)], FANS = [V(.98, .14, -.06), V(-.98, .14, -.06)], HINGE = .30;
+class Heavy extends Foe {
+  constructor() { super(); Object.assign(this, { kind: 'heavy', name: 'Gunship', r: 1.3, size: 2, skin: .7, strong: true, v: V(), goal: V(), glow: { value: new THREE.Color() }, hotCore: { value: new THREE.Color() }, lean: { x: 0, y: 0 }, inverse: new M4(), local: new THREE.Ray() }); }
+  build() {
+    const x = this.mesh = hide(new THREE.Group()), S = this.scale = 1.18; x.scale.setScalar(S); x.add(part('heavy', skin), part('heavylit', lit(this.glow)), this.core = part('core', lit(this.hotCore)));
+    this.shields = [1, -1].map(s => { const p = new THREE.Group(), g = part(s > 0 ? 'shieldr' : 'shieldl', skin); p.position.set(s * HINGE, 0, .7); g.position.set(-s * HINGE, 0, -.7); p.add(g); x.add(p); return p; }); this.guns = GUNS.map(at => { const g = part('gun', skin); g.position.copy(at); x.add(g); return g; });
+  }
+  start(from, hp) { Object.assign(this, { alive: true, doomed: 0, hp, full: hp, sore: 0, t: 0, open: 0, act: 'enter', left: 2.2, turnOf: 0, shots: 0, dying: 0, hot: false, coreHurt: 0, stun: 0, spin: 0, lost: false }); this.pos.copy(from); this.v.set(0, 0, 0); freeSpot(-yawTo(from), .1, 5.2, 6.4, this.goal, [.05, .2]); this.mesh.visible = true; for (const s of this.shields) s.visible = true; }
+  // The ray in its own space: the core when it is open, the shield before it, the body, the fans.
+  meets(ray) {
+    const l = this.local.copy(ray).applyMatrix4(this.inverse); this.part = ''; let best = 0; const S = this.scale, hit = (at, r, name, flat = 1) => { a.copy(l.origin).sub(at); b.copy(l.direction); a.y *= flat; b.y *= flat; const n = b.length(); b.divideScalar(n); const mid = -a.dot(b), off = a.lengthSq() - mid * mid; if (mid < 0 || off > r * r) return; const far = (mid - Math.sqrt(r * r - off)) / n * S; if (!best || far < best) { best = far; this.part = name; } };
+    if (this.open > .5) hit(CORE, .21, 'core'); else hit(c.set(0, 0, .62), .34, 'shield'); hit(c.set(0, .02, 0), .5, 'body'); hit(FANS[0], .46, 'body', 3.4); hit(FANS[1], .46, 'body', 3.4); return best;
+  }
+  hurt(damage, at, where) {
+    if (this.dying) return false; const k = where === 'core' ? 2 : where === 'shield' ? .3 : where === 'blast' ? .8 : .7, take = damage * k; this.hp -= take; this.sore = where === 'shield' ? .25 : 1; if (where === 'core') { this.coreHurt += take; if (this.act === 'core' && this.coreHurt > this.full * .11) { this.act = 'stunned'; this.left = 2.6; this.coreHurt = 0; this.say?.('Core hit'); sparks(at, 40, 7, { color: [9, 4, 1] }); wave(this.pos, 1.2); } }
+    if (this.hp <= 0) { this.dying = 1.9; this.hot = false; this.alive = true; this.act = 'dying'; return true; } return false;
+  }
+  die(big) {
+    this.gone(); explode(this.pos, 1.9 * big); this.mesh.updateMatrixWorld(); const M = this.mesh.matrixWorld, toss = (g, k) => fling(g, m.multiplyMatrices(M, k), r3(2.6).add(V(0, 2.6, 0)).addScaledVector(dir.copy(this.pos).normalize(), -rand(.5, 2.4)), r3(6), rand(3.4, 4.6)); toss(G.shieldl, new M4()); toss(G.shieldr, new M4()); for (const g of GUNS) toss(G.gun, new M4().makeTranslation(g)); fling(G.heavy, M, V(rand(-.6, .6), 1, 0), r3(1.4), 5);
+  }
+  step(dt, t, events) {
+    const S = this.scale, x = this.mesh, w = 1 - this.hp / this.full; this.t += dt; this.left -= dt; this.sore = Math.max(0, this.sore - dt * 7); let aim = 1, open = 0, heat = 0;
+    if (this.act === 'dying') { this.dying -= dt; this.v.y -= dt * 1.3; if (Math.random() < dt * 9) { a.set(rand(-.9, .9), rand(-.3, .3), rand(-.4, .6)).applyMatrix4(x.matrixWorld); explode(a, rand(.3, .55)); events.pop(a); } if (this.dying <= 0) { this.die(1); events.down(this.pos); return; } }
+    else if (this.act === 'enter') { if (this.left < 0) this.next(events); }
+    else if (this.act === 'guns') { this.spin = Math.min(1, this.spin + dt * 2); if (this.left < this.wait && this.left > -9 && this.shots > 0 && this.spin > .7) { this.wait = this.left - .17; this.shots--; const g = this.shots % 2; a.set(0, 0, .72).applyMatrix4(this.guns[g].matrixWorld); const o = bolt(b.copy(a), a, 5.6); if (o) { o.weak = true; events.burst(a); } } if (this.shots <= 0) this.next(events); }
+    else if (this.act === 'rockets') { if (this.left < this.wait && this.shots > 0) { this.wait = this.left - .34; const s = this.shots-- % 2 ? 1 : -1, r = rockets.find(o => !o.alive); if (r) { a.set(s * .33, .36, .3).applyMatrix4(x.matrixWorld); r.at = rand(0, 6); r.start(a, b.set(s * rand(.8, 2), rand(2, 3.2), 0).add(c.copy(this.pos).normalize().multiplyScalar(-1.5))); events.rocket(a); flare({ pos: a, size: 1.6, life: .16, color: [7, 3, 1] }); puff(a, .8, { life: 1.1, alpha: .6, tint: [.5, .48, .45] }); } } if (this.shots <= 0 && this.left < -.8) this.next(events); }
+    else if (this.act === 'core') { open = 1; heat = smooth(1 - this.left / this.time); this.hot = true; if (this.left < 0) { this.hot = false; a.copy(CORE).setZ(.9).applyMatrix4(x.matrixWorld); const o = bolt(a, a, 4.6); if (o) { o.big = 1; } events.blast(a); wave(a, .8); this.act = 'cool'; this.left = 1.1; } }
+    else if (this.act === 'cool') { open = 1; if (this.left < 0) this.next(events); } else if (this.act === 'stunned') { open = 1; aim = .2; if (Math.random() < dt * 22) { a.copy(CORE).applyMatrix4(x.matrixWorld).add(r3(.3)); sparks(a, 5, 4, { life: .3, color: [7, 6, 5] }); } if (this.left < 0) this.next(events); }
+    if (this.act !== 'dying') { a.copy(this.goal).sub(this.pos).multiplyScalar(1.5).addScaledVector(this.v, -1.9); a.x += Math.sin(t * .9) * .5; a.y += Math.sin(t * 1.4) * .4; this.v.addScaledVector(a, dt); if (this.v.lengthSq() > 9) this.v.setLength(3); } this.pos.addScaledVector(this.v, dt);
+    const l = this.pos.length(); dir.copy(this.pos).divideScalar(l); if (this.t > 2.4 && this.act !== 'dying') { const far = reach(dir) - 1.1; if (l > far) this.pos.setLength(l + (Math.max(3, far) - l) * (1 - Math.exp(-dt * 3))); }
+    b.crossVectors(dir, UP).normalize(); this.lean.x += (clamp(this.v.dot(b) * .14, -.4, .4) - this.lean.x) * (1 - Math.exp(-dt * 3)); this.open += (open - this.open) * (1 - Math.exp(-dt * 7)); this.spin = Math.max(0, this.spin - dt * .6); const shake = this.act === 'stunned' || this.act === 'dying' ? .09 : w * .02;
+    x.position.copy(this.pos); x.lookAt(0, -.15, 0); x.rotateX(.05 + Math.sin(t * 1.1) * .03 + rand(-shake, shake)); x.rotateZ(this.lean.x + rand(-shake, shake) + (this.act === 'dying' ? (1.9 - this.dying) * .35 : 0)); this.shields.forEach((s, i) => { s.rotation.y = (i ? -1 : 1) * this.open * 1.9; }); this.guns.forEach((g, i) => { g.rotation.set(aim * .12, (i ? 1 : -1) * aim * .05, t * this.spin * 26); }); x.updateMatrixWorld(); this.inverse.copy(x.matrixWorld).invert(); shade(this.pos, 1.15);
+    const beat = .75 + .25 * Math.sin(this.t * (4 + heat * 22)), k = .5 + heat * 1.6 + this.sore * .6; this.hotCore.value.setRGB(9 * k, 2.3 * k * (1 + heat * .6), .35 * k * (1 + heat * 2)).multiplyScalar(beat); this.glow.value.setRGB(4 + this.sore * 4, .8 + this.sore * 2, .1 + this.sore); a.copy(CORE).setZ(.75).applyMatrix4(x.matrixWorld);
+    if (this.open > .2) { flare({ pos: a, size: (.9 + heat * 1.7) * this.open, once: true, hold: true, color: [2.4 + heat * 3.4, .6 + heat * 1.1, .1 + heat * .4] }); flare({ pos: a, size: (1.5 + heat * 2.6) * this.open, kind: 1, once: true, hold: true, turn: t * .5, color: [1.6 * heat, .5 * heat, .12 * heat] }); shineAt(a, .8, (.8 + heat * 3.4) * this.open, 1, .42, .12, 1.6); if (heat > .1 && Math.random() < dt * 60 * heat) { b.copy(a).add(r3(1.1)); spark({ pos: b, v: c.copy(a).sub(b).multiplyScalar(2.6), life: .34, fall: 0, drag: 0, long: .05, wide: .012, color: [6, 2, .4] }); } }
+    if (w > .35) { this.leak = (this.leak ?? 0) - dt; if (this.leak < 0) { this.leak = w > .7 ? .04 : .08; a.set(.4, .3, .1).applyMatrix4(x.matrixWorld); puff(a, rand(.45, .7), { v: V(rand(-.2, .2), rand(.6, 1), 0), life: rand(1, 1.6), alpha: .6, ember: w > .6 ? 1 : 0, tint: [.1, .095, .09], from: .4 }); } }
+  }
+  next(events) {
+    const w = 1 - this.hp / this.full; this.coreHurt = 0; this.hot = false; const plan = ['guns', 'rockets', 'core'][this.turnOf++ % 3]; freeSpot(view(), .45, 4.8, 6.6, this.goal, [.03, .24]); this.act = plan;
+    if (plan === 'guns') { this.shots = 8 + Math.round(w * 6); this.left = 0; this.wait = -.5; } if (plan === 'rockets') { this.shots = 3 + Math.round(w * 3); this.left = 0; this.wait = -.5; } if (plan === 'core') { this.time = this.left = 2.7 - w * .7; events.charge(this.pos, true); }
+  }
+}
+export const heavy = new Heavy();
+export function gunship(from, hp = 1500) { heavy.start(from, hp); return heavy; }
+// One of each in view while loading, so nothing has to be prepared during play.
+export function rehearse(on) { if (!ready) return; for (const x of [darts[0], crawlers[0], heavy, rockets[0]]) { x.mesh.visible = on; x.mesh.position.set(0, 0, -6); x.mesh.updateMatrixWorld(); } legN = 0; if (on) leg(V(0, 0, -5), V(.3, -.2, -5), UP); after(); if (!on) for (const x of [...darts, ...crawlers, heavy, ...rockets]) x.gone(); }

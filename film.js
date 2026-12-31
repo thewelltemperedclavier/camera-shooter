@@ -210,10 +210,12 @@ export function collect() {
   if (!job) return; if (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED && ++polls < 20) return; gl.deleteSync(fence); const { pixels, then, store, wide, size, other } = job; job = null;
   gl.bindBuffer(gl.PIXEL_PACK_BUFFER, store); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, pixels, 0, size); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); if (other) { then(pixels, wide); return; }
   let r = 0, g = 0, b = 0, n = 0; for (let y = 2; y < COPY.h; y += 5) for (let x = 2, i = (y * wide + 2) * 4; x < COPY.w; x += 5, i += 20) { r += LIGHT[pixels[i]]; g += LIGHT[pixels[i + 1]]; b += LIGHT[pixels[i + 2]]; n++; } roomLight(r / n, g / n, b / n);
+  { let a = 0, c = 0, d = 0; for (let y = -5; y < 5; y++) for (let x = -5; x < 5; x++) { const i = ((COPY.h / 2 + y) * wide + COPY.w / 2 + x) * 4; a += LIGHT[pixels[i]]; c += LIGHT[pixels[i + 1]]; d += LIGHT[pixels[i + 2]]; } const m = Math.max(a, c, d, .5); spot.setRGB(a / m, c / m, d / m).multiplyScalar((m / 100) ** .4); }
   // Some browsers hand over an empty camera picture. Then it is drawn to a canvas first, which always works.
   if (r + g + b > 0) dark = -1e9; else if (++dark === 10 && !copyCanvas && videoTexture) { console.warn('camera picture is copied by canvas'); copyCanvas = document.createElement('canvas'); copyCanvas.width = copyCanvas.height = 1; videoTexture.dispose(); videoTexture = new THREE.CanvasTexture(copyCanvas); setup(); shownAt = -1; taken = -1; }
   then(pixels, wide);
 }
+export const spot = new THREE.Color(.6, .56, .5);             // about the colour of what the player points at
 const LIGHT = Float32Array.from({ length: 256 }, (_, i) => (i / 255) ** 2.2);
 
 const torch = new V3();

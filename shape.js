@@ -76,4 +76,17 @@ export function flatness(d, wide) {
   for (const w of [wide * .55, wide]) for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; spot.copy(mid).addScaledVector(side, Math.cos(a) * w).addScaledVector(high, Math.sin(a) * w); const l = spot.length(); spot.divideScalar(l); n++; if (known[cell(spot)] < 60) continue; if (Math.abs(reach(spot) - l) / l < .09 && facing(spot, n1).dot(n0) > .8) ok++; }
   return ok / n;
 }
+// Places where something near stands in front of something further away: good to hide behind. Each has the direction of the edge
+// (`turn` to the right, `rise` up, in radians), the way out from behind it, and how far away both sides are.
+const covers = []; let coverAt = -1e9;
+export function cover(now) {
+  if (now - coverAt < 900 || !grid) return covers; coverAt = now; covers.length = 0;
+  for (let y = 46; y < 86; y++) for (let x = Math.random() < .5 ? 0 : 1; x < GW; x += 2) {
+    const i = y * GW + x, a = grid[i * 4]; if (known[i] < 60) continue;
+    for (const [dx, dy] of WAYS) { const j = (y + dy) * GW + (x + dx + GW) % GW, k = (y - dy) * GW + (x - dx * 2 + GW) % GW, b = grid[j * 4]; if (known[j] < 60 || a < b * 1.3 || grid[k * 4] < b * 1.25) continue; const near = shape.scale / a, far = shape.scale / b; if (near < 1.6 || far - near < 1.5) continue;
+      covers.push({ turn: ((x + dx / 2 + .5) / GW - .5) * 2 * Math.PI, rise: ((y + dy / 2 + .5) / GH - .5) * Math.PI, dx: Math.sign(dx), dy: Math.sign(dy), near, far }); } }
+  for (let i = covers.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)), t = covers[i]; covers[i] = covers[j]; covers[j] = t; } covers.length = Math.min(covers.length, 60); return covers;
+}
+const WAYS = [[3, 0], [-3, 0], [0, 3]];
+export const toward = (turn, rise, out) => out.set(Math.sin(turn) * Math.cos(rise), Math.sin(rise), -Math.cos(turn) * Math.cos(rise));
 export const peek = () => ({ grid, known });                // for tests

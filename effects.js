@@ -85,18 +85,19 @@ export function sparks(pos, n, speed, more = {}) { for (let i = 0; i < n; i++) {
 export const tracer = (a, b, speed, more = {}) => { const l = a.distanceTo(b); return streaks.add({ t: 0, life: l / speed, tracer: true, a: a.clone(), b: b.clone(), pos: new V3(), long: Math.min(l * .6, 2.6), wide: .011, color: [9, 4.6, 1.3], ...more }); };
 
 // ---- bullet holes that stay where they were shot, by direction
-const holes = new Pool(26, [['iPos', 3], ['iForm', 3]], `
-varying vec2 vUv; varying vec3 vForm; void main() { vec3 f = normalize(iPos), r = normalize(cross(vec3(0., 1., 0.), -f)), u = cross(-f, r); vec3 p = iPos + (r * position.x + u * position.y) * iForm.x; vUv = position.xy; vForm = iForm; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.); }`, `
+const holes = new Pool(40, [['iPos', 3], ['iForm', 3], ['iFace', 3]], `
+varying vec2 vUv; varying vec3 vForm; void main() { vec3 r = normalize(cross(abs(iFace.y) > .9 ? vec3(1., 0., 0.) : vec3(0., 1., 0.), iFace)), u = cross(iFace, r); vec3 p = iPos + (r * position.x + u * position.y) * iForm.x; vUv = position.xy; vForm = iForm; gl_Position = projectionMatrix * modelViewMatrix * vec4(p * .985, 1.); }`, `
 varying vec2 vUv; varying vec3 vForm; uniform vec3 uAir; float h(float x) { return fract(sin(x * 91.7 + vForm.y * 37.) * 4375.5); }
 void main() { float r = length(vUv), a = atan(vUv.y, vUv.x) / 6.2831853 + .5; float s = a * 11., i = floor(s), q = mix(h(i), h(mod(i + 1., 11.)), smoothstep(0., 1., fract(s))), R = .2 + .07 * q; float hole = 1. - smoothstep(R - .04, R + .02, r), chip = 1. - smoothstep(R + .1, R + .2 + .2 * q, r);
   float s2 = a * 7., i2 = floor(s2), c = abs(fract(s2) - .5 - (h(i2 + 20.) - .5) * .7 * r) * r * .9, crack = (1. - smoothstep(.0, .02, c)) * (1. - smoothstep(.35 + .6 * h(i2 + 40.), .45 + .6 * h(i2 + 40.), r)) * step(R, r), dust = exp(-r * r * 5.) * .3;
   float up = clamp(.55 - vUv.y / max(r, .01) * .5, 0., 1.); vec3 col = mix(vec3(.05), vec3(.62, .58, .52) * uAir * (.2 + .7 * up), chip * (1. - hole)); float al = max(hole * .97, max(chip * .72, max(crack * .7, dust))); if (chip < .02) col = vec3(.02); col = mix(col, vec3(.004), hole);
   al *= vForm.z; if (al < .01) discard; gl_FragColor = vec4(col * al, al); }`, { uAir: air }, OVER, false, 3);
-export const hole = pos => holes.add({ t: 0, pos: pos.clone(), seed: Math.random(), size: rand(.07, .1) });
+// face: the way the wall there faces; towards the player when that isn't known. big: how much larger than usual.
+export const hole = (pos, face = null, big = 1) => holes.add({ t: 0, pos: pos.clone(), face: (face ?? pos.clone().negate()).clone().normalize(), seed: Math.random(), size: rand(.07, .1) * big, stay: face ? 25 : 9 });
 
 export function clearEffects() { for (const q of [blasts, puffs, gunPuffs, glows, gunGlows, streaks, holes]) q.clear(); }
 let dt = 0; const farFirst = (a, b) => b.pos.lengthSq() - a.pos.lengthSq(), flipOn = o => flipStep(dt, o), glowOn = o => glowStep(dt, o), blastWrite = flipWrite(1.55), puffWrite = flipWrite(1.5);
-const holeOn = o => (o.t += dt) < 9, holeWrite = (o, at, n) => { put3(at[0], n, o.pos.x, o.pos.y, o.pos.z); put3(at[1], n, o.size, o.seed, Math.min(1, (9 - o.t) / 2)); };
+const holeOn = o => (o.t += dt) < o.stay, holeWrite = (o, at, n) => { put3(at[0], n, o.pos.x, o.pos.y, o.pos.z); put3(at[1], n, o.size, o.seed, Math.min(1, (o.stay - o.t) / 2)); put3(at[2], n, o.face.x, o.face.y, o.face.z); };
 const streakOn = o => {
   o.t += dt; if (o.t >= o.life) { o.then?.(o); return false; }
   if (o.tracer) { const l = o.a.distanceTo(o.b); o.pos.copy(o.a).lerp(o.b, Math.min(l, l * o.t / o.life + .2) / l); return true; }
