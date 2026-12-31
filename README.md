@@ -28,11 +28,12 @@ Plain JavaScript with no build step: open `index.html` from any web server. The 
 - `breach.js`: walls that crack and burst, the bricks, and the city behind them
 - `shape.js`, `surveyor.js`: the shape of the room, and what everything in it is made of. `surveyor.js` works both out in the background, `shape.js` keeps the shape for the drawing and answers the rules' questions about it.
 - `matter.js`: what a shot in any direction would hit: a wall, a couch, a curtain, wood, glass, a TV, metal, tiles or a plant
+- `floor.js`, `zombies.js`, `gates.js`: for the next level, not used yet: a map of the real floor, the zombies that walk on it, and the windows and walls they come in through
 - `marks.js`: what that leaves: the marks, the chips, splinters and stuffing that fly off, and soot from grenades
 - `effects.js`: fire, smoke, sparks and tracers
 - `hud.js`: everything on the display that moves: crosshair, frames, arrows, button rings, health and radar
 - `people.js`: follows the people in view and checks shots against their outlines
-- `watcher.js`: finds people and traces outlines in the background, so the drawing never waits for it. `slow-eyes.js` is the fallback for browsers where that can't run. `engine.js` starts the engine that `watcher.js` and `surveyor.js` share.
+- `watcher.js`: finds people and traces outlines in the background, so the drawing never waits for it. `body.js`: tells which of that is the player's own body, so that shots, holes and enemies ignore your legs. `slow-eyes.js` is the fallback for browsers where that can't run. `engine.js` starts the engine that `watcher.js` and `surveyor.js` share.
 - `sound.js`: plays the sounds, each from its place in the room. They are in three files, each with a list saying where every sound starts: `art/sounds.mp3`, `art/sounds2.mp3` for the walls and the machines that come through them, and `art/hits.mp3` for bullets on different things.
 - `art/`: finished models and pictures. `art-source/` has the scripts that made them.
 
@@ -40,9 +41,11 @@ Plain JavaScript with no build step: open `index.html` from any web server. The 
 
 - [three.js](https://threejs.org) (MIT), [LiteRT.js](https://ai.google.dev/edge/litert) and [MediaPipe](https://ai.google.dev/edge/mediapipe) (Apache 2.0) with the EfficientDet-Lite0 and selfie segmenter models, in `vendor/` with their licences
 - The room is measured with [Depth Anything V2](https://github.com/DepthAnything/Depth-Anything-V2) Small, in metres and trained on indoor pictures (Apache 2.0), converted to run in LiteRT at 196 by 350 dots
+- Your own legs and hands are told from other people by a small network trained for this game on made-up pictures: [MakeHuman](http://www.makehumancommunity.org) bodies (CC0) seen from their own eyes in [Poly Haven](https://polyhaven.com) rooms (CC0), and photos of other people from [Open Images](https://storage.googleapis.com/openimages/web/index.html) (labels CC BY 4.0, photos CC BY 2.0; none of them are in here). Its first layers are those of [BodyPix](https://github.com/tensorflow/tfjs-models/tree/master/body-pix) (Apache 2.0). The scripts are in `art-source/own_body/`
 - What things are made of is told by [DeepLab v3+](https://github.com/tensorflow/models/tree/master/research/deeplab) with MobileNetV2, trained on [ADE20K](https://groups.csail.mit.edu/vision/datasets/ADE20K/) (Apache 2.0), rebuilt at the same size by `art-source/surfaces_build.py` to answer with 13 materials
 - The hands start from the generic hand model of [WebXR Input Profiles](https://github.com/immersive-web/webxr-input-profiles), MIT, copyright 2019 Amazon. The gloves, sleeves and everything else in `art/` were made for this game.
 - The soldier on the main screen stands on a body and clothes from the [MakeHuman](http://www.makehumancommunity.org) project (CC0), taken from the npm package [ara3d-data](https://www.npmjs.com/package/ara3d-data). The painted name uses [Big Shoulders Stencil](https://github.com/xotypeco/big_shoulders) (SIL Open Font License)
+- The zombies (not in a level yet) are MakeHuman bodies too, and move like people recorded for the Carnegie Mellon motion library, converted by Bruce Hahne. The data used in this project was obtained from [mocap.cs.cmu.edu](http://mocap.cs.cmu.edu). The database was created with funding from NSF EIA-0196217.
 - The sounds are mixed from recordings in the Free Firearm Sound Library ([copy on GitHub](https://github.com/buddingmonkey/FreeFirearmsSFXLibrary)) and the packs [game-sound-effects](https://www.npmjs.com/package/game-sound-effects) (Kenney, OpenGameArt and Freesound authors) and [@fastmotion/sfx](https://www.npmjs.com/package/@fastmotion/sfx), all CC0, together with sounds made in code
 - Light for the gun panel and the first moments of a round comes from [Poly Haven](https://polyhaven.com) room pictures (CC0)
 - [Barlow Condensed](https://github.com/jpt/barlow) (SIL Open Font License, in `fonts/`)

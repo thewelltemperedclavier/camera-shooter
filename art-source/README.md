@@ -9,6 +9,8 @@ Scripts that make the models and textures in `art/`. They run in Blender as a Py
 - `human.py`: bodies, clothes and bones from the public-domain MakeHuman data, as plain numpy arrays. `see_outfits.py`: puts them into Blender
 - `foes.py`, `paint_foes.py`: the dart, the crawler, the gunship and its rocket. `city.py`: the burning city behind the broken walls
 - `handrig.py`, `grip_left.py`, `hands.py`, `pose_all.py`: gloves and sleeves, fitted round the rifle. `clothsim.py`, `folds.py`: sleeve folds from a cloth simulation
+- `own_body/`: the network that knows the player's own body. `fetch.py` picks rooms and photos and `fetch.sh` downloads them, `bodies.py` renders bodies from their own eyes, `pack_photos.py` and `pack_data.py` pack them, `train.py steps` trains, `judge.py` measures, `convert.py in.weights.h5 out.tflite` makes `vendor/body.tflite.gz`. It needs tensorflow, keras and bpy
+- `zombies/`: `shape.py`, `heads.py`, `skinpaint.py` and `compose.py` make the bodies and faces from MakeHuman data, `clips.py` with `clipset.py` and `bvh.py` the moves from the CMU recordings, `low.py` and `bakezom.py` the light version for the phone, `pack.py` the files in `art/`. `night.py`: the foggy night outside the windows
 - `bake_hands.py`, `export.py`: textures and the packed `.bin` files the game reads
 
 The hand shape under the gloves is the WebXR generic hand model, MIT licence, © 2019 Amazon.
