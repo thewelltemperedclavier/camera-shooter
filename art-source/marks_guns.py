@@ -63,4 +63,22 @@ def launcher():
         x = (i + .5) * w / 6; q = Image.new('L', (200, 200)); ImageDraw.Draw(q).text((100, 100), str(i + 1), 255, font(int(.2 * P)), 'mm'); ch[0].paste(255, (int(x - 100), int(h - .8 * P - 100)), q)
         d[2].rectangle([x - w / 12 * .62, h - 1.22 * P, x + w / 12 * .62, h - 1.15 * P], 255); d[0].rectangle([x - 5, h - .4 * P, x + 5, h - .2 * P], 255)
     Image.merge('RGB', ch).save(O + 'launcher_d.png')
-if __name__ == '__main__': shotgun(); railgun(); launcher(); print('drawn')
+def arcgun():
+    for sgn in (-1, 1):
+        s = Side(sgn); far = lambda y, w: y if sgn > 0 else y + w      # same spot on both sides
+        s.text(2, far(-.36, .85), .148, 'TEMPEST', .125, track=.012); s.text(2, far(.62, .42), .15, 'TX-9', .075, '600', track=.004); s.text(2, far(.06, .95), -.165, 'DANGER   400 000 VOLTS', .05, '600', track=.004)
+        # a warning sign with a flash in it, and slanted stripes at the front of the plate and on the stock
+        s.poly(2, [(1.06, -.03), (1.28, -.03), (1.17, .155)]); s.poly(2, [(1.105, -.008), (1.235, -.008), (1.17, .105)], 0); f = 1 if sgn > 0 else -1; s.poly(2, [(1.17 + f * a, b) for a, b in ((.012, .085), (-.03, .034), (-.003, .034), (-.014, -.002), (.03, .048), (.004, .048))])
+        for i in range(5): y = -3.36 + i * .13; s.poly(2, [(y, -.21), (y + .065, -.21), (y + .2, .17), (y + .135, .17)])
+        s.text(2, far(-2.52, .5), .0, '04', .22); s.save(f'arcgun_{"l" if sgn < 0 else "r"}.png')
+    Top().save('arcgun_t.png')
+def freezer():
+    for sgn in (-1, 1):
+        s = Side(sgn); far = lambda y, w: y if sgn > 0 else y + w
+        s.text(2, far(-.92, .62), -.226, 'KELVIN', .125, track=.012); s.text(2, far(.62, .5), -.226, '-196\u00b0C', .085, '600'); c = 1.17
+        for i in range(6):      # a snowflake
+            a = i / 6 * 2 * math.pi; w, r = .011, .075; ca, sa = math.cos(a), math.sin(a); s.poly(2, [(c + ca * q - sa * p, -.226 + sa * q + ca * p) for q, p in ((0, -w), (r, -w), (r, w), (0, w))])
+            for e in (-1, 1): b = a + e * .9; o = (c + ca * r * .55, -.226 + sa * r * .55); s.poly(2, [(o[0] + math.cos(b) * q - math.sin(b) * p, o[1] + math.sin(b) * q + math.cos(b) * p) for q, p in ((0, -w * .7), (r * .38, -w * .7), (r * .38, w * .7), (0, w * .7))])
+        s.text(2, far(1.72, .9), .15, 'KELVIN K7', .1, track=.008); s.text(0, far(2.75, .7), .15, 'EXTREME COLD', .055, '600', track=.006); s.text(2, far(-3.66, .2), -.5, 'K7', .15); s.save(f'freezer_{"l" if sgn < 0 else "r"}.png')
+    Top().save('freezer_t.png')
+if __name__ == '__main__': shotgun(); railgun(); launcher(); arcgun(); freezer(); print('drawn')

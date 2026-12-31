@@ -65,7 +65,7 @@ def four(R, T): M = np.eye(4); M[:3, :3] = R; M[:3, 3] = T; return M
 def three(M): return (_C @ M @ _C.T).round(5).reshape(-1).tolist()          # rows first
 if __name__ == '__main__':
     from pose_all import *; what = sys.argv[1:] or ['rifle', 'hands', 'drone']; t0 = time.time()
-    guns = [g for g in ('shotgun', 'railgun', 'launcher') if g in what]
+    guns = [g for g in ('shotgun', 'railgun', 'launcher', 'arcgun', 'freezer') if g in what]
     if guns:
         G = Glove().dress(); PO = poses(G.J); T = []
         for fn, p in ((left_hold, PO[0]), (right_trig, PO[2])):
@@ -76,7 +76,7 @@ if __name__ == '__main__':
         for k in ('body', 'slide', 'bolt', 'trigger', 'mag', 'drum'):
             if k not in C: continue
             P, N, UV, I = C[k]; Q = P + [0, 0, M.DZ] if k == 'drum' else P; add(k, g, P, N, UV, I, ao=np.stack([shade(Q, N, t) for t in T], 1))
-        for k in ('glow', 'magglow', 'glass', 'glass2'):
+        for k in ('glow', 'magglow', 'glass', 'glass2', 'ball', 'gauge', 'ice'):
             if k in C: add(k, '', *C[k])
         lo = min(c[0][:, 1].min() for c in C.values()); hi = max(c[0][:, 1].max() for c in C.values())
         write(g + '.bin', dict(sight=M.SIGHT, muzzle=at3(M.MUZZLE), port=at3(getattr(M, 'PORT', (.3, .4, 0))), drum=getattr(M, 'DZ', 0), screen=.17 if g == 'launcher' else 0, long=[round(float(lo), 3), round(float(hi), 3)])); print(g, 'shaded', round(time.time() - t0), flush=True)

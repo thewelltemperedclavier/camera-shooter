@@ -13,7 +13,8 @@ def outline(objs, long=None):
         p = cv2.approxPolyDP(c, .16 * S, True)[:, 0] / S - 1; r = [f'{x:.1f} {y:.1f}'.replace('.0', '') for x, y in p]; d += 'M' + r[0] + 'L' + ' '.join(r[1:]) + 'z'
     return d, size
 if __name__ == '__main__':
-    for g, f, names in (('rifle', 'rifle', ('near', 'far', 'bolt', 'handle', 'trigger', 'mag')), ('shotgun', 'shotgun', ()), ('railgun', 'railgun_geo', ()), ('launcher', 'launcher_geo', ())):
-        bpy.ops.wm.open_mainfile(filepath=f'{OUT}/{f}.blend'); O = {o.name: o for o in bpy.data.objects if o.type == 'MESH'}; use = [O[n] for n in names] if names else [o for n, o in O.items() if n in ('body', 'slide', 'bolt', 'trigger', 'mag', 'drum', 'glow', 'magglow')]
+    for g, f, names in (('rifle', 'rifle', ('near', 'far', 'bolt', 'handle', 'trigger', 'mag')), ('shotgun', 'shotgun', ()), ('railgun', 'railgun_geo', ()), ('launcher', 'launcher_geo', ()), ('arcgun', 'arcgun_geo', ()), ('freezer', 'freezer_geo', ())):
+        if len(sys.argv) > 1 and g not in sys.argv[1:]: continue
+        bpy.ops.wm.open_mainfile(filepath=f'{OUT}/{f}.blend'); O = {o.name: o for o in bpy.data.objects if o.type == 'MESH'}; use = [O[n] for n in names] if names else [o for n, o in O.items() if n in ('body', 'slide', 'bolt', 'trigger', 'mag', 'drum', 'glow', 'magglow', 'ball', 'gauge', 'ice')]
         if g == 'launcher' and abs(O['drum'].location.z) < .01 and abs(np.mean([v.co.z for v in O['drum'].data.vertices])) < .05: O['drum'].location.z = -.25; bpy.context.view_layer.update()
         d, size = outline(use); print('PATH', g, [round(float(x), 1) for x in size], len(d), d)

@@ -37,7 +37,7 @@ def image(path, data=True):
     im = bpy.data.images.load(path, check_existing=True); im.colorspace_settings.name = 'Non-Color' if data else 'sRGB'; return im
 
 # spec: color, metal, rough, wear (0..1), bare (colour under the paint), bare_metal, bare_rough, grain (scale, height), stipple, scratches, marks (function g -> {white, engrave, accent}), dirt
-def paint(mat, color, metal=0., rough=.5, wear=.5, bare=(.42, .42, .43), bare_metal=1., bare_rough=.34, grain=(55, .012), stipple=None, scratches=.5, marks=None, dirt=(.03, .025, .02), dirt_amt=.5, vary=.16, edge=.03, bumpdist=.02, accent=(.7, .13, .015), extra=None, white=(.56, .56, .53)):
+def paint(mat, color, metal=0., rough=.5, wear=.5, bare=(.42, .42, .43), bare_metal=1., bare_rough=.34, grain=(55, .012), stipple=None, scratches=.5, marks=None, dirt=(.03, .025, .02), dirt_amt=.5, vary=.16, edge=.03, bumpdist=.02, accent=(.7, .13, .015), extra=None, white=(.56, .56, .53), over=None):
     g = Graph(mat); P = g.n('ShaderNodeTexCoord').outputs['Object']; geo = g.n('ShaderNodeNewGeometry')
     nA, nB, nC = g.noise(P, .9, 5, .6), g.noise(P, 6.5, 8, .66), g.noise(P, 34, 4, .6)
     bev = g.n('ShaderNodeBevel', {'Radius': edge}, samples=6).outputs[0]
@@ -67,6 +67,7 @@ def paint(mat, color, metal=0., rough=.5, wear=.5, bare=(.42, .42, .43), bare_me
     base = g.mix(bare_mask, base, bare); met = g.fmix(bare_mask, met, bare_metal); rgh = g.fmix(bare_mask, rgh, bare_rough)
     d = g.m('MULTIPLY', g.m('MULTIPLY', cav, g.ramp(nB, .3, .6, .35, 1.)), dirt_amt); base = g.mix(d, base, dirt); rgh = g.fmix(d, rgh, .85); met = g.fmix(g.m('MULTIPLY', d, .7), met, 0.)
     height = g.m('SUBTRACT', height, g.m('MULTIPLY', bare_mask, .06))
+    if over: base, rgh, met, height = over(g, P, geo, base, rgh, met, height, dict(nA=nA, nB=nB, nC=nC, ao=ao, ed=ed, cav=cav))      # something lying on top of it all
     bump = g.n('ShaderNodeBump', {'Strength': 1., 'Distance': bumpdist, 'Height': height, 'Normal': bev})
     bsdf = g.n('ShaderNodeBsdfPrincipled', {'Base Color': base, 'Metallic': met, 'Roughness': rgh, 'Normal': bump}); em = g.n('ShaderNodeEmission'); out = g.n('ShaderNodeOutputMaterial')
     aob = g.n('ShaderNodeAmbientOcclusion', {'Distance': 1.1 * AOS[0]}, samples=12).outputs['AO']

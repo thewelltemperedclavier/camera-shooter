@@ -2,7 +2,7 @@
 
 Scripts that make the models and textures in `art/`. They run in Blender as a Python module (`pip install bpy numpy scipy numba opencv-python-headless pillow`) and are not needed to run the game. Paths at the top of `kit.py` point at the machine they were written on; change them before running.
 
-- `rifle.py`, `shotgun.py`, `railgun.py`, `launcher.py`, `drone.py`: build the shapes. The three newer guns share `parts.py` and are painted by `paint_guns.py` and `marks_guns.py`; `silhouette.py` draws the button shapes. `paint*.py`, `marks.py`: worn paint and markings, baked to textures
+- `rifle.py`, `shotgun.py`, `railgun.py`, `launcher.py`, `arcgun.py`, `freezer.py`, `drone.py`: build the shapes. The five newer guns share `parts.py` and are painted by `paint_guns.py` and `marks_guns.py`; `silhouette.py` draws the button shapes. `paint*.py`, `marks.py`: worn paint and markings, baked to textures
 - `bullet_marks.py`: what bullets leave on a wall, a couch, wood, glass and so on: `python bullet_marks.py out`, then `python bullet_marks.py out pack ../art`. It needs only numpy and opencv
 - `surfaces_build.py`: makes `vendor/surfaces.tflite.gz`, which tells what things are made of: `python surfaces_build.py 196 350 16 surfaces.tflite dyn`. It needs tensorflow, and the DeepLab model `deeplabv3_mnv2_ade20k_train_2018_12_03` unpacked where `CKPT` says
 - `cover/`: the main screen and the app icon. `uniform.py` and `sleeves.py` dress the soldier with a cloth simulation, `soldier.py` builds his gear, `breachwall.py wall|man fire|fill 2640 48` renders the four layers, `coverpack.py ../../art` and `covercity.py` pack them for `cover.js`, and `icon.py` with `iconmix.py` makes the icon. They need the rifle and gloves made by the scripts here
@@ -15,4 +15,4 @@ Scripts that make the models and textures in `art/`. They run in Blender as a Py
 
 The hand shape under the gloves is the WebXR generic hand model, MIT licence, © 2019 Amazon.
 
-`sounds/` mixes the sounds: `python pack.py ../../art` makes every clip and packs them into three files: one with the guns and the drones, one with the bursting walls and the other machines, and one with bullets on different things (that one alone with `python pack.py ../../art hits`). `python dead.py ../../art` makes the fourth, the night with the zombies. It needs numpy, scipy, soundfile and ffmpeg, and the recordings named in the main readme, unpacked where `kit.py` says.
+`sounds/` mixes the sounds: `python pack.py ../../art` makes every clip and packs them into three files: one with the guns and the drones, one with the bursting walls and the other machines, and one with bullets on different things (that one alone with `python pack.py ../../art hits`). `python dead.py ../../art` makes the fourth, the night with the zombies, and `python cold.py ../../art` the fifth, lightning and ice. It needs numpy, scipy, soundfile and ffmpeg, and the recordings named in the main readme, unpacked where `kit.py` says.

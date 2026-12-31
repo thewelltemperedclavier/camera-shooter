@@ -22,7 +22,7 @@ export function load(onProgress) {
   return new Promise((ok, no) => {
     const parts = {}, old = why => { console.warn('background detection failed, using the slower way', why); worker?.terminate(); worker = null; import('./slow-eyes.js').then(m => m.load(onProgress).then(o => { outlines = o; engine = m; on = true; ok(); }), no).catch(no); };
     let settled = false; const failed = why => { if (settled) { console.warn('a look failed', why); away = null; pixels ??= new Uint8Array(COPY.bytes); return; } settled = true; old(why); };
-    try { worker = new Worker(new URL('watcher.js?v=17', document.baseURI)); } catch (e) { failed(e); return; }
+    try { worker = new Worker(new URL('watcher.js?v=18', document.baseURI)); } catch (e) { failed(e); return; }
     worker.onerror = e => failed(e.message); const slow = setTimeout(() => failed('no answer'), 90000);
     worker.onmessage = ({ data: m }) => {
       if (m.type === 'loading') { parts[m.file] = m.part; onProgress(Math.min(99, Math.round(Object.values(parts).reduce((a, b) => a + b, 0) * 100))); }

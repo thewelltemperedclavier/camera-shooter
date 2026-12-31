@@ -4,7 +4,7 @@ A first-person shooter played through your phone's camera, held sideways. The ca
 
 What you hit breaks the way it is made: plaster chips off a wall, stuffing swells out of a couch, wood splinters, a window or a TV gets a web of cracks, and each has its own sound.
 
-There are four guns, and you can change between them at any time: a rifle, a shotgun, a rail gun that shoots through everything in line, and a launcher whose grenades bounce off your walls.
+There are six guns, and you can change between them at any time: a rifle, a shotgun, a rail gun that shoots through everything in line, a launcher whose grenades bounce off your walls, an arc gun whose lightning jumps from one enemy to the next, and a freeze gun: what it freezes drops out of the air or stands like a statue, and the next hit breaks it into ice.
 
 On the start screen you also choose whether enemies stay in front of you, within 140°, or come from all round (360°).
 
@@ -19,7 +19,7 @@ Plain JavaScript with no build step: open `index.html` from any web server. The 
 - `view.js`: how the phone is held and where it points, keeping the game sideways, going dark for the moment the phone flips the page (it only does that with its portrait lock off), and lining the camera picture up with the phone's movement
 - `film.js`: the camera picture inside the 3D scene, people cut out of it so drones can go behind them, and the final film look
 - `scene.js`: the shared renderer, the light of the room (built from the camera as the phone turns), loading and painted materials
-- `arms.js`: the four guns and what each one does. `outlines.js`: their shapes on the buttons
+- `arms.js`: the six guns and what each one does. `outlines.js`: their shapes on the buttons
 - `gun.js`: the guns and hands as you see them: aiming, recoil, reloading and changing
 - `cover.js`: the main screen: its painted layers put together live, with flickering fire, drifting smoke and sparks
 - `wall.js`: the plain wall behind the guns when you pick one
@@ -33,11 +33,12 @@ Plain JavaScript with no build step: open `index.html` from any web server. The 
 - `matter.js`: what a shot in any direction would hit: a wall, a couch, a curtain, wood, glass, a TV, metal, tiles or a plant
 - `floor.js`: a map of the real floor, what stands on it, and the way round that to the player. `zombies.js`: the zombies that walk on it. `gates.js`: finds the real windows, boards them up, and digs holes where there are none
 - `marks.js`: what that leaves: the marks, the chips, splinters and stuffing that fly off, and soot from grenades
-- `effects.js`: fire, smoke, sparks and tracers
+- `effects.js`: fire, smoke, sparks, tracers and lightning
+- `cold.js`: what cold and lightning do to an enemy: frost that grows over it, freezing solid, twitching, and breaking into lumps of ice
 - `hud.js`: everything on the display that moves: crosshair, frames, arrows, button rings, health and radar
 - `people.js`: follows the people in view and checks shots against their outlines
 - `watcher.js`: finds people and traces outlines in the background, so the drawing never waits for it. `body.js`: tells which of that is the player's own body, so that shots, holes and enemies ignore your legs. `slow-eyes.js` is the fallback for browsers where that can't run. `engine.js` starts the engine that `watcher.js` and `surveyor.js` share.
-- `sound.js`: plays the sounds, each from its place in the room. They are in four files, each with a list saying where every sound starts: `art/sounds.mp3`, `art/sounds2.mp3` for the walls and the machines that come through them, `art/hits.mp3` for bullets on different things, and `art/sounds3.mp3` for the night with the zombies.
+- `sound.js`: plays the sounds, each from its place in the room. They are in five files, each with a list saying where every sound starts: `art/sounds.mp3`, `art/sounds2.mp3` for the walls and the machines that come through them, `art/hits.mp3` for bullets on different things, `art/sounds3.mp3` for the night with the zombies, and `art/sounds4.mp3` for lightning and ice.
 - `art/`: finished models and pictures. `art-source/` has the scripts that made them.
 
 ## Made with
