@@ -1,7 +1,7 @@
 // Runs in the background: works out from a small copy of the camera picture how far away everything in it is, and puts that
 // together, look by look, into one map of the whole room round the player. Distances here are in metres.
 // It also tells what things are made of, so that a couch and a wall are hit differently.
-importScripts('engine.js?v=15');
+importScripts('engine.js?v=16', 'body.js?v=16');
 
 const W = 350, H = 196, CW = 200, CH = 112;                 // dots of the copy, and the coarser dots the model answers with
 const MW = 2048, MH = 1024, GW = 512, GH = 256;             // the map: once round and from straight down to straight up. The game's own rules use the smaller one
@@ -50,9 +50,18 @@ function sharpen(px) {
   }
 }
 
+// ---- what in a look isn't part of the room: people, and the player's own legs. Every dot of the copy is 0 for room, 1 for close to somebody,
+// 2 for somebody. The room behind them is what was seen there before, or else what lies round them, continued.
+const held = new Uint8Array(W * H), rim = new Uint8Array(BODY.w * BODY.h), rimAll = new Uint8Array(BODY.w * BODY.h);
+async function holding(px, people, mine) {      // people: boxes [left, top, right, bottom] in parts of the copy that hold somebody; mine: the player's own body may be in it
+  held.fill(0); if (!people.length && !mine) return; if (!BODY.ready) try { await BODY.load(); } catch { /* then the boxes have to do */ }
+  if (BODY.ready) { await BODY.look(px, W, H); BODY.spread(BODY.mine, 90, 3, rim); if (people.length) BODY.spread(BODY.anyone, 90, 3, rimAll); if (mine) for (let y = 0, i = 0; y < H; y++) { const r = Math.floor((y + .5) * BODY.h / H) * BODY.w; for (let x = 0; x < W; x++, i++) { const o = r + Math.floor((x + .5) * BODY.w / W); if (rim[o]) held[i] = BODY.mine[o] >= 128 ? 2 : 1; } } }
+  for (const p of people) { const exact = BODY.ready && BODY.within(p).someone > .12; for (let y = Math.max(0, Math.floor(p[1] * H)), Y = Math.min(H, Math.ceil(p[3] * H)); y < Y; y++) { const r = Math.floor((y + .5) * BODY.h / H) * BODY.w; for (let x = Math.max(0, Math.floor(p[0] * W)), X = Math.min(W, Math.ceil(p[2] * W)); x < X; x++) { const o = r + Math.floor((x + .5) * BODY.w / W), i = y * W + x; if (!exact) held[i] = 1; else if (rimAll[o]) held[i] = Math.max(held[i], BODY.anyone[o] >= 128 ? 2 : 1); } } }
+}
+const heldAt = (u, v) => held[Math.floor(v) * W + Math.floor(u)];
+
 // ---- adding a look to the map. m: 3 x 3 numbers that turn directions seen by the camera into directions in the room; half: how far
-// to the side it sees at 1 m; tall: the same upwards; ox, oy: where its middle is at 1 m, for a closer look at a part of the picture;
-// people: boxes [left, top, right, bottom] in parts of the copy that hold someone. People move, so what was behind them is kept.
+// to the side it sees at 1 m; tall: the same upwards; ox, oy: where its middle is at 1 m, for a closer look at a part of the picture.
 // A closer look (a part of the picture, enlarged) shows single shelves and the edges of a table, but the model takes everything in it to
 // be nearer and deeper than it is. What is already known says how the two go together: known = look * scale + shift.
 function align(n) {
@@ -68,20 +77,23 @@ function covered(m, half, tall, ox, oy, MW, MH) {      // the part of a map that
   for (const s of [1, -1]) { const z = m[5] * s, X = m[3] * s / -z, Y = m[4] * s / -z; if (z < 0 && Math.abs(X - ox) < half && Math.abs(Y - oy) < tall) { lo = -Math.PI; hi = Math.PI; if (s > 0) top = Math.PI / 2; else bottom = -Math.PI / 2; } }      // straight up or down is in view
   if (hi - lo > 5.5) { lo = -Math.PI; hi = Math.PI; } const y0 = Math.max(0, Math.floor((bottom / Math.PI + .5) * MH) - 1), y1 = Math.min(MH, Math.ceil((top / Math.PI + .5) * MH) + 1), wide = hi - lo > 6 ? MW : Math.min(MW, Math.ceil((hi - lo) / 2 / Math.PI * MW) + 3), x0 = ((Math.floor(((mid + lo) / 2 / Math.PI + .5) * MW) - 1) % MW + MW) % MW; return [x0, y0, wide, y1];
 }
-function add(m, half, tall, people, closer = false, ox = 0, oy = 0) {
-  const [x0, y0, wide, y1] = covered(m, half, tall, ox, oy, MW, MH), fx = W / 2 / half, fy = H / 2 / tall, skip = (px, py) => { for (const p of people) if (px > p[0] * W && px < p[2] * W && py > p[1] * H && py < p[3] * H) return true; return false; };
+// `sure` says how well a place is known: 0 never seen, up to 40 only ever seen with somebody before it, and from 60 on measured.
+const HID = 40;
+function add(m, half, tall, closer = false, ox = 0, oy = 0) {
+  const [x0, y0, wide, y1] = covered(m, half, tall, ox, oy, MW, MH), fx = W / 2 / half, fy = H / 2 / tall;
   // The model may judge the whole room a little larger or smaller from one look to the next. The part already known sets that right.
   let n = 0; const every = closer ? 5 : 7; for (let y = y0 + 3; y < y1 && n < 4096; y += every) for (let k = 3; k < wide && n < 4096; k += every) {
     const x = (x0 + k) % MW, i = y * MW + x; if (sure[i] < 90) continue; const X = lonS[x] * latC[y], Y = latS[y], Z = -lonC[x] * latC[y], cz = m[2] * X + m[5] * Y + m[8] * Z; if (cz > -.2) continue; const u = ((m[0] * X + m[3] * Y + m[6] * Z) / -cz - ox) * fx + W / 2, v = H / 2 - ((m[1] * X + m[4] * Y + m[7] * Z) / -cz - oy) * fy;
-    if (u < 8 || v < 8 || u > W - 8 || v > H - 8 || people.length && skip(u, v)) continue; known1[n] = fine[Math.floor(v) * W + Math.floor(u)]; known2[n] = near[i] / -cz; ratios[n] = known2[n] / known1[n]; n++; }
+    if (u < 8 || v < 8 || u > W - 8 || v > H - 8 || heldAt(u, v)) continue; known1[n] = fine[Math.floor(v) * W + Math.floor(u)]; known2[n] = near[i] / -cz; ratios[n] = known2[n] / known1[n]; n++; }
   let scale = 1, shift = 0; if (closer) { if (n < 150) return null; [scale, shift] = align(n); } else if (n > 60) { const s = ratios.subarray(0, n).sort(); scale = Math.max(.6, Math.min(1.6, s[n >> 1])) ** .9; }
   for (let y = y0; y < y1; y++) for (let k = 0; k < wide; k++) {
     const x = (x0 + k) % MW, i = y * MW + x, X = lonS[x] * latC[y], Y = latS[y], Z = -lonC[x] * latC[y], cz = m[2] * X + m[5] * Y + m[8] * Z; if (cz > -.1) continue;
-    const u = ((m[0] * X + m[3] * Y + m[6] * Z) / -cz - ox) * fx + W / 2, v = H / 2 - ((m[1] * X + m[4] * Y + m[7] * Z) / -cz - oy) * fy, e = Math.min(u, v, W - u, H - v) - 5; if (e <= 0) continue; const held = people.length > 0 && skip(u, v); if (held && sure[i] > 60) continue;
+    const u = ((m[0] * X + m[3] * Y + m[6] * Z) / -cz - ox) * fx + W / 2, v = H / 2 - ((m[1] * X + m[4] * Y + m[7] * Z) / -cz - oy) * fy, e = Math.min(u, v, W - u, H - v) - 5; if (e <= 0) continue; const who = heldAt(u, v); if (who && sure[i] <= HID) { sure[i] = HID; continue; } if (who === 1) continue;
     const a = Math.max(0, Math.min(W - 2, Math.floor(u - .5))), b = Math.max(0, Math.min(H - 2, Math.floor(v - .5))), f = u - .5 - a, g = v - .5 - b, q = b * W + a, now = (((fine[q] * (1 - f) + fine[q + 1] * f) * (1 - g) + (fine[q + W] * (1 - f) + fine[q + W + 1] * f) * g) * scale + shift) * -cz, old = near[i];
-    const off = Math.abs(now - old) / Math.max(now, old), t = Math.min(1, Math.max(0, (off - .07) / .1)), known = sure[i], w = known ? Math.min(1, e / 26) * (closer ? .8 : close[i] ? (off > .16 ? 1 : .12) : .42 + .58 * t) : 1, c = from[Math.floor(v) * W + Math.floor(u)], j = i * 3; near[i] = old + (now - old) * w;
+    const off = Math.abs(now - old) / Math.max(now, old); if (who) { if (off < .12) sure[i] = HID; continue; }      // what is stored here may be that leg itself, from a look that took it for furniture
+    const t = Math.min(1, Math.max(0, (off - .07) / .1)), known = sure[i] > HID ? sure[i] : 0, w = known ? Math.min(1, e / 26) * (closer ? .8 : close[i] ? (off > .16 ? 1 : .12) : .42 + .58 * t) : 1, c = from[Math.floor(v) * W + Math.floor(u)], j = i * 3; near[i] = old + (now - old) * w;
     const A = nx[c], B = ny[c], C = nz[c], P = m[0] * A + m[1] * B + m[2] * C, Q = m[3] * A + m[4] * B + m[5] * C, R = m[6] * A + m[7] * B + m[8] * C; const g1 = face[j] * P + face[j + 1] * Q + face[j + 2] * R > 27000 ? w : w > .4 ? 1 : 0; let p = face[j] * (1 - g1) + P * 32767 * g1, r = face[j + 1] * (1 - g1) + Q * 32767 * g1, s = face[j + 2] * (1 - g1) + R * 32767 * g1; const l = 32767 / (Math.sqrt(p * p + r * r + s * s) || 1);
-    face[j] = p * l; face[j + 1] = r * l; face[j + 2] = s * l; sure[i] = held ? 40 : Math.min(255, Math.max(known, e < 12 ? 70 : 120) + 25); if (closer && e > 6) close[i] = 1; else if (!closer && w === 1) close[i] = 0;
+    face[j] = p * l; face[j + 1] = r * l; face[j + 2] = s * l; sure[i] = Math.min(255, Math.max(known, e < 12 ? 70 : 120) + 25); if (closer && e > 6) close[i] = 1; else if (!closer && w === 1) close[i] = 0;
   }
   return { x: x0, y: y0, w: wide, h: y1 - y0, scale, shared: n };
 }
@@ -107,7 +119,7 @@ function soft({ x, y, w, h }) {
 // seen so far has one sharp peak. It is right to about half a degree, where the measured surfaces alone are off by five and more.
 const grey = new Float32Array(W * H), steep = new Float32Array(W * H), way = new Float32Array(W * H), taken = new Uint8Array(W * H), stack = new Int32Array(W * H), seeds = new Int32Array(W * H), TURNS = 720, count = new Float32Array(TURNS), evened = new Float32Array(TURNS), one = new Float32Array(TURNS), times = new Float32Array(TURNS);
 const AROUND = [1, -1, W, -W, W + 1, W - 1, 1 - W, -W - 1]; const ruled = { lines: 0 };      // ruled: how much was counted in all
-function straight(px, m, half, tall, ox, oy, people, nx_ = nx, ny_ = ny, nz_ = nz) {
+function straight(px, m, half, tall, ox, oy, nx_ = nx, ny_ = ny, nz_ = nz) {
   for (let i = 0, o = 0; i < grey.length; i++, o += 4) grey[i] = px[o] * .3 + px[o + 1] * .59 + px[o + 2] * .11; taken.fill(1); let n = 0; const tiers = [[], [], [], []];
   for (let y = 2; y < H - 2; y++) for (let x = 2, i = y * W + 2; x < W - 2; x++, i++) {
     const a = grey[i - W - 1], b = grey[i - W], c = grey[i - W + 1], d = grey[i - 1], e = grey[i + 1], f = grey[i + W - 1], g = grey[i + W], h = grey[i + W + 1], gx = (c - a + h - f) * 3 + (e - d) * 10, gy = (f - a + h - c) * 3 + (g - b) * 10, s = gx * gx + gy * gy; if (s < 9216) continue;      // less than about 6 steps of grey between neighbours is no edge
@@ -117,7 +129,7 @@ function straight(px, m, half, tall, ox, oy, people, nx_ = nx, ny_ = ny, nz_ = n
     if (taken[seed]) continue; let top = 0, S = Math.sin(way[seed]), C = Math.cos(way[seed]), w0 = 0, wx = 0, wy = 0, xx = 0, xy = 0, yy = 0; stack[top++] = seed; taken[seed] = 1;
     for (let k = 0; k < top; k++) { const i = stack[k], x = i % W, y = (i - x) / W, w = steep[i]; w0 += w; wx += w * x; wy += w * y; xx += w * x * x; xy += w * x * y; yy += w * y * y; const l = Math.hypot(S, C), s = S / l, c = C / l; for (const j of AROUND) { const q = i + j; if (taken[q]) continue; const a = Math.sin(way[q]), b = Math.cos(way[q]); if (a * s + b * c < .924) continue; taken[q] = 1; stack[top++] = q; S += a; C += b; } }
     if (top < 16) continue; const mx = wx / w0, my = wy / w0, a = xx / w0 - mx * mx, b = xy / w0 - mx * my, c = yy / w0 - my * my, r = Math.sqrt((a - c) * (a - c) / 4 + b * b), long = Math.sqrt(12 * ((a + c) / 2 + r)), wide = Math.sqrt(12 * Math.max(.05, (a + c) / 2 - r)); if (long < 17 || wide > 2.6 + long * .03) continue;
-    if (people.some(p => mx > p[0] * W && mx < p[2] * W && my > p[1] * H && my < p[3] * H)) continue; const t = .5 * Math.atan2(2 * b, a - c), ux = Math.cos(t), uy = Math.sin(t);
+    if (heldAt(mx + .5, my + .5)) continue; const t = .5 * Math.atan2(2 * b, a - c), ux = Math.cos(t), uy = Math.sin(t);
     const X = (mx + .5) * fx - half + ox, Y = tall - (my + .5) * fy + oy, U = ux * fx, V_ = -uy * fy, px_ = m[0] * X + m[1] * Y - m[2], py_ = m[3] * X + m[4] * Y - m[5], pz_ = m[6] * X + m[7] * Y - m[8], dx = m[0] * U + m[1] * V_, dy = m[3] * U + m[4] * V_, dz = m[6] * U + m[7] * V_;
     let nx = py_ * dz - pz_ * dy, ny = pz_ * dx - px_ * dz, nz = px_ * dy - py_ * dx; const l = 1 / Math.hypot(nx, ny, nz); nx *= l; ny *= l; nz *= l; const flat = Math.hypot(nx, nz); if (Math.abs(ny) < .12 || flat < .15) continue;      // an upright line, or one at the height of the phone, says nothing
     // What it lies on tells whether it is level: a pattern on the wallpaper runs up the wall, and boards or rugs may lie at any angle to the walls.
@@ -199,15 +211,28 @@ function adopt(x0, w, y0, y1) { for (let y = y0; y < y1; y++) { const r = y * GW
 function goOn() {
   const four = []; for (let q = 0; q < 4; q++) { let most = 0; for (const p of planes) if (p.k === 3 + q * 9) most = Math.max(most, p.size); let far = 0; for (const p of planes) if (p.k === 3 + q * 9 && p.size > most * .4) far = Math.max(far, p.off); four.push([WAYS[9 + q * 27], WAYS[11 + q * 27], far || 3.5]); }
   const level = k => { let n = 0; for (let y = k === 1 ? 50 : 140; y < (k === 1 ? 122 : 206); y += 2) for (let x = 0; x < GW && n < 2048; x += 4) { const o = y * GW + x; if (seen[o] >= 60 && kind[o] === k) heights[n++] = off[o]; } return n > 40 ? heights.subarray(0, n).sort()[Math.floor(n * .85)] : k === 1 ? 1.4 : 1.3; }, down = level(1), up = level(2);
-  for (let y = 0, i = 0; y < MH; y++) { const Y = latS[y], c = latC[y], v = Y < 0 ? -Y / down : Y / up; for (let x = 0; x < MW; x++, i++) { if (sure[i]) continue; const X = lonS[x] * c, Z = -lonC[x] * c; let m = v, q = -1; for (let k = 0; k < 4; k++) { const W = four[k], g = -(W[0] * X + W[1] * Z) / W[2]; if (g > m) { m = g; q = k; } } near[i] = m; const j = i * 3; if (q < 0) { face[j] = face[j + 2] = 0; face[j + 1] = Y < 0 ? 32767 : -32767; } else { face[j] = four[q][0] * 32767; face[j + 1] = 0; face[j + 2] = four[q][1] * 32767; } } }
+  for (let y = 0, i = 0; y < MH; y++) { const Y = latS[y], c = latC[y], v = Y < 0 ? -Y / down : Y / up; for (let x = 0; x < MW; x++, i++) { if (sure[i] > HID) continue; const X = lonS[x] * c, Z = -lonC[x] * c; let m = v, q = -1; for (let k = 0; k < 4; k++) { const W = four[k], g = -(W[0] * X + W[1] * Z) / W[2]; if (g > m) { m = g; q = k; } } near[i] = m; const j = i * 3; if (q < 0) { face[j] = face[j + 2] = 0; face[j + 1] = Y < 0 ? 32767 : -32767; } else { face[j] = four[q][0] * 32767; face[j + 1] = 0; face[j + 2] = four[q][1] * 32767; } } }
+}
+// What lies behind somebody, or behind the player's own legs, where the room itself was never seen: each place goes with the flat surfaces it
+// would meet to all sides, the near ones first. So the floor, or the couch the legs lie on, simply goes on below them.
+const RAYS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1], [2, 1], [-2, 1], [2, -1], [-2, -1]], metK = new Uint8Array(12), metO = new Float32Array(12), metW = new Float32Array(12);
+function behind({ x: x0, y: y0, w, h }) {
+  for (let y = y0; y < y0 + h; y++) for (let j = 0; j < w; j++) {
+    const x = (x0 + j) % GW, o = y * GW + x; if (!seen[o] || seen[o] > HID) continue; let n = 0;
+    for (const [dx, dy] of RAYS) for (let t = 1; t < 70; t++) {
+      const Y = y + dy * t; if (Y < 0 || Y >= GH) break; const q = Y * GW + (x + dx * t + GW * 8 & GW - 1); if (seen[q] < 60) continue; const k = kind[q]; if (!k) { if (t > 40) break; continue; } if (lies(k, o) < .06) break; const l = 1 / (t * Math.hypot(dx, dy) + 3); let i = 0; while (i < n && !(metK[i] === k && Math.abs(metO[i] - off[q]) < off[q] * .06)) i++; if (i === n) { metK[n] = k; metO[n] = off[q]; metW[n++] = 0; } metW[i] += l; break; }
+    let best = -1, most = 0; for (let i = 0; i < n; i++) if (metW[i] > most) { most = metW[i]; best = i; } if (best < 0) continue;
+    const k = metK[best], K = k * 3, f = metO[best]; kind[o] = k; off[o] = f; raw[o] = grid[o * 4] = lies(k, o) / f; for (let c = 0; c < 3; c++) { grid[o * 4 + 1 + c] = rawFace[o * 3 + c] = WAYS[K + c]; }
+    for (let b = y * STEP; b < (y + 1) * STEP; b++) for (let a = x * STEP; a < (x + 1) * STEP; a++) { const i = b * MW + a; if (sure[i] > HID) continue; near[i] = Math.max(.02, -(WAYS[K] * lonS[a] * latC[b] + WAYS[K + 1] * latS[b] - WAYS[K + 2] * lonC[a] * latC[b]) / f); for (let c = 0; c < 3; c++) face[i * 3 + c] = WAYS[K + c] * 32767; }
+  }
 }
 // The same part of the small map as a part of the large one
 const smaller = ({ x, y, w, h }) => { const y0 = y >> 2; return { x: x >> 2, y: y0, w: Math.min(GW, (w >> 2) + 2), h: Math.min(GH, (y + h >> 2) + 1) - y0 }; };
 // When the room turns out to stand differently than thought, and once when the scan is over, all of it is gone over again.
 let whole = false;
 function finish(part) {
-  const p = smaller(part); clean(p.x, p.w, p.y, p.y + p.h); const turned = Math.abs((main - last[0]) * 2 % 90); if (last[0] < 0) last = [main, second];
-  if (Math.min(turned, 90 - turned) > 1 || Math.abs(second - last[1]) > 2 || fixed && !whole) { whole = fixed; part = { x: 0, y: 0, w: MW, h: MH }; clean(0, GW, 0, GH); goOn(); clean(0, GW, 0, GH); last = [main, second]; return { ...part, data: pack(part), faces: soft(smaller(part)), small: { x: 0, y: 0, w: GW, h: GH } }; }
+  const p = smaller(part); clean(p.x, p.w, p.y, p.y + p.h); behind(p); const turned = Math.abs((main - last[0]) * 2 % 90); if (last[0] < 0) last = [main, second];
+  if (Math.min(turned, 90 - turned) > 1 || Math.abs(second - last[1]) > 2 || fixed && !whole) { whole = fixed; part = { x: 0, y: 0, w: MW, h: MH }; clean(0, GW, 0, GH); goOn(); clean(0, GW, 0, GH); behind({ x: 0, y: 0, w: GW, h: GH }); last = [main, second]; return { ...part, data: pack(part), faces: soft(smaller(part)), small: { x: 0, y: 0, w: GW, h: GH } }; }
   return { data: pack(part), faces: soft(p), small: p };
 }
 
@@ -226,11 +251,11 @@ function stands(x0, wide) {
   let n = 0; for (let y = 60; y < 124; y += 3) for (let x = 0; x < GW && n < 2048; x += 5) { const o = y * GW + x; if (seen[o] >= 60 && kind[o] === 1) heights[n++] = off[o]; } if (n > 40) floorAt = heights.subarray(0, n).sort()[Math.floor(n * .9)];
   for (let k = 0; k < wide; k++) { const x = (x0 + k) % GW; let most = 0; for (let y = 176; y >= 70; y--) { const o = y * GW + x; free[o] = 0; if (seen[o] < 60) continue; const level = Math.hypot(gx[o], gz[o]) / grid[o * 4]; free[o] = level < most * .885 ? 1 : 0; if (kind[o] !== 1 && kind[o] !== 2 && level > most) most = level; } }
 }
-async function tell({ m, half, tall, people }) {
+async function tell({ m, half, tall }) {
   const t = performance.now(), tensor = new Tensor(input, [1, H, W, 3]), out = await teller.run([tensor]); tensor.delete(); const z = out[0].toTypedArray(); out[0].delete(); const [x0, y0, wide, y1] = covered(m, half, tall, 0, 0, GW, GH), fx = W / 2 / half, fy = H / 2 / tall; let light = 0; for (let i = 0; i < input.length; i += 303) light += input[i + 1]; light /= input.length / 303;
   for (let y = y0; y < y1; y++) for (let k = 0; k < wide; k++) {
     const x = (x0 + k) % GW, o = y * GW + x, cz = m[2] * gx[o] + m[5] * gy[o] + m[8] * gz[o]; if (cz > -.1) continue; const u = (m[0] * gx[o] + m[3] * gy[o] + m[6] * gz[o]) / -cz * fx + W / 2, v = H / 2 - (m[1] * gx[o] + m[4] * gy[o] + m[7] * gz[o]) / -cz * fy, e = Math.min(u, v, W - u, H - v) - 3; if (e <= 0) continue;
-    if (people.some(p => u > p[0] * W && u < p[2] * W && v > p[1] * H && v < p[3] * H)) continue;
+    if (heldAt(u, v)) continue;
     const a = Math.max(0, Math.min(KW - 1.001, u * KW / W - .5)), b = Math.max(0, Math.min(KH - 1.001, v * KH / H - .5)), i = Math.floor(a), j = Math.floor(b), f = a - i, g = b - j, q = (j * KW + i) * SORTS, r = q + KW * SORTS, c1 = (1 - f) * (1 - g), c2 = f * (1 - g), c3 = (1 - f) * g, c4 = f * g; if (z[q + 12] > .5) continue;      // someone
     const n = told[o], w = n ? Math.min(1, e / 24) * (n > 2 ? .3 : .45) : 1, to = o * SORTS; for (let s = 0; s < SORTS; s++) likely[to + s] += (z[q + s] * c1 + z[q + SORTS + s] * c2 + z[r + s] * c3 + z[r + SORTS + s] * c4 - likely[to + s]) * w;
     const p = (Math.floor(v) * W + Math.floor(u)) * 3; for (let s = 0; s < 3; s++) tint[o * 3 + s] = input[p + s]; if (n < 9) told[o]++;
@@ -251,11 +276,11 @@ async function tell({ m, half, tall, people }) {
 }
 
 const fill = px => { for (let i = 0, o = 0; o < input.length; i += 4) { input[o++] = px[i]; input[o++] = px[i + 1]; input[o++] = px[i + 2]; } };
-async function look({ pixels: px, m, half, tall, people, closer, ox, oy, early }) {
+async function look({ pixels: px, m, half, tall, closer, ox, oy, early }) {
   fixed = !early;
   const t = performance.now(), tensor = new Tensor(input, [1, H, W, 3]), out = await model.run([tensor]); tensor.delete(); const z = out[0].toTypedArray(); for (let i = 0; i < depth.length; i++) depth[i] = 1 / Math.max(.15, Math.min(20, z[i])); out[0].delete();
   for (let x = 0; x < CW; x++) { depth[x] = depth[CW + x]; depth[(CH - 1) * CW + x] = depth[(CH - 2) * CW + x]; } for (let y = 0; y < CH; y++) { depth[y * CW] = depth[y * CW + 1]; depth[y * CW + CW - 1] = depth[y * CW + CW - 2]; }      // the outermost dots are never right
-  const t1 = performance.now(); smooth(2 * half / CW, 2 * tall / CH, ox, oy); sharpen(px); facing(straight(px, m, half, tall, ox, oy, people)); const part = add(m, half, tall, people, closer, ox, oy); if (!part) return null; const done = finish(part); return { ...part, ...done, ms: [t1 - t, performance.now() - t1] };
+  const t1 = performance.now(); smooth(2 * half / CW, 2 * tall / CH, ox, oy); sharpen(px); facing(straight(px, m, half, tall, ox, oy)); const part = add(m, half, tall, closer, ox, oy); if (!part) return null; const done = finish(part); return { ...part, ...done, ms: [t1 - t, performance.now() - t1] };
 }
 onmessage = async ({ data: m }) => {
   const give = (what, ...with_) => { if (m.pixels && what.last) { what.pixels = m.pixels; with_.push(m.pixels.buffer); } postMessage(what, with_); };
@@ -264,7 +289,7 @@ onmessage = async ({ data: m }) => {
     else if (m.type === 'load') { const [file] = await start(.12, ['room.tflite.gz', .88]); model = await compile(file); blank(); postMessage({ type: 'ready' }); }
     if (m.type === 'blank') { forget(); if (!model) return; blank(); const part = { x: 0, y: 0, w: MW, h: MH }, done = finish(part), g = grid.slice(), s = seen.slice(); give({ type: 'room', ...part, ...done, grid: g, seen: s, fresh: true }, g.buffer, s.buffer, done.data.buffer, done.faces.buffer); }
     if (m.type === 'look') {
-      fill(m.pixels); const kinds = m.kinds && teller; if (m.room) { const r = await look(m); if (!r) { give({ type: 'nothing', id: m.id, last: !kinds }); } else { const g = grid.slice(), s = seen.slice(); give({ type: 'room', ...r, grid: g, seen: s, id: m.id, stands: [main * 2, second, steady, ruled.lines], last: !kinds }, g.buffer, s.buffer, r.data.buffer, r.faces.buffer); } }
+      fill(m.pixels); await holding(m.pixels, m.people, m.mine); const kinds = m.kinds && teller; if (m.room) { const r = await look(m); if (!r) { give({ type: 'nothing', id: m.id, last: !kinds }); } else { const g = grid.slice(), s = seen.slice(); give({ type: 'room', ...r, grid: g, seen: s, id: m.id, stands: [main * 2, second, steady, ruled.lines], last: !kinds }, g.buffer, s.buffer, r.data.buffer, r.faces.buffer); } }
       if (kinds) { const ms = await tell(m), c = codes.slice(); give({ type: 'kinds', codes: c, ms, id: m.id, last: true }, c.buffer); } }
   } catch (e) { postMessage({ type: 'failed', what: m.what ?? m.type, text: String(e?.stack || e) }); }
 };

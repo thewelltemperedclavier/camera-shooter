@@ -163,7 +163,7 @@ const setup = () => { videoTexture.colorSpace = THREE.NoColorSpace; videoTexture
 let arrived = 0, taken = 0, shownAt = -1, told = -1e9, caught = NaN, waiting = null, dark = 0;
 const onPicture = (now, info) => { told = now; caught = info.captureTime ?? NaN; arrived++; waiting?.requestVideoFrameCallback(onPicture); };
 export function watch(video) { const asked = !!waiting; waiting = video.requestVideoFrameCallback ? video : null; told = -1e9; dark = 0; if (!asked) waiting?.requestVideoFrameCallback(onPicture); }
-export function forgetVideo() { videoTexture?.dispose(); videoTexture = copyCanvas = null; taken = shownAt = -1; cutout.on = false; picture.visible = person.visible = false; backdrop.visible = true; hitAge = 9; for (const w of waves) w.age = 9; }
+export function forgetVideo() { videoTexture?.dispose(); videoTexture = copyCanvas = null; taken = shownAt = -1; cutout.on = own.on = false; picture.visible = person.visible = selfMesh.visible = false; backdrop.visible = true; hitAge = 9; for (const w of waves) w.age = 9; }
 // Takes the newest camera picture, if there is one. Call before the view is worked out.
 export function takePicture(video, now) {
   if (video.readyState < 2 || !video.videoWidth) return false; const announced = waiting && now - told < 400; let fresh = announced ? arrived !== taken : video.currentTime !== shownAt; if (!fresh) return false;
@@ -183,6 +183,29 @@ export function aim(zoom, sx = 0, sy = 0) {
 }
 // The matrix from a point on screen (-1 to 1) to K of the same point seen by a camera pointing the way `q` does.
 function across(q, out) { M3.setFromMatrix4(A.makeRotationFromQuaternion(q)).transpose().multiply(light.uLook.value); out.copy(K).multiply(M3).multiply(S.set(view.x, 0, 0, 0, view.y, 0, 0, 0, -1)); }
+// ---- the player's own legs, lap or hands: drawn again in front of everything in the room, so that nothing shows through them. Only the part of
+// the screen where they are is gone over. The outline is some 0.1 s old, so past the edge of the picture it came from it goes on a bit.
+const selfTex = new THREE.DataTexture(new Uint8Array(320 * 180), 320, 180, THREE.RedFormat); selfTex.minFilter = selfTex.magFilter = THREE.LinearFilter; selfTex.unpackAlignment = 1;
+const selfOf = { ...shown, uMask: { value: selfTex }, uOn: { value: new THREE.Matrix3() }, uDepth: { value: 0 }, uAway: { value: 3 }, uBox: { value: new V4(-1, -1, 1, 1) }, uLook: light.uLook };
+const selfLook = (more, light, uniforms) => new THREE.ShaderMaterial({ uniforms, transparent: true, vertexShader: ACROSS + WITH_RAY + 'varying vec3 vOn; uniform mat3 uOn; uniform float uDepth; uniform vec4 uBox; void main() { vec2 p = mix(uBox.xy, uBox.zw, position.xy * .5 + .5); vUv = p * .5 + .5; vPic = uPic * vec3(p, 1.); vRay = uLook * vec3(p * uSpan, -1.); vOn = uOn * vec3(p, 1.); gl_Position = vec4(p, uDepth, 1.); }',
+  fragmentShader: PICTURE + more + `varying vec3 vOn; uniform float uAway; uniform sampler2D uMask;
+void main() { if (vOn.z <= 0.) discard; vec2 m = vOn.xy / vOn.z, q = clamp(m, vec2(.004), vec2(.996)); if (distance(m, q) > .25) discard; float inside = smoothstep(.36, .6, texture2D(uMask, q).r); if (inside < .02) discard; gl_FragColor = vec4(${light}, inside); }` });
+const flatSelf = selfLook(FLAT, 'lit(vUv)', selfOf), solidSelf = selfLook(SOLID, 'shine(caught(), normalize(vRay) * uAway, -normalize(vRay), normalize(vRay), uAway)', { ...selfOf, ...solid }), selfMesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), flatSelf);
+selfMesh.frustumCulled = false; selfMesh.renderOrder = 5; selfMesh.visible = false; stage.add(selfMesh);
+export const own = { on: false, look: new THREE.Quaternion(), half: 1, tall: 1, seen: 0, l: 0, t: 0, r: 1, b: 1 };      // l, t, r, b: the part of the picture they take up, y down
+// o: what people.js knows of them (`self` there)
+export function setSelf(o) {
+  own.on = o.on; if (!o.on) return; const m = o.mask, W = 320, H = 180; selfTex.image.data.set(m); selfTex.needsUpdate = true; own.look.copy(o.q); own.half = o.half; own.tall = o.tall; own.seen = o.seen; let l = W, r = -1, t = H, b = -1;
+  for (let y = 0; y < H; y += 2) for (let x = 0, i = y * W; x < W; x += 2, i += 2) if (m[i] > 88) { if (x < l) l = x; if (x > r) r = x; if (y < t) t = y; b = y; } if (r < 0) { own.on = false; return; }
+  own.l = l < 4 ? -.25 : (l - 3) / W; own.r = r > W - 5 ? 1.25 : (r + 4) / W; own.t = t < 4 ? -.25 : (t - 3) / H; own.b = b > H - 5 ? 1.25 : (b + 4) / H;
+}
+const back = new THREE.Matrix3(), corner = new V3();
+function placeSelf(e) {
+  const { half, tall } = own, d = 1, box = selfOf.uBox.value; selfOf.uAway.value = shape.on ? shape.scale * .8 : 1.5; K.set(.5 / half, 0, -.5, 0, -.5 / tall, -.5, 0, 0, -1); across(own.look, selfOf.uOn.value); selfOf.uDepth.value = Math.min(.9999, (e[10] * -d + e[14]) / d); back.copy(selfOf.uOn.value).invert(); box.set(1, 1, -1, -1);
+  for (const x of [own.l, (own.l + own.r) / 2, own.r]) for (const y of [own.t, (own.t + own.b) / 2, own.b]) { corner.set(x, y, 1).applyMatrix3(back); if (corner.z < .15) { box.set(-1, -1, 1, 1); return; } const X = corner.x / corner.z, Y = corner.y / corner.z; box.x = Math.min(box.x, X); box.y = Math.min(box.y, Y); box.z = Math.max(box.z, X); box.w = Math.max(box.w, Y); }
+  box.x = Math.max(-1, box.x - .02); box.y = Math.max(-1, box.y - .02); box.z = Math.min(1, box.z + .02); box.w = Math.min(1, box.w + .02); if (box.x >= box.z || box.y >= box.w) selfMesh.visible = false;
+}
+
 // Where a point in the room is on screen: 0 to 1, y up. z is below 0 when it is behind the player.
 export function onScreen(pos, out) { out.copy(pos).applyMatrix4(lens.matrixWorldInverse); const z = -out.z; if (z < .05) return out.set(out.x >= 0 ? 2 : -1, .5, -1); out.applyMatrix4(lens.projectionMatrix); return out.set(out.x * .5 + .5, out.y * .5 + .5, z); }
 
@@ -226,8 +249,8 @@ const torch = new V3();
 export function present(live, now, dt, { hidden = false, fallen = 0, rehearse = false, quiet = false } = {}) {
   shown.uTime.value = now / 1000 % 1000; live = !!(live && videoTexture); if (live) seeRoom(videoTexture, cam, TURNS[cam.turn], now);
   picture.visible = live; backdrop.visible = !live; shown.uLampN.value = lampN; const e = lens.projectionMatrix.elements; if (shape.on) { solid.uGlowN.value = glowN; solid.uShadeN.value = shadeN; solid.uDepthOf.value.set(e[10], e[14]); solid.uMean.value = room.mean; solid.uDark.value = mood.dark; torch.set(0, 0, -1).applyQuaternion(lens.quaternion); solid.uTorch.value.set(torch.x, torch.y, torch.z, mood.torch); solid.uScan.value = mood.scan; }
-  picture.material = shape.on ? solidLook : flatLook; person.material = shape.on ? solidPerson : flatPerson; glowN = shadeN = 0;
-  hitAge += dt; cut.uHit.value.z = hitAge / .55; cut.uDown.value += (fallen - cut.uDown.value) * (1 - Math.exp(-dt * 9)); person.visible = !!(live && cutout.on && (hidden || hitAge < .55 || cut.uDown.value > .02)); if (rehearse) picture.visible = person.visible = true;
+  picture.material = shape.on ? solidLook : flatLook; person.material = shape.on ? solidPerson : flatPerson; selfMesh.material = shape.on ? solidSelf : flatSelf; glowN = shadeN = 0; selfMesh.visible = live && own.on; if (selfMesh.visible) placeSelf(e);
+  hitAge += dt; cut.uHit.value.z = hitAge / .55; cut.uDown.value += (fallen - cut.uDown.value) * (1 - Math.exp(-dt * 9)); person.visible = !!(live && cutout.on && (hidden || hitAge < .55 || cut.uDown.value > .02)); if (rehearse) picture.visible = person.visible = selfMesh.visible = true;
   if (person.visible) { const b = cutout.box, d = cutout.dist; cut.uAway.value = d; K.set(1 / b.z, 0, b.x / b.z, 0, -1 / b.w, -1 - b.y / b.w, 0, 0, -1); across(cutout.look, cut.uOn.value); cut.uDepth.value = Math.min(.9999, (e[10] * -d + e[14]) / d); }
   waves.forEach((w, i) => { w.age += dt; const u = last.uWave.value[i], life = .55; if (w.age > life) { u.w = 0; return; } onScreen(w.pos, p); if (p.z < 0) { u.w = 0; return; } const s = 1 / p.z / view.y / 2; u.set(p.x, p.y, (.4 + w.age * 11) * s * w.big, .05 * w.big * Math.pow(1 - w.age / life, 2) * Math.min(1, s * 6)); });
 

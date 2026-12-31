@@ -152,11 +152,11 @@ function killed(kind, words) {
 }
 
 // ---- shooting
-const from = new THREE.Vector3(), way = new THREE.Vector3(), aimed = { out: null, body: null, far: 0, open: false };
+const from = new THREE.Vector3(), way = new THREE.Vector3(), aimed = { out: null, body: null, far: 0, open: false, mine: false };
 // What is under the crosshair now, or ox to the right of it and oy above it at 1 m. The real walls and furniture stop shots, unless
-// there is a hole or something that can be seen before them.
+// there is a hole or something that can be seen before them. The player's own legs stop nothing, and nothing is left on them (`mine`).
 function under(now, ox = 0, oy = 0) {
-  const a = aimed; a.open = false; let stop = 1e9; way.set(ox, oy, -1).applyQuaternion(view.look).normalize(); if (walls.shape.on) { a.open = breach.through(way); if (!a.open) stop = walls.reach(way); }
+  const a = aimed; a.open = false; a.mine = eyes.isSelf(now, ox, oy); let stop = 1e9; way.set(ox, oy, -1).applyQuaternion(view.look).normalize(); if (walls.shape.on) { a.open = breach.through(way); if (!a.open) stop = walls.reach(way); }
   a.out = world.strike(way); a.body = a.out && !(walls.shape.on && a.out.dist > film.cutout.dist) ? null : eyes.strike(now, ox, oy); if (a.body) a.out = null; a.far = a.out ? a.out.dist : a.body ? film.cutout.dist : walls.shape.on ? Math.min(60, stop) : 4.2; return a;
 }
 function reload() { const a = arm(); g.want = false; if (g.reloadAt || g.next !== g.arm || g.stow > .3 || g.ammo[g.arm] === a.mag) return; g.dry = !g.ammo[g.arm]; g.reloadAt = last; aim(false); ammo(); sfx.reload(g.arm, a.reload / 1000); }
@@ -183,7 +183,7 @@ const MARK = ['', 'weak', '', 'head', 'kill'], tell = best => { if (!best) retur
 function shoot(now) {
   const a = arm(); g.shotAt = now; g.nextShot = now + a.gap; g.ammo[g.arm]--; g.shots++; ammo(); gun.shoot(); sfx.shot(g.arm); g.spread = Math.min(16, g.spread + a.open[aiming ? 1 : 0]); shake = Math.min(Math.max(1, a.shake), shake + a.shake); gun.muzzleAt(from);
   if (a.pellets) scatter(now, a); else if (a.pierces) pierce(now, a); else if (a.speed) lob(now, a); else {
-    const u = under(now); world.shotFrom(from, u.far, u.out?.dir); if (u.out || u.body) tell(wound(now, u, a.body, a.head)); else if (!u.open && !eyes.downAt(now)) land(world.impact(false, u.far));
+    const u = under(now); world.shotFrom(from, u.far, u.out?.dir); if (u.out || u.body) tell(wound(now, u, a.body, a.head)); else if (!u.open && !u.mine && !eyes.downAt(now)) land(world.impact(false, u.far));
   }
 }
 // The shotgun: a handful of pellets, each on its own way. They lose force with distance.
@@ -192,13 +192,13 @@ function scatter(now, a) {
   const wide = coneOf(a), turn = Math.random() * 6.28, dir = new THREE.Vector3(); let best = 0, marks = 0, walls_ = 0, deep = 0;
   for (let i = 0; i < a.pellets; i++) {
     const r = wide * Math.sqrt(i / (a.pellets - .5)) * (.9 + Math.random() * .2), t = turn + i * 2.39996, u = under(now, Math.cos(t) * r, Math.sin(t) * r); dir.copy(way); if (u.out || u.body) deep = Math.max(deep, u.far); else if (!walls.shape.on && deep) u.far = Math.max(u.far, deep + 1.2); world.shotFrom(from, u.far, dir, { wide: .006, long: 1.1, color: [7, 3.8, 1.3] });
-    if (u.out || u.body) { const k = Math.max(.4, Math.min(1, 1 - (u.far / walls.span() - a.near) * .12)); best = Math.max(best, wound(now, u, a.body * k, a.head * k, dir, marks++ > 2)); } else if (!u.open && !eyes.downAt(now)) { const at = world.impact(false, u.far, dir, .62); if (walls_++ < 2) land(at); }
+    if (u.out || u.body) { const k = Math.max(.4, Math.min(1, 1 - (u.far / walls.span() - a.near) * .12)); best = Math.max(best, wound(now, u, a.body * k, a.head * k, dir, marks++ > 2)); } else if (!u.open && !u.mine && !eyes.downAt(now)) { const at = world.impact(false, u.far, dir, .62); if (walls_++ < 2) land(at); }
   }
   tell(best);
 }
 // The rail gun: through everything in line, and through the furniture it hides behind.
 function pierce(now, a) {
-  const u = under(now), open = u.open, dir = way.clone(), stop = walls.shape.on ? open ? 40 : walls.reach(dir) : 4.2, list = world.inLine(dir), body = eyes.strike(now), marks = []; let best = 0, end = walls.shape.on ? stop : 9;
+  const u = under(now), open = u.open || u.mine, dir = way.clone(), stop = walls.shape.on ? open ? 40 : walls.reach(dir) : 4.2, list = world.inLine(dir), body = eyes.strike(now), marks = []; let best = 0, end = walls.shape.on ? stop : 9;
   for (const out of list) { const how = wound(now, { out, far: out.dist }, a.body, a.head, dir, marks.length > 3); best = Math.max(best, how); if (how < 4) marks.push(out.dist); end = Math.max(end, out.dist); } if (body) best = Math.max(best, wound(now, { body, far: film.cutout.dist }, a.body, a.head, dir));
   if (!open && !eyes.downAt(now) && (walls.shape.on || !best)) { land(world.impact(false, stop, dir, 1.35, 1)); marks.push(stop); if (!walls.shape.on) end = stop; } world.rail(from, end, dir, marks, aiming ? .55 : 1); tell(best);
 }
@@ -240,6 +240,7 @@ function run(dt) {
 
 // ---- people: frames round them, and an outline so they can stand in front of drones
 const howFar = p => eyes.howFar(p) * (walls.shape.on ? walls.shape.scale : 1);
+eyes.watchSelf(film.setSelf);
 eyes.watchOutline((o, p) => { film.setCutout(o.mask, o.box, o.q, howFar(p)); film.cutout.id = p.id; film.cutout.at = o.seen; });
 const spot = new THREE.Vector4(), display = { people: [], contacts: world.contacts, incoming: world.incoming, reach: 9, arm: 0, mag: 30, low: 8, strikeOf: STRIKE_EVERY }, frames = []; let hiding = false;
 function overlay(now, t) {
@@ -293,7 +294,7 @@ function frame(now) {
   if ((g.want || !g.ammo[g.arm]) && now - g.shotAt >= Math.min(w.gap, 450)) reload();      // a pump gun is pumped first
   g.spread *= Math.exp(-dt * 9); text($('status'), status()); overlay(now, t); const a = arm(), r = g.reloadAt ? Math.max(.001, (now - g.reloadAt) / a.reload) : 0; if (r) gun.showAmmo(r > .62 ? a.mag : 0, a.mag, r < .62 ? r / .62 : 0);
   gun.draw(t, dt, { reload: r, turn: view.turning, aiming: aiming ? 1 : 0, dry: g.dry || !g.ammo[g.arm], stow: g.stow, full: g.ammo[g.arm] / a.mag });
-  const target = eyes.people.find(p => p.id === film.cutout.id); if (film.cutout.on && now - film.cutout.at > Math.max(500, eyes.pace() * 5)) film.cutout.on = false;
+  const target = eyes.people.find(p => p.id === film.cutout.id); if (film.cutout.on && now - film.cutout.at > Math.max(500, eyes.pace() * 5)) film.cutout.on = false; if (now - film.own.seen > Math.max(500, eyes.pace() * 5)) film.own.on = false;
   film.mood.hurt = hurt; film.mood.low = Math.max(0, 1 - g.health / 45) * .9; film.mood.flash = calm ? 0 : Math.min(1, world.blastGlow());
   film.present(true, now, dt, { hidden: hiding, fallen: target && target.hp <= 0 ? 1 : 0 }); hud.draw(display, dt);
 }

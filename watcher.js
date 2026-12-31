@@ -1,12 +1,12 @@
 // Runs in the background, away from the drawing: finds people in small copies of the camera picture, traces the outline of
-// one of them, and measures how far the picture moved since the last copy. The game never waits for any of it.
+// one of them and of the player's own body, and measures how far the picture moved since the last copy. The game never waits for any of it.
 // A copy is 320 x 180 dots of the whole picture. Beside it, when an outline is wanted, 256 x 256 dots round that person.
-importScripts('engine.js?v=15');
+importScripts('engine.js?v=16', 'body.js?v=16');
 
 const W = 320, H = 180, CROP = 256, SCORE = .4; let finder = null, tracer = null;
 async function load() {
-  const [a, b] = await start(.47, ['people.tflite.gz', .5], ['outline.tflite.gz', .03]);
-  finder = await compile(a); await find(new Uint8Array(W * H * 4).fill(90), W);
+  const files = start(.45, ['people.tflite.gz', .46], ['outline.tflite.gz', .03]), self_ = BODY.load(.06).catch(e => e), [a, b] = await files;
+  finder = await compile(a); const grey = new Uint8Array(W * H * 4).fill(90); await find(grey, W); { const e = await self_; if (e) postMessage({ type: 'note', text: 'own body not known: ' + e }); else await BODY.look(grey, W, H); }
   try { tracer = await compile(b); await trace(new Uint8Array((W + CROP) * CROP * 4).fill(90), W + CROP); } catch (e) { tracer = null; postMessage({ type: 'note', text: 'no outlines: ' + e }); }
 }
 
@@ -18,11 +18,12 @@ const overlap = (a, b) => { const w = Math.min(a[0] + a[2], b[0] + b[2]) - Math.
 async function find(px, wide) {
   for (let y = 0, o = PAD * W * 3; y < H; y++) for (let i = y * wide * 4, end = i + W * 4; i < end; i += 4) { small[o++] = px[i]; small[o++] = px[i + 1]; small[o++] = px[i + 2]; }
   const input = new Tensor(small, [1, 320, 320, 3]), out = await finder.run([input]); input.delete(); const big = out[0].type.layout.dimensions[2] === 90 ? 0 : 1, sure = out[big].toTypedArray(), move = out[1 - big].toTypedArray(); out.forEach(t => t.delete());
-  const list = []; for (let i = 0, k = 0; i < N; i++, k += 90) if (sure[k] > SCORE) list.push([...where(i, move), sure[k]]);
+  const list = []; glimpse = 0; for (let i = 0, k = 0; i < N; i++, k += 90) { if (sure[k] > glimpse) glimpse = sure[k]; if (sure[k] > SCORE) list.push([...where(i, move), sure[k]]); }
   list.sort((a, b) => b[4] - a[4]); const kept = []; for (const c of list) if (kept.length < 8 && !kept.some(k => overlap(k, c) > .5)) kept.push(c);
   things.length = 0; if (turn++ % 3 === 0) for (const [at, kind] of OTHERS) { let best = -1, most = kind === 'screen' ? .3 : .42; for (let i = 0, k = at; i < N; i++, k += 90) if (sure[k] > most) { most = sure[k]; best = i; } if (best >= 0) things.push({ kind, ...part([...where(best, move), most]) }); }
   return kept.map(part).filter(p => p.w > .01 && p.h > .02);
 }
+let glimpse = 0;      // how sure the likeliest person in the last copy was
 const where = (i, move) => { const b = i * 4, w = box[b + 2] * Math.exp(move[b + 3]), h = box[b + 3] * Math.exp(move[b + 2]); return [box[b] + move[b + 1] * box[b + 2] - w / 2, box[b + 1] + move[b] * box[b + 3] - h / 2 - PAD, w, h]; };
 const part = ([x, y, w, h, s]) => { const x0 = Math.max(0, x), y0 = Math.max(0, y), x1 = Math.min(W, x + w), y1 = Math.min(H, y + h); return { x: x0 / W, y: y0 / H, w: (x1 - x0) / W, h: (y1 - y0) / H, sure: s }; };
 // Other things the same model knows, by their number in its list, and what they are made of: TV, laptop, microwave, oven, clock, fridge,
@@ -61,11 +62,19 @@ function slide(a, b) {      // from a to b, in parts of the picture's width and 
   return { x: (mx + bx + fx) / FW, y: (my + by + fy) / FH, sure };
 }
 
+// ---- the player's own body. Looked for when the model above takes something for a person, for a while after it was last seen, and
+// now and then in any case.
+let mineUntil = 0, since = 0;
+async function own(px, wide, people, t) {
+  if (!BODY.ready || !(glimpse > .22 || t < mineUntil || ++since > 5)) return null; since = 0; const part = await BODY.look(px, W, H, wide); for (const p of people) { const q = BODY.within([p.x, p.y, p.x + p.w, p.y + p.h]); if (q.someone > .05) p.mine = q.mine; }
+  if (part < .004) return null; mineUntil = t + 1500; return BODY.sharp(BODY.mine, px, W, H, wide, new Uint8Array(W * H));
+}
+
 onmessage = async ({ data: m }) => {
   try {
     if (m.type === 'load') { await load(); postMessage({ type: 'ready', outlines: !!tracer }); return; }
     const px = m.pixels, wide = m.wide ?? W, t = performance.now(), next = shrink(px, wide), moved = was && !m.fresh ? slide(was, next) : null; was = next;
     if (m.outline && tracer) { const mask = await trace(px, wide); postMessage({ type: 'outline', id: m.id, mask }, [mask.buffer]); }
-    const people = await find(px, wide); postMessage({ type: 'people', id: m.id, people, things: things.slice(), moved, ms: performance.now() - t, pixels: px }, [px.buffer]);
+    const people = await find(px, wide), mine = await own(px, wide, people, t); postMessage({ type: 'people', id: m.id, people, mine, things: things.slice(), moved, ms: performance.now() - t, pixels: px }, mine ? [px.buffer, mine.buffer] : [px.buffer]);
   } catch (e) { postMessage({ type: 'failed', text: String(e?.stack || e), id: m.id }); }
 };

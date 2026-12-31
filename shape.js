@@ -18,7 +18,7 @@ vec2 round_(vec3 d) { return vec2(atan(d.x, -d.z) * .15915494 + .5, asin(clamp(d
 let worker = null, loading = null, telling = null, map = null, faces = null, grid = null, known = null, pixels = null, away = false, lastAsk = 0, took = 300, tookKinds = 150, lastKinds = -1e9, strips = [], nextId = 1;
 const parts = {}, wait = {};      // wait: who waits for the room model (`look` in what fails) and for the one that knows materials
 function open() {
-  if (worker) return; worker = new Worker(new URL('surveyor.js?v=15', document.baseURI)); worker.onerror = e => { worker = null; away = false; shape.ready = matter.on = false; const why = new Error(e.message); wait.room?.no(why); wait.kinds?.no(why); };
+  if (worker) return; worker = new Worker(new URL('surveyor.js?v=16', document.baseURI)); worker.onerror = e => { worker = null; away = false; shape.ready = matter.on = false; const why = new Error(e.message); wait.room?.no(why); wait.kinds?.no(why); };
   worker.onmessage = ({ data: m }) => {
     if (m.type === 'loading') { parts[m.file] = m.part; wait.room?.say(Math.min(99, Math.round(Object.values(parts).reduce((a, b) => a + b, 0) * 100))); }
     if (m.type === 'ready') { pixels ??= away ? null : new Uint8Array(COPY.w * COPY.h * 4); map = target(MW, MH, { type: THREE.HalfFloatType, format: THREE.RedFormat, wrapS: THREE.RepeatWrapping }); faces = target(GW, GH, { type: THREE.UnsignedByteType, wrapS: THREE.RepeatWrapping }); for (const t of [map, faces]) renderer.initRenderTarget(t); uniforms.uShape.value = map.texture; uniforms.uFacing.value = faces.texture; worker.postMessage({ type: 'blank' }); }
@@ -63,15 +63,16 @@ const covers_ = ([x, y], use) => { for (let j = -1; j <= 1; j++) for (let i = -2
 const views = []; const otherView = () => { ray.set(0, 0, -1).applyQuaternion(cam.q); let n = 0; for (const v of views) { const c = v.dot(ray); if (c > .994) return false; if (c > .93) n++; } return n < 5; };
 // The part of the picture that needs a closer look most, or null.
 function nextPart(now) { let best = null, most = 6; for (const p of NEAR) { let n = 0; covers_(p, k => { if (!closer[k] || now - closer[k] > 45000) n++; }); if (n > most) { most = n; best = p; } } return best; }
-// copy(pixels, then, part): fetches a small copy of the camera picture, or of a part of it. people: boxes in it that hold someone.
+// copy(pixels, then, part): fetches a small copy of the camera picture, or of a part of it. people: boxes in it that hold someone, with
+// `mine` when the player's own body may be in it.
 // tired: the phone has trouble keeping up, so closer looks are seldom.
 export function ask(now, copy, people, hurry = false, tired = false) {
   const still = 1 - Math.abs(was.dot(cam.q)) < 4e-5; was.copy(cam.q); const room = shape.on && shape.ready; if (away || !pixels || !room && !matter.on || shape.on && !room) return;
   const n = matter.on ? newKinds() : 0, k = room ? fresh() : 0, near = room && n < .3 && k < .12 && still ? nextPart(now) : null, other = matter.on && !near && otherView(), kinds = matter.on && !near && (!room || n > .3 || other || now - lastKinds > 9000);
   const wait = !room ? n > .15 ? Math.max(tired ? 700 : 160, tookKinds * (tired ? 5 : .8)) : other ? Math.max(tired ? 2500 : 550, tookKinds * (tired ? 15 : 3)) : Math.max(4500, tookKinds * 30) : k > .12 || n > .3 || near && hurry ? took * .6 : near ? Math.max(tired ? 1700 : 750, took * (tired ? 8 : 3.4)) : Math.max(1700, took * 7); if (now - lastAsk < wait) return;
-  const px = pixels, id = nextId++, e = m3.makeRotationFromQuaternion(cam.q).elements, m = [e[0], e[4], e[8], e[1], e[5], e[9], e[2], e[6], e[10]], half = cam.half, tall = half * cam.h / cam.w; pixels = null; away = id;
+  const px = pixels, id = nextId++, mine = !!people.mine, e = m3.makeRotationFromQuaternion(cam.q).elements, m = [e[0], e[4], e[8], e[1], e[5], e[9], e[2], e[6], e[10]], half = cam.half, tall = half * cam.h / cam.w; pixels = null; away = id;
   const look = near ? { half: half / 2, tall: tall / 2, ox: near[0] * half, oy: near[1] * tall, closer: true } : { half, tall, ox: 0, oy: 0, closer: false }, L = near ? .25 + near[0] / 2 : 0, B = near ? .25 + near[1] / 2 : 0, w = near ? .5 : 1; if (near) { people = people.map(([l, t, r, b]) => [(l - L) / w, (t - (1 - B - w)) / w, (r - L) / w, (b - (1 - B - w)) / w]); covers_(near, k => { closer[k] = now; }); }
-  if (copy(px, got => worker.postMessage({ type: 'look', id, pixels: got, m, people, room, kinds, early: hurry, ...look }, [got.buffer]), [L, B, w, w])) { lastAsk = now; if (kinds) { views.push(ray.set(0, 0, -1).applyQuaternion(cam.q).clone()); if (views.length > 160) views.shift(); } } else { pixels = px; away = false; }
+  if (copy(px, got => worker.postMessage({ type: 'look', id, pixels: got, m, people, mine, room, kinds, early: hurry, ...look }, [got.buffer]), [L, B, w, w])) { lastAsk = now; if (kinds) { views.push(ray.set(0, 0, -1).applyQuaternion(cam.q).clone()); if (views.length > 160) views.shift(); } } else { pixels = px; away = false; }
 }
 // Stretch the room so that its far side is about DEEP metres away. Done once, when the round starts.
 export const DEEP = 16;
@@ -85,8 +86,8 @@ export const span = () => shape.on ? 1.65 : 1;
 
 // ---- questions the rules ask. Directions have length 1; distances are the game's, in stretched metres.
 const cell = d => Math.min(GH - 1, Math.max(0, Math.floor((Math.asin(Math.max(-1, Math.min(1, d.y))) / Math.PI + .5) * GH))) * GW + ((Math.floor((Math.atan2(d.x, -d.z) / 2 / Math.PI + .5) * GW) % GW + GW) % GW);
-// Which of the 24 parts of the way round have been measured. Fills `out` with 1 or 0 and returns how many.
-export function sectors(out) { let n = 0; for (let k = 0; k < 24; k++) { let seen = 0, all = 0; for (let x = Math.floor(k * GW / 24); x < (k + 1) * GW / 24; x += 4) for (let y = 116; y < 142; y += 4) { all++; if (known && known[y * GW + x] >= 60) seen++; } out[k] = seen > all * .5 ? 1 : 0; n += out[k]; } return n; }
+// Which of the 24 parts of the way round have been measured, or at least looked at while somebody was in the way. Fills `out` with 1 or 0 and returns how many.
+export function sectors(out) { let n = 0; for (let k = 0; k < 24; k++) { let seen = 0, all = 0; for (let x = Math.floor(k * GW / 24); x < (k + 1) * GW / 24; x += 4) for (let y = 116; y < 142; y += 4) { all++; if (known && known[y * GW + x] >= 40) seen++; } out[k] = seen > all * .5 ? 1 : 0; n += out[k]; } return n; }
 export const isKnown = d => !!known && known[cell(d)] >= 60;
 const four = [0, 0, 0, 0];
 function at(d, out) {
