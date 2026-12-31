@@ -8,6 +8,7 @@ import { shape, toward, reach, facing, flatness, isKnown, bounce } from './shape
 import { fold } from './view.js';
 import { puff, spark, sparks, flare, fireball, rand, keepOff } from './effects.js';
 import { breakAway } from './marks.js';
+import { madeOf } from './matter.js';
 
 const V3 = THREE.Vector3, V = (x = 0, y = 0, z = 0) => new V3(x, y, z), UP = V(0, 1, 0), X = V(1, 0, 0), MAX = 3;
 const edge = (a, s) => 1 + .12 * Math.sin(a * 3 + s) + .08 * Math.sin(a * 5 + s * 2.1) + .06 * Math.sin(a * 9 + s * 3.7) + .045 * Math.sin(a * 17 + s * 5.3) + .03 * Math.sin(a * 29 + s * 7.1);      // the same as in film.js
@@ -60,11 +61,14 @@ float s3(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f); r
 const cities = [], tq = new THREE.Quaternion();
 export function clear() { for (const q of breaches) { if (q.rim) { stage.remove(q.rim); q.rim.geometry.dispose(); } q.city.visible = false; } breaches.length = 0; for (const l of lumps) l.on = l.awake = false; if (bricks) bricks.visible = false; holes.uHoleN.value = 0; }
 
-// ---- where a wall can break: somewhere flat, upright and near where it is wanted. There is always an answer, the best there is.
+// ---- where a wall can break: somewhere flat, upright and near where it is wanted, and rather in a real wall than in a window, a TV or a
+// cupboard. There is always an answer, the best there is.
+const BREAKS = { wall: 1, stone: .3, plain: 0, wood: -.5, cloth: -.5, ceiling: -.6, soft: -1, metal: -1, floor: -1, boards: -1, leaves: -1, glass: -1.3, screen: -1.6, alive: -2 }, beside = V();
+function walled(to, up, r) { let n = 0; for (let i = 0; i < 9; i++) { const w = i * 2.4, k = r * Math.sqrt(i / 8); n += BREAKS[madeOf(toward(to + Math.cos(w) * k, up + Math.sin(w) * k, beside))] ?? 0; } return n / 9; }
 export function find(turn, spread, R, rise = [-.1, .13]) {
   let best = null, top = -9; for (let i = 0; i < 46; i++) {
-    const to = fold(turn + rand(-spread, spread) * (.4 + i / 46 * .9), .28 + R * .08), up = rand(rise[0], rise[1]); toward(to, up, dir); const far = reach(dir); facing(dir, n0); if (breaches.some(q => q.pos.angleTo(dir) < Math.atan((q.R + R) * 1.15 / far))) continue;
-    const s = flatness(dir, R * .95) + (isKnown(dir) ? .4 : 0) - Math.abs(n0.y) * .9 - (far < 5 || far > 34 ? .6 : 0) - Math.max(0, .55 + n0.dot(dir)) * 1.2 - Math.abs(to - turn) / Math.max(.3, spread) * .12; if (s > top) { top = s; best = { d: dir.clone(), far, n: n0.clone(), R, good: s }; } if (s > 1.3 && i > 8) break; }
+    const to = fold(turn + rand(-spread, spread) * (.4 + i / 46 * 1.5), .28 + R * .08), up = rand(rise[0], rise[1]); toward(to, up, dir); const far = reach(dir); facing(dir, n0); if (breaches.some(q => q.pos.angleTo(dir) < Math.atan((q.R + R) * 1.15 / far))) continue;
+    const s = flatness(dir, R * .95) + (isKnown(dir) ? .4 : 0) - Math.abs(n0.y) * .9 - (far < 5 || far > 34 ? .6 : 0) - Math.max(0, .55 + n0.dot(dir)) * 1.2 - Math.abs(to - turn) / Math.max(.3, spread) * .12 + walled(to, up, R / far) * .6; if (s > top) { top = s; best = { d: dir.clone(), far, n: n0.clone(), R, good: s }; } if (s > 1.7 && i > 8) break; }
   return best;
 }
 // Starts hammering on a wall. `then(q)` runs when it bursts. q.from: behind the hole, where things come in.

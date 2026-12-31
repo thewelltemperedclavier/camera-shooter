@@ -45,7 +45,7 @@ void main() { vec4 p = modelViewMatrix * vec4(iPos, 1.); float c = cos(iForm.y),
 varying vec2 vUv; varying vec4 vLook; varying vec3 vTint; varying float vFrame; uniform sampler2D uBook; uniform vec3 uAir;
 vec3 cell(float f) { f = clamp(f, 0., 63.); vec2 c = vec2(mod(f, 8.), 7. - floor(f / 8.)); return texture2D(uBook, (c + clamp(vUv, .004, .996)) / 8.).rgb; }
 void main() {
-  float f = floor(vFrame); vec3 t = mix(cell(f), cell(f + 1.), vFrame - f); float a = t.g * vLook.x, h = t.r * t.r * 5.4 * vLook.y; if (a + h < .004) discard;
+  float f = floor(vFrame); vec3 t = mix(cell(f), cell(f + 1.), vFrame - f); vec2 e = abs(vUv * 2. - 1.); float rim = smoothstep(1., .78, max(e.x, e.y)), a = t.g * vLook.x * rim, h = t.r * t.r * 5.4 * vLook.y * rim; if (a + h < .004) discard;      // some of the clouds reach the edge of their picture, which must not show
   vec3 smoke = vTint * uAir * (t.b * t.b * 1.5 * vLook.z + .04) + vec3(1.6, .42, .06) * vLook.w * t.b; gl_FragColor = vec4(smoke * a + burn(h) * 2.4, a); }`, { uBook: books[name], uAir: air }, OVER, nearby, order);
 const blasts = flip('blast', 44, false, 12), puffs = flip('puff', 90, false, 11), gunPuffs = flip('puff', 26, true, 40);
 const flipStep = (dt, o) => { o.t += dt; if (o.t >= o.life) return false; o.v.multiplyScalar(Math.exp(-o.drag * dt)); o.v.y += o.lift * dt; o.pos.addScaledVector(o.v, dt); o.turn += o.spin * dt; return true; };
