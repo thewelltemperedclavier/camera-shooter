@@ -38,7 +38,7 @@ const unpack = (list, to) => new THREE.Matrix4().set(...list).decompose(to.pos, 
 const lcd = document.createElement('canvas'); lcd.width = 256; lcd.height = 156; const ink = lcd.getContext('2d'), lcdTex = new THREE.CanvasTexture(lcd); lcdTex.colorSpace = THREE.SRGBColorSpace; lcdTex.anisotropy = 4;
 let shownAmmo = null; const FONT = '"Barlow Condensed", "Arial Narrow", sans-serif';
 export function showAmmo(n, max, busy = 0) {
-  const f = cur.feel, k = `${f.cal}|${n}|${busy ? Math.round(busy * 16) : -1}`; if (k === shownAmmo) return; shownAmmo = k; const low = n <= cur.arm.low, c = low ? '#ff4b2b' : cur.arm.ink;
+  const f = cur.feel, k = `${f.cal}|${n}|${busy ? Math.round(busy * 16) : -1}`; if (k === shownAmmo) return; shownAmmo = k; const low = n <= Math.round(cur.arm.low * max / cur.arm.mag), c = low ? '#ff4b2b' : cur.arm.ink;
   ink.fillStyle = '#080503'; ink.fillRect(0, 0, 256, 156); ink.fillStyle = low ? '#2a0a05' : f.dim; for (let y = 0; y < 156; y += 4) ink.fillRect(0, y, 256, 1);
   ink.fillStyle = c; ink.textBaseline = 'alphabetic'; ink.font = `700 122px ${FONT}`; ink.textAlign = 'right';
   if (busy) { ink.font = `600 34px ${FONT}`; ink.textAlign = 'left'; ink.fillText('RELOADING', 18, 62); for (let i = 0; i < 16; i++) { ink.globalAlpha = i / 16 < busy ? 1 : .18; ink.fillRect(18 + i * 14, 84, 10, 44); } ink.globalAlpha = 1; }
@@ -225,7 +225,7 @@ function menuPose(t, dt, aspect) {
   hold.position.set(.113 * w, .52, -18.5); key.position.x = hold.position.x - 9; key.target.position.x = hold.position.x + 1; hold.rotation.set(0, 0, .36 - come * .5, 'XYZ'); held.position.set(1.15 - .9636 * off, .1 - come * 2.2, .2675 * off); held.rotation.set(.10 + Math.sin(t * .45) * .045 * s + come * .5, -1.30 + Math.sin(t * .33) * .12 * s, Math.sin(t * .27) * .02 * s, 'YXZ'); cur.mag.position.set(0, 0, 0); cur.mag.rotation.set(0, 0, 0); cur.mag.visible = true; shadeGun.value.set(0, 0); flashLight.intensity = 0;
   if (P.bolt) P.bolt.position.z = 0; if (P.slide) P.slide.position.z = 0; if (P.drum) P.drum.rotation.z = 0; charge.value = Math.min(1.05, shownFor / .8); cells.value = power.value = 1.05; burst.value = 0; near.quaternion.identity();
 }
-export function show(i) { use(i); shownFor = 0; const n = ARMS[i].mag; showAmmo(n, n); }      // another one on the start screen
+export function show(i, n = ARMS[i].mag) { use(i); shownFor = 0; showAmmo(n, n); }      // another one on the start screen
 // The key light and its shadow, set for the hand-held gun or for the wall.
 function setKey(menu) {
   if (menu) { key.position.set(-9, 11, z0 + 16); key.target.position.set(0, 0, -22); Object.assign(key.shadow.camera, { left: -.72, right: .72, top: .72, bottom: -.72, near: .1, far: 3.4 }); key.shadow.radius = 5; key.shadow.bias = -.0012; }

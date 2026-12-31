@@ -4,7 +4,7 @@
 // ink: the colour of its light: on its own screen and on its buttons.
 // open: how far one shot spreads the crosshair, from the hip and while aiming. shake: how much the view jumps.
 export const ARMS = [
-  { id: 'rifle', name: 'Rifle', ink: '#ffc27a', note: '30 rounds, quick and steady', mag: 30, low: 8, gap: 105, reload: 1900, body: 25, head: 100, zoom: 1.7, open: [6, 2], shake: .42 },
+  { id: 'rifle', name: 'Rifle', ink: '#ffc27a', note: 'Quick and steady at any range', mag: 30, low: 8, gap: 105, reload: 1900, body: 25, head: 100, zoom: 1.7, open: [6, 2], shake: .42 },
   // cone: how far the pellets spread (at 1 m). near: all of the damage up to here, in metres, and less beyond.
   { id: 'shotgun', name: 'Shotgun', ink: '#ff9d66', note: 'Nine pellets, best up close', mag: 6, low: 2, gap: 750, reload: 2300, body: 14, head: 28, zoom: 1.35, open: [9, 6], shake: 1.5, pellets: 9, cone: [.075, .05], near: 3.5 },
   // It goes through everything in line, furniture included.

@@ -29,7 +29,7 @@ const around = target(512, 256, { generateMipmaps: true, minFilter: THREE.Linear
 const soft = target(64, 96, { wrapS: THREE.RepeatWrapping });
 const SKY = 'vec2 sky(vec3 d) { return vec2(atan(d.x, -d.z) * .15915494 + .5, asin(clamp(d.y, -1., 1.)) * .31830989 + .5); }\n';
 const DIR = 'vec3 dirAt(vec2 u) { float a = (u.x - .5) * 6.2831853, e = (u.y - .5) * 3.14159265; return vec3(sin(a) * cos(e), sin(e), -cos(a) * cos(e)); }\n';
-export const light = { uRoom: { value: around.texture }, uSoft: { value: soft.texture }, uLook: { value: new THREE.Matrix3() }, uGain: { value: 1 }, uTorchOn: { value: 0 } };      // uTorchOn: how bright the flashlight is, for things out in the room
+export const light = { uRoom: { value: around.texture }, uSoft: { value: soft.texture }, uLook: { value: new THREE.Matrix3() }, uGain: { value: 1 }, uTorchOn: { value: 0 }, uBeam: { value: 1 } };      // uTorchOn: how bright the flashlight is, for things out in the room. uBeam: how narrow its beam is, 1 without upgrades
 const fill = pass('uniform sampler2D t; uniform vec3 g; uniform float turn; void main() { gl_FragColor = vec4(texture2D(t, vUv + vec2(turn, 0.)).rgb * g, 1.); }', { t: { value: null }, g: { value: new THREE.Color(1, 1, 1) }, turn: { value: 0 } });
 const paste = pass(DIR + `uniform sampler2D t; uniform mat3 look; uniform mat2 m; uniform vec2 f; uniform float k;
 void main() {
@@ -43,7 +43,7 @@ void main() {
     float u = (float(i) + .5) / 40., p = float(i) * 2.3999632, z = tile < .5 ? sqrt(1. - u) : sqrt((1. - u) / (1. + (al * al - 1.) * u)), s = sqrt(1. - z * z); vec3 h = a * cos(p) * s + b * sin(p) * s + n * z;
     if (tile > .5) h = reflect(-n, h); float q = tile < .5 ? 1. : max(0., dot(h, n)); c += textureLod(t, sky(h), tile < .5 ? 4.6 : tile < 1.5 ? 3.2 : 4.4).rgb * q; w += q; }
   gl_FragColor = vec4(c / w, 1.); }`, { t: { value: around.texture } });
-const ROOM_GLSL = SKY + `uniform sampler2D uRoom, uSoft; uniform mat3 uLook; uniform float uGain, uTorchOn;
+const ROOM_GLSL = SKY + `uniform sampler2D uRoom, uSoft; uniform mat3 uLook; uniform float uGain, uTorchOn, uBeam;
 vec3 softAt(vec2 u, float tile) { return texture2D(uSoft, vec2(u.x, (clamp(u.y, .02, .98) + tile) / 3.)).rgb; }
 vec3 roomDiffuse(vec3 n) { return softAt(sky(uLook * n), 0.) * uGain; }
 vec3 roomShine(vec3 v, vec3 n, float r) {
@@ -116,7 +116,7 @@ export function painted({ base = null, orm = null, normal = null }, { nearby = f
     s.fragmentShader = (look ? look.pars + '\n' : '') + (shade ? 'varying vec2 vShade; uniform vec2 uShade;\n' : '') + (heat ? 'varying vec3 vSpot; uniform float uHeat;\n' + NOISE : '') + s.fragmentShader
       .replace('#include <roughnessmap_fragment>', skin ? 'float roughnessFactor = texture2D(normalMap, vNormalMapUv).b;' : '#include <roughnessmap_fragment>').replace('#include <normal_fragment_maps>', skin ? 'vec3 mapN = texture2D(normalMap, vNormalMapUv).xyz * 2. - 1.; mapN.z = sqrt(max(.05, 1. - dot(mapN.xy, mapN.xy))); mapN.xy *= normalScale; normal = normalize(tbn * mapN);' : '#include <normal_fragment_maps>')
       .replace('#include <map_fragment>', '#include <map_fragment>' + (look ? look.code : '')).replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + (look?.matter ?? '')).replace('#include <envmap_physical_pars_fragment>', ROOM_GLSL)
-      .replace('#include <lights_fragment_maps>', 'iblIrradiance += PI * roomDiffuse(geometryNormal); radiance += roomShine(geometryViewDir, geometryNormal, material.roughness);' + (nearby ? '' : ' if (uTorchOn > 0.) { float m = -normalize(geometryPosition).z, d = dot(geometryPosition, geometryPosition); vec3 beam = vec3(1., .95, .86) * uTorchOn * (smoothstep(.915, .985, m) * .75 + smoothstep(.975, .998, m) * .7) / (.55 + d * .011); float f = max(0., dot(geometryNormal, geometryViewDir)); irradiance += PI * beam * f; radiance += beam * pow(f, 24.) * 3.; }'))
+      .replace('#include <lights_fragment_maps>', 'iblIrradiance += PI * roomDiffuse(geometryNormal); radiance += roomShine(geometryViewDir, geometryNormal, material.roughness);' + (nearby ? '' : ' if (uTorchOn > 0.) { float m = 1. - (1. + normalize(geometryPosition).z) * uBeam, d = dot(geometryPosition, geometryPosition); vec3 beam = vec3(1., .95, .86) * uTorchOn * (smoothstep(.915, .985, m) * .75 + smoothstep(.975, .998, m) * .7) / (.55 + d * .011); float f = max(0., dot(geometryNormal, geometryViewDir)); irradiance += PI * beam * f; radiance += beam * pow(f, 24.) * 3.; }'))
       .replace('#include <opaque_fragment>', (nearby ? '' : 'outgoingLight = mix(outgoingLight, roomDiffuse(-geometryViewDir), .3 * smoothstep(5., 32., length(geometryPosition)));      /* further away: less contrast */') + (look?.end ?? '') + '\n#include <opaque_fragment>')
       .replace('#include <aomap_fragment>', `float occ = ${orm ? 'texture2D(aoMap, vAoMapUv).r' : '1.'}; ${shade ? 'float touch = mix(1., vShade.x, uShade.x) * mix(1., vShade.y, uShade.y); occ *= touch;' : ''}
         float nv = saturate(dot(geometryNormal, geometryViewDir)); reflectedLight.indirectDiffuse *= occ; reflectedLight.indirectSpecular *= saturate(pow(nv + occ, exp2(-16. * material.roughness - 1.)) - 1. + occ) * mix(.55, 1., occ);

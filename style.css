@@ -26,13 +26,13 @@ button:focus-visible{outline:3px solid #fff;outline-offset:3px}
 #still{position:absolute;left:0;top:calc(-7.95*var(--vw));width:100%;display:none}.menu #still{display:block}
 .menu #gun{transition:opacity .7s}.menu:not(.lit) #gun{opacity:0;visibility:hidden;transition:none}
 h1{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%)}      /* painted on the wall */
-#menu{position:absolute;left:max(7.14*var(--vw),14px + var(--l));bottom:calc(14px + var(--b));width:min(400px,46*var(--vw));display:flex;flex-direction:column;gap:9px}
-.level{--cut:12px;display:grid;grid-template-columns:34px 1fr auto;align-items:center;width:100%;min-height:48px;padding:4px 14px 5px;text-align:left;color:var(--paint);background:#0a0d0cb8;clip-path:polygon(var(--cut) 0,100% 0,100% calc(100% - var(--cut)),calc(100% - var(--cut)) 100%,0 100%,0 var(--cut))}
+#menu{position:absolute;left:max(7.14*var(--vw),14px + var(--l));bottom:calc(11px + var(--b));width:min(400px,46*var(--vw));display:flex;flex-direction:column;gap:6px}
+.level{--cut:12px;display:grid;grid-template-columns:34px 1fr auto;align-items:center;width:100%;min-height:45px;padding:3px 14px 4px;text-align:left;color:var(--paint);background:#0a0d0cb8;clip-path:polygon(var(--cut) 0,100% 0,100% calc(100% - var(--cut)),calc(100% - var(--cut)) 100%,0 100%,0 var(--cut))}
 .level i{font-style:normal;font-size:30px;line-height:1;font-weight:700;color:var(--amber);font-variant-numeric:tabular-nums}.level b{display:block;font-size:24px;line-height:1;font-weight:700}.level small{display:block;font-size:15.500px;line-height:1.100;font-weight:600;opacity:.82;margin-top:1px}
 .level em{font-style:normal;font-size:19px;font-weight:700;font-variant-numeric:tabular-nums;padding-left:12px;white-space:nowrap}.level em.won::before{content:"";display:inline-block;width:10px;height:10px;margin-right:7px;border-radius:50%;background:var(--c);vertical-align:1px}
-.level.now{min-height:58px;color:#1a0b02;background:var(--signal) linear-gradient(#0003,#0003) 100% 0/calc((1 - var(--v,1))*100%) 100% no-repeat}.level.now i{color:inherit}.level.now b{font-size:27px}.level.now em.won::before{box-shadow:0 0 0 1.500px #1a0b0299}
+.level.now{min-height:54px;color:#1a0b02;background:var(--signal) linear-gradient(#0003,#0003) 100% 0/calc((1 - var(--v,1))*100%) 100% no-repeat}.level.now i{color:inherit}.level.now b{font-size:27px}.level.now em.won::before{box-shadow:0 0 0 1.500px #1a0b0299}
 #levels{display:flex;flex-direction:column;gap:5px}.level:active{background-color:#2a312ecc}.level.now:active{background-color:#ff8142}.level:focus-visible{outline-offset:-5px}
-#msg{font-size:17px;line-height:1.200;white-space:pre-line;text-shadow:0 1px 3px #000,0 0 12px #000a}#msg:empty{display:none}
+#msg{font-size:16px;line-height:1.150;white-space:pre-line;text-shadow:0 1px 3px #000,0 0 12px #000a}#msg:empty{display:none}
 .big{min-height:56px;padding:0 28px;background:var(--signal);color:#1a0b02;font-size:26px;font-weight:700;clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px)}
 .big:active{background-color:#ff8142}
 .big:focus-visible{outline-offset:-6px;outline-color:#1a0b02}
@@ -40,8 +40,13 @@ h1{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:ins
 /* one tip at a time, on the dark wall at the top right */
 #tip{position:absolute;right:calc(16px + var(--r));top:calc(14px + var(--t));width:212px;display:flex;gap:9px;padding:9px 13px 10px 10px;font-size:16px;line-height:1.180;font-weight:600;background:#0a0d0cd1;clip-path:polygon(9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%,0 9px)}#tip[hidden]{display:none}
 #tip svg{flex:none;width:24px;height:24px;margin-top:1px;fill:none;stroke:var(--amber);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-#mygun{position:absolute;right:calc(16px + var(--r));bottom:calc(14px + var(--b));width:176px;height:58px;padding:0 0 0 13px;text-align:left;color:var(--paint);background:#0a0d0cd1;clip-path:polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px)}#mygun[hidden]{display:none}#mygun:active{background:#2a312ee0}#mygun:focus-visible{outline-offset:-5px}
+#mygun{position:absolute;right:calc(16px + var(--r));bottom:calc(11px + var(--b));width:176px;height:58px;padding:0 0 0 13px;text-align:left;color:var(--paint);background:#0a0d0cd1;clip-path:polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px)}#mygun[hidden]{display:none}#mygun:active{background:#2a312ee0}#mygun:focus-visible{outline-offset:-5px}
 #mygun b{display:block;font-size:22px;line-height:1;font-weight:700}#mygun small{display:block;font-size:15px;line-height:1.150;font-weight:600;color:var(--amber)}#mygun .gunpic{position:absolute;right:8px;top:50%;width:88px;transform:translateY(-50%)}
+#kit{position:absolute;right:calc(16px + var(--r));bottom:calc(75px + var(--b));width:176px;height:58px;padding:0 0 0 13px;text-align:left;color:var(--paint);background:#0a0d0cd1;clip-path:polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px)}#kit[hidden]{display:none}#kit:active{background:#2a312ee0}#kit:focus-visible{outline-offset:-5px}
+#kit b{display:block;font-size:22px;line-height:1;font-weight:700}#kit small{display:flex;align-items:center;gap:5px;font-size:17px;line-height:1.150;font-weight:700;color:var(--amber);font-variant-numeric:tabular-nums}#kit .gear{position:absolute;right:12px;top:4px;width:50px}
+/* the coin, and the pictures of the upgrades: a strip of eight, one below the other. --u: which one */
+.coin{display:inline-block;width:18px;height:18px;background:url(art/coin.webp) center/contain no-repeat}
+.gear{display:block;aspect-ratio:1;background:url(art/gear.webp) 0 calc(var(--u,0)*100%/7)/100% 800% no-repeat}
 /* the guns: a panel on the main screen, two short columns under the left thumb while playing */
 .guns{display:flex;gap:5px}
 .guns button{position:relative;flex:1;min-width:0;padding:0;color:#fff;background:#0b0f0e73;clip-path:polygon(9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%,0 9px)}
@@ -50,18 +55,29 @@ h1{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:ins
 .gunpic{aspect-ratio:2.4;background-image:url(art/btn_guns.webp)}.guns .gunpic{position:absolute;left:6%;top:50%;width:88%;transform:translateY(-50%)}
 .guns button[aria-pressed=true]{background:#efece0e6;color:#1a1d18}
 .guns button:focus-visible{outline-offset:-4px}
-.arming #menu,.arming #tip,.arming #mygun{display:none}
+.arming #menu,.arming #tip,.arming #mygun,.arming #kit{display:none}
 #armory{position:absolute;left:max(7.14*var(--vw),14px + var(--l));bottom:calc(18px + var(--b));width:min(330px,42*var(--vw));display:flex;flex-direction:column;gap:14px}#armory[hidden]{display:none}
 #armory p{line-height:1.150;text-shadow:0 1px 2px #0008}#gunname{display:block;font-size:44px;line-height:1;font-weight:700}#gunnote{font-size:19px}
 #armory .guns{display:grid;grid-template-columns:repeat(2,1fr)}#armory .guns button{height:62px;background:#0a0d0cb8}#armory .guns button[aria-pressed=true]{background:linear-gradient(0deg,#ef6a26cc,#ef6a2640)}#armory .gunpic{left:9%;width:82%}
 /* covers the picture while the phone itself turns the page, see view.js */
 #veil{position:absolute;inset:-50%;background:#000;opacity:0;pointer-events:none;transition:opacity .4s ease-out}#veil.on{opacity:1;transition:none}
-.go{display:flex;flex-direction:column;gap:10px;margin-top:auto}
+/* ---- the upgrades: eight cards on two shelves. One tap on a price buys. */
+#shop{position:absolute;inset:0;display:grid;grid-template-rows:auto 1fr;gap:10px;padding:calc(10px + var(--t)) calc(14px + var(--r)) calc(12px + var(--b)) calc(14px + var(--l));background:#0d1110 url(art/shop.webp) center/cover}#shop[hidden]{display:none}
+#shop header{display:flex;align-items:center;gap:18px}#shoptitle{margin:0;font-size:36px;line-height:1;font-weight:700}#purse{display:flex;align-items:center;gap:8px;font-size:30px;line-height:1;font-weight:700;color:var(--amber);font-variant-numeric:tabular-nums}#purse .coin{width:30px;height:30px}#leave{margin-left:auto;min-height:48px;font-size:23px}
+#cards{display:grid;grid-template:1fr 1fr/repeat(4,1fr);gap:8px}
+.card{position:relative;display:flex;flex-direction:column;align-items:flex-start;min-width:0;padding:10px 0 10px 13px;background:linear-gradient(200deg,#3a423ccc,#0a0d0ce6 62%);clip-path:polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px)}
+.card .gear{position:absolute;right:max(-3px,min(8px,50% - 88px));bottom:9px;width:clamp(92px,54%,112px)}
+.card b{position:relative;font-size:22px;line-height:1;font-weight:700}.card small{position:relative;width:84px;margin-top:3px;font-size:15.500px;line-height:1.080;font-weight:600;color:#efece0d9;text-shadow:0 1px 2px #000}
+.steps{position:relative;display:flex;gap:4px;margin:auto 0 7px}.steps i{width:22px;height:5px;background:#efece038}.steps i.on{background:var(--signal)}
+.card button{position:relative;display:flex;align-items:center;gap:6px;min-height:40px;padding:0 13px 0 10px;font-size:20px;font-weight:700;font-variant-numeric:tabular-nums;color:#1a0b02;background:var(--signal);clip-path:polygon(9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%,0 9px)}.card button:active{background:#ff8142}.card button:focus-visible{outline-offset:-4px}
+.card.dear button{color:#b9b8ae;background:#2b312e}.card.dear .coin{opacity:.6}.card.all button{padding-left:13px;color:var(--amber);background:none;padding:0}.card.all .coin{display:none}.card.all .steps i{background:var(--amber)}
 #over{position:absolute;inset:0;color:#fff;text-shadow:0 1px 3px #0009;display:grid;grid-template-columns:1fr 1fr;align-content:center;gap:10px 32px;padding:calc(14px + var(--t)) calc(28px + var(--r)) calc(14px + var(--b)) calc(28px + var(--l))}
 #over>div:first-child{grid-row:1/3;align-self:center}
 #verdict{margin:0;font-size:30px;line-height:1.1;font-weight:600}
 #final{font-size:clamp(84px,calc(27*var(--vh)),170px);line-height:.88;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:-.01em;margin-left:-.03em}
 #medal{font-size:24px;font-weight:600;margin-top:8px;min-height:1.320em}
+#earned{display:flex;align-items:center;gap:8px;min-height:32px;max-width:460px;opacity:0}#earned[hidden]{display:none}#earned.in{opacity:1;animation:paid .32s cubic-bezier(.2,.8,.3,1)}#earned .coin{flex:none;width:30px;height:30px}#earned b{font-size:30px;line-height:1;font-weight:700;color:var(--amber);font-variant-numeric:tabular-nums}#earned span{font-size:17px;line-height:1.100;color:#fffd}
+@keyframes paid{from{opacity:0;transform:scale(1.25)}}@media(prefers-reduced-motion:reduce){#earned.in{animation:none}}
 #track{position:relative;height:8px;margin:14px 0 34px;background:#fff3;max-width:460px}
 #fillbar{position:absolute;inset:0;background:#fff;transform-origin:0 0;transform:scaleX(0)}
 #track span{position:absolute;top:0;width:2px;height:16px;background:#fff9;font-style:normal}
@@ -69,9 +85,9 @@ h1{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:ins
 #track span.won{background:var(--c);width:4px;height:20px}#track span.won::after{color:var(--c);font-weight:700}
 #stats{margin:0;display:grid;grid-template-columns:repeat(3,minmax(84px,1fr));gap:12px 14px;max-width:460px}
 #stats dt{font-size:17px;color:#fffc}#stats dd{margin:0;font-size:34px;line-height:1;font-weight:700;font-variant-numeric:tabular-nums}
-#over .go{width:100%;max-width:460px;margin-top:6px}
-#over .go .big[hidden]{display:none}#again:not(.big){min-height:44px;background:none;color:#fff;font-size:22px;font-weight:700}
-#home{min-height:44px;background:none;color:#fff;font-size:20px;font-weight:600}
+#over .go{display:flex;flex-flow:row wrap;gap:8px;width:100%;max-width:460px;margin-top:6px}#over .go>*{flex:1 0 auto}#over .go .big,#ran{flex-basis:100%}
+#over .go button:not(.big){display:flex;align-items:center;justify-content:center;gap:5px;min-height:46px;padding:0 9px;color:#fff;background:#0a0d0ca6;font-size:20px;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums;clip-path:polygon(9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%,0 9px)}#over .go button:not(.big):active{background:#2a312ee0}#upgrades .coin[hidden]{display:none}
+#over .go .big[hidden]{display:none}
 #ran{font-size:16px;line-height:1.2;color:#fffc;text-align:center}
 
 /* ---- in play. Moving parts (crosshair, frames, rings, radar, health bar) are drawn by hud.js; these are the words, icons and touch areas. */
@@ -95,7 +111,7 @@ h1{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:ins
 #quit{position:absolute;right:calc(10px + var(--r));top:calc(8px + var(--t));width:48px;height:48px;padding:0;display:grid;place-items:center;background:none;color:#fff}#quit svg{width:16px;height:16px;stroke-width:3}
 #vital{position:absolute;left:calc(18px + var(--l));bottom:calc(20px + var(--b));display:flex;align-items:flex-end;gap:12px}
 #hpnum{font-size:46px;line-height:.8;font-weight:700;min-width:1.480em;font-variant-numeric:tabular-nums}
-#hp{width:87px;height:26px}
+#hp{width:87px;height:26px}#spare{width:34px;margin:-4px 0;filter:drop-shadow(0 1px 1px #000a)}#spare[hidden]{display:none}
 #vital.low{color:#ff8d7f}
 .round{position:absolute;color:#fff;border-radius:50%;background:none;padding:0;display:grid;place-items:center;text-shadow:none}
 .round>*{grid-area:1/1;transition:transform .07s}.round.down>*{transform:scale(.93)}

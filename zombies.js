@@ -73,7 +73,7 @@ float zn(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f); r
     if (uGone > 0.) { float e = g + clamp(vWall.y * .16, 0., .3) - uGone * 1.42; if (e < 0.) discard; diffuseColor.rgb *= mix(.05, 1., smoothstep(0., .42, e) * (1. - uGone * .7)); totalEmissiveRadiance += vec3(5.2, 1.15, .1) * pow(1. - smoothstep(0., .075, e), 1.5) + vec3(1.1, .16, .01) * smoothstep(.3, .0, e) * .35; }
   }` + cold.FROST.code,
   end: cold.FROST.end + `
-  { float edge = 1. - saturate(dot(geometryNormal, geometryViewDir)); vec3 up = uLook * geometryNormal; outgoingLight += vec3(.34, .52, .86) * uMoon * edge * edge * edge * (.35 + .65 * saturate(up.y * .7 + .4)) * (.10 + diffuseColor.rgb); float far = length(geometryPosition); vec3 there = uLook * geometryPosition; float torch = uTorchOn * smoothstep(.915, .985, -normalize(geometryPosition).z);
+  { float edge = 1. - saturate(dot(geometryNormal, geometryViewDir)); vec3 up = uLook * geometryNormal; outgoingLight += vec3(.34, .52, .86) * uMoon * edge * edge * edge * (.35 + .65 * saturate(up.y * .7 + .4)) * (.10 + diffuseColor.rgb); float far = length(geometryPosition); vec3 there = uLook * geometryPosition; float torch = uTorchOn * smoothstep(.915, .985, 1. - (1. + normalize(geometryPosition).z) * uBeam);
     outgoingLight = mix(outgoingLight, vec3(.055, .08, .11) * mix(.1, 1., uMoon), uVeil); outgoingLight = mix(outgoingLight, uFogColor + vec3(.05) * torch, misty(there, far)); }` };
 
 // ---- one of them

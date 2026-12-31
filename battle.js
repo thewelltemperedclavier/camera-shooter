@@ -23,7 +23,7 @@ const SONAR = 3.8, DEAD_LIGHT = 2.2;                          // in the dark: se
 const WAVES = { most: 7, pause: 2.6, longest: 55, windows: 3 };      // how many of the dead at once, seconds between two waves, how long one can last before the next comes anyway, and how many windows are used
 
 // over: it is decided, and only its last moments are still shown. wave, size, left: which wave it is, how many come in it, and how many of them are still to be stopped.
-export const state = { phase: 'off', level: null, time: 0, part: 0, boss: null, bossDown: false, over: false, dark: 0, night: 0, flash: 0, wave: 0, size: 0, left: 0, around: new Uint8Array(24), loaded: false, torch: 1, sonar: null };      // torch: how bright the flashlight is, of what it can be. sonar: seconds since the radar last looked, in the dark, or null
+export const state = { phase: 'off', level: null, time: 0, part: 0, boss: null, bossDown: false, over: false, dark: 0, night: 0, flash: 0, wave: 0, size: 0, left: 0, around: new Uint8Array(24), loaded: false, torch: 1, lamp: 1, sonar: null };      // torch: how bright the flashlight is, of what it can be. lamp: how much better than the first one it is, see upgrades.js. sonar: seconds since the radar last looked, in the dark, or null
 let start = 0, plan = [], next = 0, events = null, tell = () => {}, scanFor = 0, enoughFor = 0, looks = 0, pulse = -1, quiet = 0, wantDark = 0, flicker = 0, overIn = 0, loading = null;
 const view = () => -world.yaw(), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -54,7 +54,7 @@ function middle() {
 
 // ---- the light in the room. dark: 0 to 1, the lights are out. night: 0 to 1, only the moon shines in. In both there is a flashlight on the gun.
 function dim(dark) {
-  state.dark = dark; const n = state.night, k = n * n * (3 - 2 * n), U = floor.ground.unit, fog = haze.uFog.value, pitch = state.level?.dark ? dark : 0; mood.dark = dark; mood.pitch = pitch; mood.night = .9 * k; mood.torch = Math.max(dark * 1.7, k * 1.1) * state.torch; light.uTorchOn.value = Math.max(dark * 1.5, k) * state.torch; room.dim = 1 - Math.max(.9 * dark + .05 * pitch, .68 * k); dead.night.uMoon.value = k; fog.x = floor.ground.y; fog.y = (pitch ? .9 : .24) * U; fog.z = (pitch ? .34 * pitch : 1.5 * k) / U; if (pitch) haze.uFogColor.value.set(.0014, .0019, .0027); else haze.uFogColor.value.set(.05, .068, .09);
+  state.dark = dark; const n = state.night, k = n * n * (3 - 2 * n), U = floor.ground.unit, fog = haze.uFog.value, pitch = state.level?.dark ? dark : 0; mood.dark = dark; mood.pitch = pitch; mood.night = .9 * k; mood.torch = Math.max(dark * 1.7, k * 1.1) * state.torch * state.lamp; light.uTorchOn.value = Math.max(dark * 1.5, k) * state.torch * state.lamp; light.uBeam.value = 1 / state.lamp ** 2; room.dim = 1 - Math.max(.9 * dark + .05 * pitch, .68 * k); dead.night.uMoon.value = k; fog.x = floor.ground.y; fog.y = (pitch ? .9 : .24) * U; fog.z = (pitch ? .34 * pitch : 1.5 * k) / U; if (pitch) haze.uFogColor.value.set(.0014, .0019, .0027); else haze.uFogColor.value.set(.05, .068, .09);
 }
 function lightsOut(on) { wantDark = on ? 1 : 0; flicker = calm ? 0 : .75; events.power(on); tell(on ? 'Lights out' : 'Power is back', 1500); }
 

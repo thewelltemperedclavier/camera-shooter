@@ -47,7 +47,7 @@ vec3 cooled(vec3 c, float k) { return mix(c, dot(c, vec3(.32, .54, .14)) * vec3(
 void main() {
   vec3 N = normalize(vN), v = normalize(-vP); if (dot(N, v) < 0.) N = -N; float on = dot(N, v), f = .05 + .95 * pow(1. - on, 4.), cracks = smoothstep(.12, .0, abs(cn(vO * 1.7) - .5)), cloud = cn(vO * 3.1), far = length(vP);
   vec3 into = refract(-v, N, .76), here = roomDiffuse(N) * .7 + roomDiffuse(-v) * .5, inside = mix(roomShine(into, into, .22) * 1.15, here, .25 + .5 * cloud), c = vTint.rgb * mix(inside, here * (.75 + .5 * cloud), smoothstep(.6, 1., vTint.a)) + here * cracks * .55; c = cooled(c, .8) + roomShine(v, N, .09) * (f * 1.5 + .06);
-  if (uTorchOn > 0.) { float k = -normalize(vP).z; vec3 beam = vec3(1., .95, .86) * uTorchOn * (smoothstep(.915, .985, k) * .75 + smoothstep(.975, .998, k) * .7) / (.55 + far * far * .011); c += (vTint.rgb * on + pow(on, 20.) * 2.) * beam; }
+  if (uTorchOn > 0.) { float k = 1. - (1. + normalize(vP).z) * uBeam; vec3 beam = vec3(1., .95, .86) * uTorchOn * (smoothstep(.915, .985, k) * .75 + smoothstep(.975, .998, k) * .7) / (.55 + far * far * .011); c += (vTint.rgb * on + pow(on, 20.) * 2.) * beam; }
   float al = clamp(mix(vTint.a, 1., max(f, cracks * .5)), 0., 1.); c = mix(c, uFogColor, misty(uLook * vP, far)); gl_FragColor = vec4(c * al, al); }` });
 const mesh = new THREE.InstancedMesh(uneven(), ICE, MOST), tints = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 4), 4); mesh.geometry.setAttribute('tint', tints); mesh.frustumCulled = false; mesh.count = 0; mesh.visible = false; mesh.renderOrder = 8; mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); tints.setUsage(THREE.DynamicDrawUsage); stage.add(mesh);
 const CLEAR = [.66, .86, 1, .5], WHITE = [.93, .97, 1, .88];

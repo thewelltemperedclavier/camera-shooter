@@ -9,7 +9,7 @@ const clips = {}, voices = new Set(), rand = (a, b) => a + Math.random() * (b - 
 let ac = null, all, hands, around, daze;      // hands: the gun and what the player feels. around: the room, which steps back while the gun fires.
 
 const later = {}, once = name => (later[name] ??= load(name).catch(e => { later[name] = null; throw e; }));
-export const loadMore = () => once('sounds2'), loadHits = () => once('hits'), loadDead = () => once('sounds3'), loadCold = () => once('sounds4'), loadDark = () => once('sounds5');      // the machines and the walls, bullets on different things, the night with the dead, the arc gun and the freeze gun, and what hunts in the dark
+export const loadMore = () => once('sounds2'), loadHits = () => once('hits'), loadDead = () => once('sounds3'), loadCold = () => once('sounds4'), loadDark = () => once('sounds5'), loadShop = () => once('sounds6');      // the machines and the walls, bullets on different things, the night with the dead, the arc gun and the freeze gun, what hunts in the dark, and coins and upgrades
 export async function load(set_ = 'sounds') {
   const file = name => fetch(new URL('art/' + name + '?v=21', document.baseURI)).then(r => { if (!r.ok) throw new Error(name + ' ' + r.status); return r; });
   const [map, data] = await Promise.all([file(set_ + '.json').then(r => r.json()), file(set_ + '.mp3').then(r => r.arrayBuffer())]);
@@ -165,3 +165,6 @@ export function strike() { const v = play('jet', { from: .9 }); if (v) { v.loud.
 export const beep = () => { play('beep'); };
 export const win = () => { play('win'); };
 export const lose = () => { play('lose'); };
+
+// ---- coins and upgrades
+export const coins = n => { play('coins0', { gain: .8 }); if (n > 250) play('coins1', { wait: .22, gain: .8 }); }, fitted = () => { play('fitted', { rate: rand(.97, 1.03) }); }, getUp = () => { hurtAt = -9; play('getup'); };

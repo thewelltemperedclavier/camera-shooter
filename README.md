@@ -14,7 +14,9 @@ First the game measures the shape of the room from the camera picture while you 
 2. **Infestation:** night falls, your real windows are boarded up, and zombies tear the boards off and climb in, wave after wave until sunrise. Where there is no window they come through a hole in the wall. They walk on your real floor, round your furniture or over it.
 3. **Blackout:** the power fails and stays off. You have the flashlight on your gun, a radar that only looks round every few seconds, and your ears. Machines and zombies come together, with two new ones: the cloaker, a tall hunter in armor that bends your room like glass until it attacks, and the splitter, an armored ball that rolls over your floor, opens and leaps, and becomes three small ones when you shoot it apart. Freeze it first and it doesn't. A leader comes last, and calls for help.
 
-Plain JavaScript with no build step: open `index.html` from any web server. The levels are a list in `levels.js`: who comes when, how strong they are, and the points for each medal. A new level is one more entry at the end of it. The rules they share are at the top of `game.js` and `battle.js`, and the guns are in `arms.js`.
+Every round pays coins: one for every 25 points, and more for clearing a level for the first time and for each new medal. Coins buy eight upgrades with three steps each, on the start screen or between two levels: more health, quicker healing, getting up once more when you are down, a better flashlight, more damage, bigger magazines, faster reloading and an earlier airstrike. Coins, upgrades and best scores stay on your phone.
+
+Plain JavaScript with no build step: open `index.html` from any web server. The levels are a list in `levels.js`: who comes when, how strong they are, and the points for each medal. A new level is one more entry at the end of it. The rules they share are at the top of `game.js` and `battle.js`, the guns are in `arms.js`, and the upgrades and what they cost are in `upgrades.js`.
 
 - `game.js`: rules, controls, scoring, the main loop, and how much detail to draw when a phone can't keep up
 - `view.js`: how the phone is held and where it points, keeping the game sideways, going dark for the moment the phone flips the page (it only does that with its portrait lock off), and lining the camera picture up with the phone's movement
@@ -22,6 +24,7 @@ Plain JavaScript with no build step: open `index.html` from any web server. The 
 - `scene.js`: the shared renderer, the light of the room (built from the camera as the phone turns), loading and painted materials
 - `arms.js`: the six guns, what each one does, and the color of its display and buttons
 - `gun.js`: the guns and hands as you see them: aiming, recoil, reloading and changing
+- `upgrades.js`: coins, what they are paid for, and what each upgrade does and costs. `shop.js`: the screen where they are bought
 - `cover.js`: the main screen: its painted layers put together live, with flickering fire, drifting smoke and sparks
 - `wall.js`: the plain wall behind the guns when you pick one
 - `levels.js`: the levels, in the order they are played
@@ -40,7 +43,7 @@ Plain JavaScript with no build step: open `index.html` from any web server. The 
 - `hud.js`: everything on the display that moves: crosshair, frames, arrows, button rings, health and radar
 - `people.js`: follows the people in view and checks shots against their outlines
 - `watcher.js`: finds people and traces outlines in the background, so the drawing never waits for it. `body.js`: tells which of that is the player's own body, so that shots, holes and enemies ignore your legs. `slow-eyes.js` is the fallback for browsers where that can't run. `engine.js` starts the engine that `watcher.js` and `surveyor.js` share.
-- `sound.js`: plays the sounds, each from its place in the room. They are in six files, each with a list saying where every sound starts: `art/sounds.mp3`, `art/sounds2.mp3` for the walls and the machines that come through them, `art/hits.mp3` for bullets on different things, `art/sounds3.mp3` for the night with the zombies, `art/sounds4.mp3` for lightning and ice, and `art/sounds5.mp3` for the blackout.
+- `sound.js`: plays the sounds, each from its place in the room. They are in seven files, each with a list saying where every sound starts: `art/sounds.mp3`, `art/sounds2.mp3` for the walls and the machines that come through them, `art/hits.mp3` for bullets on different things, `art/sounds3.mp3` for the night with the zombies, `art/sounds4.mp3` for lightning and ice, `art/sounds5.mp3` for the blackout, and `art/sounds6.mp3` for coins and upgrades.
 - `art/`: finished models and pictures. `art-source/` has the scripts that made them.
 
 ## Made with

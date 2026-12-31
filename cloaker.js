@@ -43,7 +43,7 @@ void main() {
   vec2 at = vPic.xy / vPic.z, off = (n.xy * (.3 + 1.5 * edge * edge) + vec2(run * .4, run * .16)) * uWide / far_ / uSpan; vec3 c = vec3(seen(at + off).r, seen(at + off * 1.13).g, seen(at + off * 1.26).b), d = normalize(uLook * vec3((at + off * 1.13) * uSpan, -1.));
   vec2 r = round_(d); float far = uScale / max(texture2D(uShape, r).r, .02); vec3 P = d * far, N = normalize(texture2D(uFacing, r).rgb * 2. - 1.);
   for (int i = 0; i < 4; i++) { if (i >= uHoleN) break; vec4 h = uHole[i], m = uHoleFace[i], f = uHoleForm[i]; float o = dot(d, m.xyz); if (o > -.06) continue; float t = dot(h.xyz, m.xyz) / o; vec3 q = d * t - h.xyz; if (far < t * .74) continue; if (f.w > 0. ? max(length(q.xz) - h.w, abs(q.y) - f.w) < 0. : length(q) < h.w * f.x) c = vec3(.004, .005, .007); }
-  c = shine(c, P, N, d, far) * (1. - .3 * edge * edge); float k = v.z; vec3 beam = vec3(1., .95, .86) * uTorchOn * (smoothstep(.915, .985, k) * .75 + smoothstep(.975, .998, k) * .7) / (.55 + far_ * far_ * .011);
+  c = shine(c, P, N, d, far) * (1. - .3 * edge * edge); float k = 1. - (1. - v.z) * uBeam; vec3 beam = vec3(1., .95, .86) * uTorchOn * (smoothstep(.915, .985, k) * .75 + smoothstep(.975, .998, k) * .7) / (.55 + far_ * far_ * .011);
   float band = fract(uTime * .29 + uSeed) * 3.4 - .6, sweep = exp(-pow((vWall.y - band) / .07, 2.)), cell = smoothstep(.40, .5, cells(vWall.xy * 24.)); vec3 here = roomShine(v, n, .14);
   c += here * (.02 + .42 * pow(edge, 4.)) + beam * (.16 * pow(edge, 3.) + .3 * pow(on, 60.)) + (here * .5 + beam * .12 + vec3(.004, .010, .012)) * sweep * cell + vec3(.12, .36, .46) * cell * uStir * uStir * .5;
   c += vec3(.5, 1.6, 2.2) * exp(-e * 42.) * step(uCloak, .995); gl_FragColor = vec4(c, 1.); }` };
