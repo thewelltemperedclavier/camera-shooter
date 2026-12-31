@@ -8,7 +8,7 @@ import { reach, facing } from './shape.js';
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x)), smooth = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
 export const SIZE = 1.18, RISE = .2 * SIZE;                  // how large it is, and how high its body is above the ground
 export const HIPS = []; for (const s of [1, -1]) for (const z of [.175, 0, -.175]) HIPS.push({ at: V(s * (z ? .165 : .188), 0, z), rest: V(s * .47, -.2, z * 2.25), group: (s > 0 ? 0 : 1) ^ (z ? 0 : 1) });
-const CELL = 2 * Math.PI / 512, CLIMB = 2.5, DEEP = 2.6, WIDE = .36 * SIZE;      // CLIMB: how deep a side it climbs along; deeper, and it jumps. WIDE: how far round the body the ground counts
+const CELL = 2 * Math.PI / 512, CLIMB = 3.4, DEEP = 2.6, WIDE = .36 * SIZE;      // CLIMB: how deep a side it climbs along; deeper, and it jumps. WIDE: how far round the body the ground counts
 const a = V(), b = V(), c = V(), d = V(), e = V(), n = V(), s1 = V(), s2 = V(), m = new THREE.Matrix4(), q = new THREE.Quaternion();
 export let openings = []; export const setOpenings = list => { openings = list; };      // holes in the walls (breach.js), which are not solid
 

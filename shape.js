@@ -1,7 +1,8 @@
 // The shape of the real room round the player, for level 2. It is measured in the background from the camera picture (surveyor.js);
 // here it is kept for the graphics chip (two pictures of everything round the player: one over the distance, and a smaller one of the
 // way each surface faces) and for the rules (the same, small). The phone turns but its place isn't known, so the room can be taken as any
-// size without looking different: distances are stretched so that there is enough of it to fight in.
+// size without looking different: distances are stretched so that there is enough of it to fight in, and so that the machines, which are
+// all built to one size, look as large in it as small machines would: a drone about half a metre wide.
 import * as THREE from './vendor/three.module.js';
 import { renderer, target, light } from './scene.js';
 import { cam, fold } from './view.js';
@@ -28,8 +29,9 @@ export function load(onProgress = () => {}) {
     worker.postMessage({ type: 'load' });
   });
 }
+const drawn = new Uint16Array(MW * MH);      // the large picture of the distances, as the graphics chip has it
 function arrived(m) {
-  grid = m.grid; known = m.seen; if (m.pixels) { pixels = m.pixels; if (m.id !== away) { away = false; return; } away = false; shape.looks++; took += (m.ms[0] + m.ms[1] - took) * .4; shape.ms = took; }
+  grid = m.grid; known = m.seen; for (let y = 0; y < m.h; y++) { const to = (m.y + y) * MW, from = y * m.w, n = Math.min(m.w, MW - m.x); drawn.set(m.data.subarray(from, from + n), to + m.x); if (n < m.w) drawn.set(m.data.subarray(from + n, from + m.w), to); } if (m.pixels) { pixels = m.pixels; if (m.id !== away) { away = false; return; } away = false; shape.looks++; took += (m.ms[0] + m.ms[1] - took) * .4; shape.ms = took; }
   if (m.fresh) { strips.length = 0; floorAt = -1; } let n = 0; for (let i = GW * 80; i < GW * 180; i++) if (known[i]) n++; shape.seen = n / (GW * 100);
   const rows = Math.max(24, Math.floor(150000 / m.w)); for (let y = 0; y < m.h; y += rows) strips.push({ to: map, x: m.x, y: m.y + y, w: m.w, h: Math.min(rows, m.h - y), wide: MW, data: m.data, from: y * m.w, form: gl => gl.RED, type: gl => gl.HALF_FLOAT, n: 1 }); if (m.small) strips.push({ to: faces, ...m.small, wide: GW, data: m.faces, from: 0, form: gl => gl.RGBA, type: gl => gl.UNSIGNED_BYTE, n: 4 });      // handed to the graphics chip a bit at a time, one bit per drawn picture
 }
@@ -60,11 +62,15 @@ export function ask(now, copy, people, hurry = false) {
   const look = near ? { half: half / 2, tall: tall / 2, ox: near[0] * half, oy: near[1] * tall, closer: true } : { half, tall, ox: 0, oy: 0, closer: false }, L = near ? .25 + near[0] / 2 : 0, B = near ? .25 + near[1] / 2 : 0, w = near ? .5 : 1; if (near) { people = people.map(([l, t, r, b]) => [(l - L) / w, (t - (1 - B - w)) / w, (r - L) / w, (b - (1 - B - w)) / w]); covers_(near, k => { closer[k] = now; }); }
   if (copy(px, got => worker.postMessage({ type: 'look', id, pixels: got, m, people, ...look }, [got.buffer]), [L, B, w, w])) lastAsk = now; else { pixels = px; away = false; }
 }
-// Stretch the room so that its far side is about 8 m away. Done once, when the round starts.
+// Stretch the room so that its far side is about DEEP metres away. Done once, when the round starts.
+export const DEEP = 16;
 export function settle() {
   const list = []; for (let y = 100; y < 168; y += 2) for (let x = 0; x < GW; x += 4) { const i = y * GW + x; if (known[i] >= 100) list.push(1 / grid[i * 4]); } if (list.length < 40) return; list.sort((a, b) => a - b);
-  shape.far = list[Math.floor(list.length * .85)]; shape.scale = Math.max(1.35, Math.min(3.6, 8.2 / shape.far)); uniforms.uScale.value = shape.scale;
+  shape.far = list[Math.floor(list.length * .85)]; shape.scale = Math.max(2.6, Math.min(7, DEEP / shape.far)); uniforms.uScale.value = shape.scale;
 }
+
+// How much further apart things are here than on level 1, where there are no walls. Loudness and the like go by that.
+export const span = () => shape.on ? 1.65 : 1;
 
 // ---- questions the rules ask. Directions have length 1; distances are the game's, in stretched metres.
 const cell = d => Math.min(GH - 1, Math.max(0, Math.floor((Math.asin(Math.max(-1, Math.min(1, d.y))) / Math.PI + .5) * GH))) * GW + ((Math.floor((Math.atan2(d.x, -d.z) / 2 / Math.PI + .5) * GW) % GW + GW) % GW);
@@ -82,6 +88,12 @@ function at(d, out) {
 // How far the room is in this direction, and which way the surface there faces.
 export const reach = d => grid ? shape.scale / Math.max(.02, at(d, four)[0]) : 9;
 export function facing(d, out) { if (!grid) return out.copy(d).negate(); at(d, four); out.set(four[1], four[2], four[3]); return out.lengthSq() < .04 ? out.copy(d).negate() : out.normalize(); }
+// Is there nothing real in front of something at this distance? By the same distances the picture is drawn with, so it is true exactly
+// where the thing can be seen.
+export function clear(d, dist) {
+  if (!grid) return true; const y = Math.min(MH - 1, Math.max(0, Math.floor((Math.asin(Math.max(-1, Math.min(1, d.y))) / Math.PI + .5) * MH))), x = Math.floor((Math.atan2(d.x, -d.z) / 2 / Math.PI + .5) * MW) & MW - 1, h = drawn[y * MW + x], e = h >> 10 & 31;
+  return shape.scale / Math.max(.02, e ? 2 ** (e - 15) * (1 + (h & 1023) / 1024) : 0) * 1.012 + .1 > dist;
+}
 // How far away the middle of something can be in this direction with all of it in front of the room, so that nothing real cuts into it.
 // r: half as wide as it is; tall: how high it is, as part of how wide.
 const across = new V3(), above = new V3(), edge = new V3();
@@ -105,11 +117,11 @@ const covers = []; let coverAt = -1e9;
 export function cover(now) {
   if (now - coverAt < 900 || !grid) return covers; coverAt = now; covers.length = 0;
   for (let y = 92 + (Math.random() * 3 | 0); y < 172; y += 3) for (let x = Math.random() * 3 | 0; x < GW; x += 3) {
-    const i = y * GW + x, a = grid[i * 4]; if (known[i] < 60 || shape.scale / a < 1.8) continue;
+    const i = y * GW + x, a = grid[i * 4]; if (known[i] < 60 || shape.scale / a < 3) continue;
     for (const [dx, dy] of WAYS) {
       // Behind it there has to be real space for a machine. A cupboard against a wall has none, and flying into it would look wrong.
       // Over something low the far side can be seen, so less is asked there. The edge also has to go on a bit to both sides.
-      if (dy && y > GH / 2 - 3) continue; const room = dy ? 2 : Math.max(2.7, shape.scale * 1.15); let ok = true, far = 99; const near = shape.scale / a;
+      if (dy && y > GH / 2 - 3) continue; const room = dy ? 3 : Math.max(3.6, shape.scale * 1.1); let ok = true, far = 99; const near = shape.scale / a;
       for (const o of [0, -7, 7]) { const X = dy ? x + o : x, Y = dy ? y : y + o, i1 = Y * GW + (X + GW) % GW, i2 = (Y + dy) * GW + (X + dx + GW) % GW, i3 = (Y - dy) * GW + (X - dx + GW) % GW, n1 = shape.scale / grid[i1 * 4], n2 = shape.scale / grid[i2 * 4], n3 = shape.scale / grid[i3 * 4]; if (known[i1] < 60 || known[i2] < 60 || Math.abs(n1 - near) > near * .16 || Math.abs(n3 - n1) > near * .16 || n2 - n1 < room) { ok = false; break; } far = Math.min(far, n2); }
       if (!ok) continue; covers.push({ turn: ((x + dx / 2 + .5) / GW - .5) * 2 * Math.PI, rise: ((y + dy / 2 + .5) / GH - .5) * Math.PI, dx: Math.sign(dx), dy: Math.sign(dy), near, far }); } }
   for (let i = covers.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)), t = covers[i]; covers[i] = covers[j]; covers[j] = t; } covers.length = Math.min(covers.length, 60); return covers;
@@ -125,11 +137,11 @@ function lowest() {      // how high the floor is, in metres: the lowest level p
 export function perch(turn, spread, out, was = '', low = -.62, high = .34) {
   let best = -9, kind = 'wall'; if (!grid) { toward(turn, 0, out); return kind; } const ground = lowest() * shape.scale;
   for (let t = 0; t < 40; t++) {
-    toward(fold(turn + (Math.random() * 2 - 1) * spread, .12), low + Math.random() * (high - low), spot); const i = cell(spot), x = i % GW, y = (i - x) / GW; if (known[i] < 60) continue; const r = shape.scale / grid[i * 4], up = grid[i * 4 + 2]; if (r < 2 || r > 10) continue;
+    toward(fold(turn + (Math.random() * 2 - 1) * spread, .22), low + Math.random() * (high - low), spot); const i = cell(spot), x = i % GW, y = (i - x) / GW; if (known[i] < 60) continue; const r = shape.scale / grid[i * 4], up = grid[i * 4 + 2]; if (r < 3.2 || r > 20) continue;
     facing(spot, n0); const on = -n0.dot(spot), w = Math.max(2, Math.round(.4 / r / (2 * Math.PI / GW))); if (on < .13 || up < -.5) continue; let flat = 0, out_ = 0;
     // is it flat under all of the body, and does it stand out from what is beside and above it?
     for (const [dx, dy] of ROUND) for (let k = 1; k < 7; k++) { const X = (x + dx * w * k + GW * 2) % GW, Y = y + dy * w * k; if (Y < 0 || Y >= GH) break; const j = Y * GW + X; if (known[j] < 60) break; const e = ((Y + .5) / GH - .5) * Math.PI, h = ((X + .5) / GW - .5) * 2 * Math.PI, g = -(n0.x * Math.sin(h) * Math.cos(e) + n0.y * Math.sin(e) - n0.z * Math.cos(h) * Math.cos(e)), step = shape.scale / grid[j * 4] * g - r * on; if (k === 1 && Math.abs(step) < .16) flat++; if (step > .45 && g > .1) { out_ = Math.max(out_, 1.15 - k * .1); break; } if (step < -.3) break; }
-    if (flat < 2) continue; const height = spot.y * r - ground, k = up > .8 ? height > .3 * shape.scale ? 'top' : 'floor' : out_ > 0 ? 'front' : 'wall', v = PULL[k] + flat * .25 + out_ * .5 + Math.random() * 1.7 - (k === was ? 1.3 : 0) - Math.abs(r - 4.5) * .12;
+    if (flat < 2) continue; const height = spot.y * r - ground, k = up > .8 ? height > .3 * shape.scale ? 'top' : 'floor' : out_ > 0 ? 'front' : 'wall', v = PULL[k] + flat * .25 + out_ * .5 + Math.random() * 1.7 - (k === was ? 1.3 : 0) - Math.abs(r - 7.5) * .08;
     if (v > best) { best = v; kind = k; out.copy(spot); } }
   if (best < -8) toward(fold(turn), -.1, out); return kind;
 }

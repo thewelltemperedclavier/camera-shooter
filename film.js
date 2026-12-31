@@ -33,7 +33,7 @@ const GLOWS = 8, SHADES = 8, HOLES = 3, fours = n => Array.from({ length: n }, (
 const solid = { uGlow: { value: fours(GLOWS) }, uGlowColor: { value: Array.from({ length: GLOWS }, () => new V3()) }, uGlowN: { value: 0 }, uShade: { value: fours(SHADES) }, uShadeN: { value: 0 }, uHole: { value: fours(HOLES) }, uHoleFace: { value: fours(HOLES) }, uHoleForm: { value: fours(HOLES) }, uHoleN: { value: 0 }, uCrack: { value: null }, uDepthOf: { value: new V2() }, uMean: { value: .2 }, uDark: { value: 0 }, uTorch: { value: new V4(0, 0, -1, 0) }, uScan: { value: -1 }, ...roomShape };
 let glowN = 0, shadeN = 0;
 // Light at a place in the room, for this picture only.
-export function glow(pos, strength, r, g, b) { if (glowN >= GLOWS || strength < .01) return; solid.uGlow.value[glowN].set(pos.x, pos.y, pos.z, strength); solid.uGlowColor.value[glowN++].set(r, g, b); }
+export function glow(pos, strength, r, g, b) { if (glowN >= GLOWS || strength < .01) return; solid.uGlow.value[glowN].set(pos.x, pos.y, pos.z, strength * 2.6); solid.uGlowColor.value[glowN++].set(r, g, b); }
 // Something this big, here, that takes light away from what is near it and leaves a shadow below.
 export function shade(pos, size, drop = 1) { if (shadeN >= SHADES) return; solid.uShade.value[shadeN++].set(pos.x, pos.y, pos.z, size * (drop ? 1 : -1)); }
 // How far the edge of a hole in a wall is from its middle, going round. The same in breach.js.
@@ -43,11 +43,11 @@ vec3 shine(vec3 c, vec3 P, vec3 N, vec3 d, float far) {      // c: light from th
   vec3 skin = min(c / (uMean * 2.4 + .035), vec3(1.)), add = vec3(0.); float shadow = 1.;
   for (int i = 0; i < ${SHADES}; i++) { if (i >= uShadeN) break; vec4 e = uShade[i]; float r = abs(e.w); vec3 L = e.xyz - P; float q = dot(L, L); shadow *= 1. - min(.72, r * r / (q + r * r * .25) * max(0., dot(N, L) / sqrt(q) * .85 + .1) * .8); if (e.w > 0. && N.y > .2 && L.y > 0.) { float w = r * (.8 + L.y * .22); shadow *= 1. - .55 * exp(-dot(L.xz, L.xz) / (w * w)) / (1. + L.y * .28) * N.y; } }
   c *= shadow; vec3 night = vec3(dot(c, vec3(.2126, .7152, .0722))) * vec3(.42, .6, 1.) * .045 + c * .012; c = mix(c, night, uDark);
-  if (uTorch.w > 0.) { float m = dot(d, uTorch.xyz), k = smoothstep(.915, .985, m) * .75 + smoothstep(.975, .998, m) * .7 + smoothstep(.6, .95, m) * .05; add += vec3(1., .95, .86) * k * uTorch.w * max(.12, dot(N, -d)) / (.8 + far * far * .022); }
-  for (int i = 0; i < ${GLOWS}; i++) { if (i >= uGlowN) break; vec3 L = uGlow[i].xyz - P; float q = dot(L, L); add += uGlowColor[i] * uGlow[i].w * max(0., dot(N, L) / sqrt(q) * .86 + .14) / (.3 + q); }
+  if (uTorch.w > 0.) { float m = dot(d, uTorch.xyz), k = smoothstep(.915, .985, m) * .75 + smoothstep(.975, .998, m) * .7 + smoothstep(.6, .95, m) * .05; add += vec3(1., .95, .86) * k * uTorch.w * max(.12, dot(N, -d)) / (.8 + far * far / (uScale * uScale) * .09); }
+  for (int i = 0; i < ${GLOWS}; i++) { if (i >= uGlowN) break; vec3 L = uGlow[i].xyz - P; float q = dot(L, L); add += uGlowColor[i] * uGlow[i].w * max(0., dot(N, L) / sqrt(q) * .86 + .14) / (1. + q); }
   return c + skin * add; }
 vec3 scanned(vec3 c, vec3 P, vec3 N, float far) {      // the lines that run over the room when it is measured
-  vec3 g = abs(fract(P * 1.6) - .5) / max(fwidth(P * 1.6), vec3(.004)), w = 1. - abs(N); g = 1. - smoothstep(vec3(.5), vec3(1.6), .5 / .5 * g); float line = max(max(g.x * w.x, g.y * w.y), g.z * w.z), off = uScan - far;
+  P *= 3.2 / uScale; vec3 g = abs(fract(P) - .5) / max(fwidth(P), vec3(.004)), w = 1. - abs(N); g = 1. - smoothstep(vec3(.5), vec3(1.6), .5 / .5 * g); float line = max(max(g.x * w.x, g.y * w.y), g.z * w.z), off = uScan - far * 2. / uScale;
   float ring = exp(-off * off * 14.), trail = smoothstep(0., .15, off) * exp(-off * .75); return c * (1. - trail * .35) + vec3(1., .42, .1) * (ring * (.5 + line * 2.4) + trail * line * 1.15 + trail * .03); }
 float deep(float z) { return clamp((uDepthOf.y / z - uDepthOf.x) * .5 + .5, 0., .99998); }\n`;
 const WITH_RAY = 'varying vec3 vRay; uniform mat3 uLook; uniform vec2 uSpan; ';

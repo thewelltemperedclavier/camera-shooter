@@ -14,17 +14,17 @@ import { rand } from './effects.js';
 export const LENGTH = 105;                                    // seconds, after the scan
 const HP = { scout: 75, crawler: 60, gunship: 1700 }, ENOUGH = { round: 14, half: 8 }, PATIENCE = 16;       // parts of the room, out of 24 all round or 10 in front, to scan before it starts, and the longest wait for that
 const PLAN = [
-  [1.4, () => wall(.3, .95, q => scouts(2, q))],
+  [1.4, () => wall(.3, 1.4, q => scouts(2, q))],
   [7, () => darts(2)],
   [12, () => scouts(3)],
   [18, () => darts(5)],
-  [26, () => wall(.55, 1.05, q => { crawlers(3, q); scouts(1, q); })],
+  [26, () => wall(.55, 1.5, q => { crawlers(3, q); scouts(1, q); })],
   [34, () => { darts(4); crawlers(2); }],
   [42, () => lightsOut(true)],
   [43.6, () => { crawlers(3); }],
   [49, () => { scouts(3); }],
   [56, () => lightsOut(false)],
-  [60, () => wall(.25, 1.85, q => { foes.gunship(q, HP.gunship); state.boss = foes.heavy; }, 1.9)],
+  [60, () => wall(.25, 2.4, q => { foes.gunship(q, HP.gunship); state.boss = foes.heavy; }, 1.9)],
   [74, () => darts(3)], [84, () => scouts(1)], [92, () => darts(3)],
 ];
 
@@ -58,7 +58,7 @@ function lightsOut(on) { wantDark = on ? 1 : 0; flicker = calm ? 0 : .75; events
 // ---- who comes, and from where
 const from = new THREE.Vector3(); setOpenings(breach.breaches);
 // A way in: mostly the hole nearest to where the player looks, so that it is seen.
-function door(q) { const open = breach.breaches.filter(o => o.open > .5); if (!q && open.length) { const off = o => Math.abs(Math.atan2(Math.sin(Math.atan2(o.pos.x, -o.pos.z) - view()), Math.cos(Math.atan2(o.pos.x, -o.pos.z) - view()))); open.sort((a, b) => off(a) - off(b)); q = Math.random() < .65 ? open[0] : open[Math.floor(Math.random() * open.length)]; } if (q) return q; walls.toward(fold(view() + rand(-1.2, 1.2), .3), .5, from); return { from: from.clone().multiplyScalar(walls.reach(from) + 1), pos: from.clone().multiplyScalar(walls.reach(from)), n: from.clone().negate(), R: 1 }; }
+function door(q) { const open = breach.breaches.filter(o => o.open > .5); if (!q && open.length) { const off = o => Math.abs(Math.atan2(Math.sin(Math.atan2(o.pos.x, -o.pos.z) - view()), Math.cos(Math.atan2(o.pos.x, -o.pos.z) - view()))); open.sort((a, b) => off(a) - off(b)); q = Math.random() < .65 ? open[0] : open[Math.floor(Math.random() * open.length)]; } if (q) return q; walls.toward(fold(view() + rand(-1.2, 1.2), .3), .5, from); return { from: from.clone().multiplyScalar(walls.reach(from) + 1), pos: from.clone().multiplyScalar(walls.reach(from)), n: from.clone().negate(), R: 1.4 }; }
 function wall(spread, R, then, time) { const at = breach.find(view(), spread, R); if (at) breach.begin(at, R, events, then, time); else then(door()); }
 function scouts(n, q) { for (let i = 0; i < n && world.count('drone') < 5; i++) { foes.scout(door(q), i, rand(2.4, 3.2), HP.scout); } }
 function crawlers(n, q) { for (let i = 0; i < n; i++) foes.crawl(door(q), HP.crawler, i * .4); }

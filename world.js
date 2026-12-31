@@ -5,18 +5,22 @@ import { stage, lens, painted, picture, model, light, calm } from './scene.js';
 import { fireball, puff, flare, spark, sparks, tracer, hole, beam, clearEffects, stepEffects, rand, keepOff } from './effects.js';
 import { lamp, glow, shade, wave, onScreen, view, spot as wallColor } from './film.js';
 import { look, hasMotion, fold } from './view.js';
-import { shape, bounce, facing, reach } from './shape.js';
+import { shape, bounce, facing, clear } from './shape.js';
 import { through as opening } from './breach.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
 // Everyone who is out to get the player, of any kind. Each kind has its own class; this is what they share.
-export const foes = [];
+export const foes = []; const here = new THREE.Matrix4(), from_ = V(), into = V(), k3 = V();
 export class Foe {
   constructor() { Object.assign(this, { alive: false, doomed: 0, hp: 0, full: 1, pos: V(), r: .62, kind: 'drone', name: 'Drone', hot: false, size: .8 }); foes.push(this); }
   get dist() { return this.pos.length(); }
-  // How far along the ray it is struck, or 0.
-  meets(ray) { return ray.direction.dot(this.pos) > 0 && ray.distanceToPoint(this.pos) < this.r ? this.pos.length() : 0; }
+  // How far along the ray it is struck, or 0. With `half` it is as wide, high and long as that, turned the way it flies; otherwise a ball.
+  meets(ray) {
+    if (!this.half || !this.mesh) return ray.direction.dot(this.pos) > 0 && ray.distanceToPoint(this.pos) < this.r ? this.pos.length() : 0;
+    here.copy(this.mesh.matrixWorld).invert(); from_.copy(ray.origin).applyMatrix4(here); into.copy(ray.direction).transformDirection(here).multiplyScalar(1 / this.mesh.scale.x); k3.copy(this.half).addScalar(this.pos.length() * .01); from_.divide(k3); into.divide(k3);      // a little easier when it is far away
+    const a = into.dot(into), b = from_.dot(into), c = from_.dot(from_) - 1, q = b * b - a * c; return q < 0 || b > 0 ? 0 : Math.max(.3, (-b - Math.sqrt(q)) / a);
+  }
   // Takes damage. Returns true when that destroys it.
   hurt(damage) { this.hp -= damage; this.sore = 1; if (this.hp > 0) return false; this.die(1); return true; }
   gone() { this.alive = false; if (this.mesh) this.mesh.visible = false; }
@@ -24,7 +28,7 @@ export class Foe {
 
 // ---- the drone: painted hull, four fans, a sensor eye and lit emitters. Its pieces fly apart when it is destroyed.
 const MAX = 6, DRONE_R = .62, SIZE = 1.18, PARTS = ['body', 'arm0', 'arm1', 'arm2', 'arm3'];
-class Scout extends Foe { die(big) { kill(this, big); } hurt(damage) { this.kickX += rand(-.5, .5); this.kickZ += rand(-.6, .6); return super.hurt(damage); } }
+class Scout extends Foe { half = V(.95, .4, .78); skin = 0; die(big) { kill(this, big); } hurt(damage) { this.kickX += rand(-.5, .5); this.kickZ += rand(-.6, .6); return super.hurt(damage); } }
 export const drones = Array.from({ length: MAX }, () => new Scout());
 const discMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uTime: { value: 0 } }, vertexShader: 'varying vec2 v; void main() { v = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
   fragmentShader: 'varying vec2 v; uniform float uTime; void main() { float r = length(v), a = atan(v.y, v.x); if (r > 1.) discard; float b = pow(.5 + .5 * cos(a * 5. + uTime * 47. + r * 1.3), 5.) * .5 + .32; gl_FragColor = vec4(vec3(.02, .022, .025) + .05 * smoothstep(.8, 1., r), b * smoothstep(.12, .3, r) * .62); }' });
@@ -69,7 +73,7 @@ export function spawn(spread, fireEvery, hp) {
 
 // A shot at the player. eye: where it leaves the machine, for the flash.
 // what: 'bolt'; 'burst', small and many; or 'core', large and slow.
-export function bolt(pos, eye, speed = 6.5, what = 'bolt') {
+export function bolt(pos, eye, speed = shape.on ? 8.5 : 6.5, what = 'bolt') {
   const b = bolts.find(q => !q.visible); if (!b) return null; const k = b.big = what === 'core' ? 2.4 : what === 'burst' ? .55 : 1; b.what = what; b.position.copy(pos); b.speed = speed; b.lookAt(0, 0, 0); b.scale.setScalar(k); b.visible = true; b.dot = 0; b.near = false; flare({ pos: eye, size: 1.5 * Math.min(1.3, k), life: .13, color: [9, 2.6, .7] }); flare({ pos: eye, size: 2.4 * Math.min(1.3, k), kind: 1, life: .1, color: [6, 1.8, .5] }); return b;
 }
 
@@ -89,12 +93,19 @@ function setRay(dir) { aimRay.origin.set(0, 0, 0); if (dir) aimRay.direction.cop
 // Light from something at `pos` on the room: on the walls as they are, where their shape is known; otherwise just on the picture round it.
 export function shineAt(pos, wide, strength, r, g, b, far = 1) { if (shape.on) { glow(pos, strength * far, r, g, b); return; } onScreen(pos, s); if (s.z > 0) lamp(s.x, s.y, wide, strength, r, g, b); }
 
+// On level 2 real furniture can stand in front of them. Whatever can be seen of one can be shot: it is enough when some of it shows
+// right where the crosshair is, or a little beside that.
+const open_ = (d, dist) => clear(d, dist) || opening(d), BESIDE = .04, beside = new THREE.Ray(), acrossIt = V(), overIt = V(); let where = null;      // where: the way to the part that shows, when it isn't right under the crosshair
+function shows(f, dist) {
+  const d = aimRay.direction; where = null; if (!shape.on || open_(d, dist)) return true; const part = f.part; acrossIt.set(-d.z, 0, d.x).normalize(); overIt.crossVectors(acrossIt, d); let seen = false;
+  for (let i = 0; i < 16 && !seen; i++) { const a = i * Math.PI / 4 + (i < 8 ? 0 : .39), r = i < 8 ? BESIDE * .5 : BESIDE; beside.direction.copy(d).addScaledVector(acrossIt, Math.cos(a) * r).addScaledVector(overIt, Math.sin(a) * r).normalize(); const at = f.meets(beside); seen = at > 0 && open_(beside.direction, at); }
+  f.part = part; if (seen) where = beside.direction.clone(); return seen;
+}
 // What a shot meets first out here, straight ahead or in direction `dir`: one of them or an incoming shot. A little forgiving.
-// far: where the room itself stops it.
-export function strike(dir = null, far = 1e9) {
-  setRay(dir); let best = null, close = far;
-  for (const f of foes) if (f.alive && !f.doomed) { const at = f.meets(aimRay); if (at && at < close) { close = at; best = { foe: f, dist: at, part: f.part }; } }
-  for (const b of bolts) if (b.visible && aimRay.direction.dot(b.position) > 0 && b.position.length() < close && aimRay.distanceToPoint(b.position) < .38) { close = b.position.length(); best = { bolt: b, dist: close }; }
+export function strike(dir = null) {
+  setRay(dir); let best = null, close = 1e9;
+  for (const f of foes) if (f.alive && !f.doomed) { const at = f.meets(aimRay); if (at && at < close && shows(f, at)) { close = at; best = { foe: f, dist: at, part: f.part, dir: where }; } }
+  for (const b of bolts) { if (!b.visible || aimRay.direction.dot(b.position) <= 0 || aimRay.distanceToPoint(b.position) > .38) continue; const l = b.position.length(); if (l < close && (!shape.on || open_(aimRay.direction, l))) { close = l; best = { bolt: b, dist: l }; } }
   return best;
 }
 // Everything a shot meets that nothing stops, nearest first.
@@ -109,11 +120,11 @@ export function rail(from, dist, dir = null, marks = [], big = 1) {
   for (const m of marks) { aimRay.at(m, q); flare({ pos: q, size: 1.1 * big, kind: 1, life: .13, turn: rand(0, 1), color: [.8, 2.4, 2.8] }); flare({ pos: q, size: .16 * big, grow: 6, kind: 2, life: .3, color: [.5, 2, 2.3] }); flare({ pos: q, size: .5 * big, life: .7, ease: 2, color: [1.6, 1.5, 1.2] }); sparks(q, calm ? 8 : 22, 6, { life: rand(.3, .7), fall: 5, color: [2.4, 6, 7], push: aimRay.direction.clone().multiplyScalar(-1.6) }); }
 }
 // Draws the round leaving the gun. Everything it does to its target has already happened by the rules; this is the look of it.
-export function shotFrom(from, dist, dir = null, more) { setRay(dir); aimRay.at(dist, p); tracer(from, p, 95, more); }
+export function shotFrom(from, dist, dir, more) { setRay(dir); aimRay.at(dist, p); tracer(from, p, 95, more); }
 // Returns true when the shot destroys what it hit.
 export function hit(target, damage, dir = null, quiet = false) {
   if (target.bolt) { popBolt(target.bolt); return true; }
-  const f = target.foe; setRay(dir); aimRay.at(Math.max(.4, target.dist - (f.skin ?? .45)), p); p.add(r3(.12));
+  const f = target.foe; setRay(target.dir ?? dir); aimRay.at(Math.max(.4, target.dist - (f.skin ?? .45)), p); p.add(r3(.12));
   if (!quiet) { flare({ pos: p, size: rand(.7, 1.0), kind: 1, life: .09, turn: rand(0, 3), color: [9, 6, 3] }); sparks(p, 11, 5, { life: rand(.25, .5), color: [9, 4.6, 1.4], push: p.clone().normalize().multiplyScalar(-1.6) }); puff(p, .32, { life: .5, alpha: .5, tint: [.3, .29, .28] }); }
   return f.hurt(damage, p, target.part);
 }
@@ -154,7 +165,7 @@ export function airstrike(landed) {
 const n0 = V();
 export function impact(onPerson, dist = 4.2, dir = null, small = 1) {
   setRay(dir); aimRay.at(dist, p); if (onPerson) { flare({ pos: p, size: .16 * dist, life: .12, kind: 1, turn: rand(0, 3), color: [7, 2.4, .5] }); flare({ pos: p, size: .018 * dist, grow: 4, kind: 2, life: .22, color: [4, 1.1, .15] }); sparks(p, 9, 3, { life: rand(.2, .45), fall: 3, color: [7, 2, .3], push: p.clone().normalize().multiplyScalar(-1.2) }); return p; }
-  const k = dist / 4.2; if (shape.on) { facing(aimRay.direction, n0); s.copy(n0); hole(p, n0, k * small); } else { s.copy(p).normalize().multiplyScalar(-1); hole(p); }
+  const k = shape.on ? Math.sqrt(dist / 4.2) : 1; if (shape.on) { facing(aimRay.direction, n0); s.copy(n0); hole(p, n0, (.8 + dist * .09) * small); } else { s.copy(p).normalize().multiplyScalar(-1); hole(p); }
   const dust = shape.on ? [.16 + wallColor.r * .62, .15 + wallColor.g * .62, .14 + wallColor.b * .62] : [.62, .58, .52]; flare({ pos: p, size: .4 * k, life: .07, color: [6, 4, 2] }); sparks(p, small < 1 ? 3 : 7, 3.4 * k, { life: rand(.2, .4), color: [8, 4.4, 1.6], push: s.clone().multiplyScalar(1.6 * k) });
   puff(p, rand(.42, .6) * k * small, { v: s.clone().multiplyScalar(.5 * k).add(V(0, .12, 0)), life: rand(.8, 1.3), alpha: .75, tint: dust }); for (let i = 0; i < (small < 1 ? 2 : 4); i++) spark({ pos: p, v: s.clone().multiplyScalar(rand(.6, 1.8) * k).add(r3(k)), life: rand(.4, .7), fall: 8, drag: .4, long: .006, wide: .007 * k, color: dust.map(c => c * .8) });
   return p;

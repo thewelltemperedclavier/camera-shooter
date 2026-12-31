@@ -139,10 +139,10 @@ function killed(kind, words) {
 // ---- shooting
 const from = new THREE.Vector3(), way = new THREE.Vector3(), aimed = { out: null, body: null, far: 0, open: false };
 // What is under the crosshair now, or ox to the right of it and oy above it at 1 m. On level 2 the real walls and furniture stop
-// shots, unless there is a hole.
+// shots, unless there is a hole or something that can be seen before them.
 function under(now, ox = 0, oy = 0) {
   const a = aimed; a.open = false; let stop = 1e9; way.set(ox, oy, -1).applyQuaternion(view.look).normalize(); if (walls.shape.on) { a.open = breach.through(way); if (!a.open) stop = walls.reach(way); }
-  a.out = world.strike(way, stop + .35); a.body = a.out && !(walls.shape.on && a.out.dist > film.cutout.dist) ? null : eyes.strike(now, ox, oy); if (a.body) a.out = null; a.far = a.out ? a.out.dist : a.body ? film.cutout.dist : walls.shape.on ? Math.min(60, stop) : 4.2; return a;
+  a.out = world.strike(way); a.body = a.out && !(walls.shape.on && a.out.dist > film.cutout.dist) ? null : eyes.strike(now, ox, oy); if (a.body) a.out = null; a.far = a.out ? a.out.dist : a.body ? film.cutout.dist : walls.shape.on ? Math.min(60, stop) : 4.2; return a;
 }
 function reload() { const a = arm(); g.want = false; if (g.reloadAt || g.next !== g.arm || g.stow > .3 || g.ammo[g.arm] === a.mag) return; g.dry = !g.ammo[g.arm]; g.reloadAt = last; aim(false); ammo(); sfx.reload(g.arm, a.reload / 1000); }
 // Changes to another gun. The one in hand goes down first; each keeps the rounds it had.
@@ -167,7 +167,7 @@ const MARK = ['', 'weak', '', 'head', 'kill'], tell = best => { if (!best) retur
 function shoot(now) {
   const a = arm(); g.shotAt = now; g.nextShot = now + a.gap; g.ammo[g.arm]--; g.shots++; ammo(); gun.shoot(); sfx.shot(g.arm); g.spread = Math.min(16, g.spread + a.open[aiming ? 1 : 0]); shake = Math.min(Math.max(1, a.shake), shake + a.shake); gun.muzzleAt(from);
   if (a.pellets) scatter(now, a); else if (a.pierces) pierce(now, a); else if (a.speed) lob(now, a); else {
-    const u = under(now); world.shotFrom(from, u.far); if (u.out || u.body) tell(wound(now, u, a.body, a.head)); else if (!u.open && !eyes.downAt(now)) sfx.wall(world.impact(false, u.far));
+    const u = under(now); world.shotFrom(from, u.far, u.out?.dir); if (u.out || u.body) tell(wound(now, u, a.body, a.head)); else if (!u.open && !eyes.downAt(now)) sfx.wall(world.impact(false, u.far));
   }
 }
 // The shotgun: a handful of pellets, each on its own way. They lose force with distance.
@@ -175,7 +175,7 @@ function scatter(now, a) {
   const wide = a.cone[aiming ? 1 : 0], turn = Math.random() * 6.28, dir = new THREE.Vector3(); let best = 0, marks = 0, walls_ = 0, deep = 0;
   for (let i = 0; i < a.pellets; i++) {
     const r = wide * Math.sqrt(i / (a.pellets - .5)) * (.9 + Math.random() * .2), t = turn + i * 2.39996, u = under(now, Math.cos(t) * r, Math.sin(t) * r); dir.copy(way); if (u.out || u.body) deep = Math.max(deep, u.far); else if (!walls.shape.on && deep) u.far = Math.max(u.far, deep + 1.2); world.shotFrom(from, u.far, dir, { wide: .006, long: 1.1, color: [7, 3.8, 1.3] });
-    if (u.out || u.body) { const k = Math.max(.4, Math.min(1, 1 - (u.far - a.near) * .12)); best = Math.max(best, wound(now, u, a.body * k, a.head * k, dir, marks++ > 2)); } else if (!u.open && !eyes.downAt(now)) { const at = world.impact(false, u.far, dir, .62); if (walls_++ < 2) sfx.wall(at); }
+    if (u.out || u.body) { const k = Math.max(.4, Math.min(1, 1 - (u.far / walls.span() - a.near) * .12)); best = Math.max(best, wound(now, u, a.body * k, a.head * k, dir, marks++ > 2)); } else if (!u.open && !eyes.downAt(now)) { const at = world.impact(false, u.far, dir, .62); if (walls_++ < 2) sfx.wall(at); }
   }
   tell(best);
 }
@@ -185,7 +185,7 @@ function pierce(now, a) {
   for (const out of list) { const how = wound(now, { out, far: out.dist }, a.body, a.head, dir, marks.length > 3); best = Math.max(best, how); if (how < 4) marks.push(out.dist); end = Math.max(end, out.dist); } if (body) best = Math.max(best, wound(now, { body, far: film.cutout.dist }, a.body, a.head, dir));
   if (!open && !eyes.downAt(now) && (walls.shape.on || !best)) { sfx.wall(world.impact(false, stop, dir, 1.5)); marks.push(stop); if (!walls.shape.on) end = stop; } world.rail(from, end, dir, marks, aiming ? .55 : 1); tell(best);
 }
-function lob(now, a) { const u = under(now); world.lob(from, u.out || u.body || walls.shape.on ? Math.min(12, u.far) : 7, a, u.body ? film.cutout.dist : 0); }
+function lob(now, a) { const u = under(now); world.lob(from, u.out || u.body || walls.shape.on ? Math.min(24, u.far) : 7, a, u.body ? film.cutout.dist : 0); }
 // One of them has been destroyed.
 function down(f) {
   if (f.kind === 'heavy') return; if (f.kind === 'rocket') { g.score += PTS.rocket; score(); sfx.boom(f.pos); return; } g.drones++; killed(f.kind, f.name); sfx.gone(f.pos); sfx.boom(f.pos); shake = Math.min(3, shake + (f.kind === 'dart' ? .9 : 1.6));
@@ -225,7 +225,7 @@ function run(dt) {
 // ---- people: frames round them, and an outline so they can stand in front of drones
 const howFar = p => eyes.howFar(p) * (walls.shape.on ? walls.shape.scale : 1);
 eyes.watchOutline((o, p) => { film.setCutout(o.mask, o.box, o.q, howFar(p)); film.cutout.id = p.id; film.cutout.at = o.seen; });
-const spot = new THREE.Vector4(), display = { people: [], contacts: world.contacts, incoming: world.incoming, arm: 0, mag: 30, low: 8, strikeOf: STRIKE_EVERY }, frames = []; let hiding = false;
+const spot = new THREE.Vector4(), display = { people: [], contacts: world.contacts, incoming: world.incoming, reach: 9, arm: 0, mag: 30, low: 8, strikeOf: STRIKE_EVERY }, frames = []; let hiding = false;
 function overlay(now, t) {
   const W = view.size.w, H = view.size.h, list = display.people; list.length = 0; hiding = false; world.survey();
   for (const p of eyes.people) {
@@ -233,7 +233,7 @@ function overlay(now, t) {
     const f = frames[list.length] ??= {}, d = howFar(p), x = .5 + spot.x / film.view.x / 2, y = .5 + spot.y / film.view.y / 2, w = spot.z / film.view.x / 2, h = spot.w / film.view.y / 2; if (world.behind(x - w, y - h, x + w, y + h, d) || breach.behind(x - w, y - h, x + w, y + h, d)) hiding = true;
     f.x = x * W; f.y = (1 - y) * H; f.w = w * W; f.h = h * H; f.hp = Math.max(0, p.hp / 100); f.down = p.hp <= 0; f.dist = d; f.angle = Math.atan(spot.x); list.push(f);
   }
-  Object.assign(display, { t, yaw: world.yaw(), front: view.field.half ? view.field.front + world.yaw() : null, sees: Math.atan(film.view.x), aiming, on: !!(under(now).out || aimed.body), scan: g.level === 2 && two.state.phase === 'scan' ? two.state.around : null, boss: g.level === 2 && two.state.boss && two.state.boss.alive ? two.state.boss : null,  spread: g.spread, firing, arm: g.arm, mag: arm().mag, low: arm().low, cone: arm().cone?.[aiming ? 1 : 0] ?? 0, wait: Math.max(0, Math.min(1, (g.nextShot - now) / arm().gap)), away: g.stow, rounds: g.ammo[g.arm], reloading: g.reloadAt ? Math.min(1, (now - g.reloadAt) / arm().reload) : 0, need: g.ammo[g.arm] <= arm().low && !g.reloadAt, strike: g.strike, strikeAt: STRIKE_EVERY - g.toStrike, health: Math.max(0, g.health) });
+  Object.assign(display, { t, yaw: world.yaw(), front: view.field.half ? view.field.front + world.yaw() : null, sees: Math.atan(film.view.x), reach: walls.shape.on ? walls.DEEP : 9, aiming, on: !!(under(now).out || aimed.body), scan: g.level === 2 && two.state.phase === 'scan' ? two.state.around : null, boss: g.level === 2 && two.state.boss && two.state.boss.alive ? two.state.boss : null,  spread: g.spread, firing, arm: g.arm, mag: arm().mag, low: arm().low, cone: arm().cone?.[aiming ? 1 : 0] ?? 0, wait: Math.max(0, Math.min(1, (g.nextShot - now) / arm().gap)), away: g.stow, rounds: g.ammo[g.arm], reloading: g.reloadAt ? Math.min(1, (now - g.reloadAt) / arm().reload) : 0, need: g.ammo[g.arm] <= arm().low && !g.reloadAt, strike: g.strike, strikeAt: STRIKE_EVERY - g.toStrike, health: Math.max(0, g.health) });
 }
 
 // ---- how much detail to draw: dots per point of the screen, smoothing, sizes of glow, and how often shadows are drawn again.

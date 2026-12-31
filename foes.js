@@ -24,18 +24,23 @@ export async function load() {
 const part = (name, material) => new THREE.Mesh(G[name], material), hide = x => { x.visible = false; stage.add(x); return x; };
 
 // ---- finding a way through the room
+const BODY = 1.03, FLAT = .42, NEAR = 4.4, FAR = 10;      // a scout: half as wide as it is with its arms, how high as part of that, how close they come and how far off they stay
 // Somewhere free in the room round a direction: not closer than `lo`, not further than `hi`, with room for all of something with
 // radius r, `tall` times as high as it is wide.
-export function freeSpot(turn, spread, lo, hi, out, up = [-.07, .2], r = .72, tall = .6) {
+export function freeSpot(turn, spread, lo, hi, out, up = [-.07, .2], r = BODY + .08, tall = FLAT + .1) {
   let best = -9; for (let i = 0; i < 14; i++) { toward(fold(turn + rand(-spread, spread), (r + .3) / lo), rand(up[0], up[1]), dir); const far = space(dir, r, tall); if (far > best) { best = far; out.copy(dir).multiplyScalar(clamp(rand(lo, hi), 1.5, Math.max(1.5, far))); } if (far > lo) break; } return out;
 }
 // Just inside the room in front of a hole, where a machine is once all of it has come through.
 const inFront = (door, how, r, tall, out) => { out.copy(door.pos).addScaledVector(door.n, how); const l = out.length(); dir.copy(out).divideScalar(l); return out.setLength(clamp(space(dir, r, tall), 1.8, l)); };
 const isIn = (door, pos, how) => a.copy(pos).sub(door.pos).dot(door.n) > how;
+// The phone is held out in front of the player, so it moves to the side as they turn, and what is near shifts against the wall behind it.
+// The room's own picture does that by itself; the machines in it have to be moved. ARM: how far the phone is from the middle of the turn, in real metres.
+const ARM = .27, ahead = V(0, 0, -1), sway = V();
+function turned() { a.set(0, 0, -1).applyQuaternion(look); sway.copy(ahead).sub(a).multiplyScalar(ARM * shape.scale); if (sway.lengthSq() > 1) sway.set(0, 0, 0); ahead.copy(a); }
 // Keeps a flying machine in front of walls and furniture with its whole body. It sees them coming, so it never dips into one.
 const s0 = V(), s1 = V();
 function stay(pos, v, r, tall, dt, near, quick = 11) {
-  let l = pos.length(); s0.copy(pos).divideScalar(l); let far = space(s0, r, tall); for (const s of [.18, .42]) { s1.copy(pos).addScaledVector(v, s); far = Math.min(far, space(s1.normalize(), r, tall) + 2.8 * s); }
+  let l = pos.length(); s0.copy(pos).divideScalar(l); const wall = reach(s0); if (l < wall) { pos.addScaledVector(sway, 1 - l / wall); l = pos.length(); s0.copy(pos).divideScalar(l); } let far = space(s0, r, tall); for (const s of [.18, .42]) { s1.copy(pos).addScaledVector(v, s); far = Math.min(far, space(s1.normalize(), r, tall) + 2.8 * s); }
   far = Math.max(near, far); if (l <= far) return true; const out = v.dot(s0); if (out > 0) v.addScaledVector(s0, -out); pos.setLength(l + (far - l) * (1 - Math.exp(-dt * quick))); return l < far + .25;
 }
 const view = () => -yaw();      // where the player looks, turned to the right, as shape.js counts
@@ -43,51 +48,50 @@ const angle = (x, y) => Math.abs(Math.atan2(Math.sin(x - y), Math.cos(x - y)));
 
 // ---- scouts, from world.js, with a mind of their own here
 // door: the hole they come through, { from, pos, n }. i: how many go before this one.
-const BODY = .64, FLAT = .55;      // half as wide as a scout with its rotors, and how flat it is
 export function scout(door, i, fireEvery, hp) {
-  const s = spawn(1, fireEvery, hp); if (!s) return null; s.pos.copy(door.from).addScaledVector(door.n, -i * 1.1); s.mind = { mode: 'enter', door, left: 4 + i * .4, v: door.n.clone().multiplyScalar(1.5), goal: inFront(door, BODY + 1.1, BODY + .08, FLAT, V()), hide: V(), peek: V(), free: false }; s.lean = { x: 0, y: 0 }; s.brain = think; s.fireIn = rand(2.2, 3.4); return s;
+  const s = spawn(1, fireEvery, hp); if (!s) return null; s.pos.copy(door.from).addScaledVector(door.n, -i * 2.2); s.mind = { mode: 'enter', door, left: 4 + i * .5, v: door.n.clone().multiplyScalar(1.5), goal: inFront(door, BODY + 1.1, BODY + .08, FLAT, V()), hide: V(), peek: V(), free: false }; s.lean = { x: 0, y: 0 }; s.brain = think; s.fireIn = rand(2.2, 3.4); return s;
 }
 function think(s, dt, t) {
   const k = s.mind, inside = k.mode !== 'enter'; k.left -= dt;
-  if (!inside && (isIn(k.door, s.pos, BODY + .12) || k.left < 0)) { freeSpot(-yawTo(k.door.pos), .5, 3, 6.2, k.goal); k.mode = 'roam'; k.left = rand(1.2, 2.2); k.free = true; }
+  if (!inside && (isIn(k.door, s.pos, BODY + .12) || k.left < 0)) { freeSpot(-yawTo(k.door.pos), .5, NEAR + 1, FAR, k.goal); k.mode = 'roam'; k.left = rand(1.5, 2.6); k.free = true; }
   else if (inside && k.left < 0) {      // slip: to beside something, then behind it, then out again to shoot
     if (k.mode === 'slip') { k.goal.copy(k.hide); k.mode = 'hide'; k.left = rand(1.7, 2.6); k.free = false; }
     else if (k.mode === 'hide') { k.goal.copy(k.peek); k.mode = 'peek'; k.left = rand(2.3, 3.2); s.fireIn = Math.max(1.05, Math.min(s.fireIn, rand(1.2, 1.5))); }
-    else if (Math.random() < .68 && shelter(k, -yawTo(s.pos))) { k.goal.copy(k.peek); k.mode = 'slip'; k.left = clamp(k.peek.distanceTo(s.pos) / 2.4, .7, 2.2); }
-    else { freeSpot(Math.random() < .5 ? -yawTo(s.pos) : view(), .7, 3, 6.4, k.goal); k.mode = 'roam'; k.left = rand(2.4, 4.2); }
+    else if (Math.random() < .68 && shelter(k, -yawTo(s.pos))) { k.goal.copy(k.peek); k.mode = 'slip'; k.left = clamp(k.peek.distanceTo(s.pos) / 3.6, .7, 2.4); }
+    else { freeSpot(Math.random() < .5 ? -yawTo(s.pos) : view(), .7, NEAR, FAR, k.goal); k.mode = 'roam'; k.left = rand(2.4, 4.2); }
   }
   const pull = inside ? 3.4 : 6; a.copy(k.goal).sub(s.pos).multiplyScalar(pull); a.addScaledVector(k.v, inside ? -2.9 : -3.6); if (inside) { a.x += Math.sin(t * s.speed * 1.7 + s.phase) * .8; a.y += Math.sin(t * s.speed * 2.3 + s.phase * 2) * .35; }
-  for (const o of foes) if (o !== s && o.alive && o.brain && o.pos.distanceToSquared(s.pos) < 2) { b.copy(s.pos).sub(o.pos); const l = b.length() || 1; if (inside && o.mind.mode !== 'enter') a.addScaledVector(b, (1.42 - l) * 9 / l); }      // they give each other room
-  k.v.addScaledVector(a, dt); if (k.v.lengthSq() > 25) k.v.setLength(5); s.pos.addScaledVector(k.v, dt);
-  const l = s.pos.length(); dir.copy(s.pos).divideScalar(l); if (k.free) stay(s.pos, k.v, BODY + .05, FLAT, dt, 1.6); else if (k.mode === 'peek' && l < space(dir, BODY, FLAT)) k.free = true;
+  for (const o of foes) if (o !== s && o.alive && o.brain && o.pos.distanceToSquared(s.pos) < 5.8) { b.copy(s.pos).sub(o.pos); const l = b.length() || 1; if (inside && o.mind.mode !== 'enter') a.addScaledVector(b, (2.4 - l) * 9 / l); }      // they give each other room
+  k.v.addScaledVector(a, dt); if (k.v.lengthSq() > 49) k.v.setLength(7); s.pos.addScaledVector(k.v, dt);
+  const l = s.pos.length(); dir.copy(s.pos).divideScalar(l); if (k.free) stay(s.pos, k.v, BODY + .05, FLAT, dt, 2.2); else if (k.mode === 'peek' && l < space(dir, BODY, FLAT)) k.free = true;
   b.crossVectors(dir, UP).normalize(); s.lean.x += (clamp(k.v.dot(b) * .16, -.6, .6) - s.lean.x) * (1 - Math.exp(-dt * 6)); s.lean.y += (clamp(k.v.dot(dir) * .07, -.35, .35) - s.lean.y) * (1 - Math.exp(-dt * 6));
   return k.free;      // it only shoots from where it can be seen
 }
 // Looks for something to hide behind near a direction: k.hide is behind it, k.peek beside or above it, in full view.
 function shelter(k, here) {
   let tries = 0; for (const x of cover(performance.now())) {
-    if (angle(x.turn, here) > 1.1 || angle(x.turn, view()) > 1.5 || !inField(x.turn, .42)) continue; if (++tries > 8) break; const far = Math.min(x.far - BODY - .3, x.near + 1.5), out = (x.dy ? .62 : .95) / far, back = (x.dy ? .55 : .8) / far;
+    if (angle(x.turn, here) > 1.1 || angle(x.turn, view()) > 1.5 || !inField(x.turn, .42)) continue; if (++tries > 8) break; const far = Math.min(x.far - BODY - .3, x.near + 2), out = (x.dy ? .72 : 1.3) / far, back = (x.dy ? .62 : 1.2) / far;
     toward(x.turn + x.dx * out, x.rise + x.dy * out + (x.dx ? .03 : 0), dir); const free = space(dir, BODY + .05, FLAT); if (free < x.near + .35) continue; k.peek.copy(dir).multiplyScalar(Math.min(far, free)); toward(x.turn - x.dx * back, x.rise - x.dy * back + (x.dx ? .03 : 0), k.hide).multiplyScalar(far); return true;
   } return false;
 }
 
 // ---- darts: small, quick, one hit each. They circle for a moment, then dive one after the other.
 class Dart extends Foe {
-  constructor() { super(); Object.assign(this, { kind: 'dart', name: 'Dart', r: .46, size: .4, skin: .15, v: V(), glow: { value: new THREE.Color() } }); }
-  build() { this.mesh = hide(new THREE.Group()); this.mesh.add(part('dart', skin), part('dartlit', lit(this.glow))); this.mesh.scale.setScalar(1.25); }
-  start(door, i, n, home) { const from = door.from; Object.assign(this, { door, inside: false, alive: true, doomed: 0, hp: 25, full: 25, sore: 0, t: 0, dive: 2.2 + i * .75 + rand(0, .3), diving: false, hot: false, at: i / n * 6.283, turn: rand(1.8, 2.6) * (Math.random() < .5 ? -1 : 1), home }); this.pos.copy(from).add(r3(.25)); this.v.copy(door.n).multiplyScalar(3.5); this.mesh.visible = true; }
+  constructor() { super(); Object.assign(this, { kind: 'dart', name: 'Dart', r: .62, size: .5, skin: .15, v: V(), glow: { value: new THREE.Color() } }); }
+  build() { this.mesh = hide(new THREE.Group()); this.mesh.add(part('dart', skin), part('dartlit', lit(this.glow))); this.mesh.scale.setScalar(1.5); }
+  start(door, i, n, home) { const from = door.from; Object.assign(this, { door, inside: false, alive: true, doomed: 0, hp: 25, full: 25, sore: 0, t: 0, dive: 2.8 + i * .75 + rand(0, .3), diving: false, hot: false, at: i / n * 6.283, turn: rand(1.8, 2.6) * (Math.random() < .5 ? -1 : 1), home }); this.pos.copy(from).add(r3(.25)); this.v.copy(door.n).multiplyScalar(3.5); this.mesh.visible = true; }
   die(big) { this.gone(); explode(this.pos, .5 * big); }
   step(dt, t, events) {
-    this.t += dt; const v = this.v; if (!this.diving) { const w = this.at + this.t * this.turn; a.copy(this.home).normalize(); b.crossVectors(a, UP).normalize(); c.crossVectors(b, a); a.copy(this.home).addScaledVector(b, Math.cos(w) * 1.15).addScaledVector(c, Math.sin(w) * .6); if (!this.inside) { a.copy(this.door.pos).addScaledVector(this.door.n, 1.5); this.inside = b.copy(this.pos).sub(this.door.pos).dot(this.door.n) > .55; } a.sub(this.pos).multiplyScalar(4.2); a.addScaledVector(v, -2.2); v.addScaledVector(a, dt); if (v.lengthSq() > 20) v.setLength(4.5); if (this.t > this.dive - .55 && !this.hot) { this.hot = true; events.whine(this.pos); } if (this.t > this.dive && this.inside) this.diving = true; }
-    else { const l = this.pos.length(), w = this.t * 7; a.copy(this.pos).multiplyScalar(-1 / l); b.crossVectors(a, UP).normalize(); c.crossVectors(b, a); a.multiplyScalar(6.6).addScaledVector(b, Math.cos(w) * 1.5).addScaledVector(c, Math.sin(w) * 1.5); v.lerp(a, 1 - Math.exp(-dt * 5)); if (l < .85) { this.gone(); events.struck(yawTo(this.pos), 'dart'); smack(this.pos.setLength(1.5)); return; } }
-    this.pos.addScaledVector(v, dt); if (!this.diving && this.inside) stay(this.pos, this.v, .42, .8, dt, 1.3, 14);
+    this.t += dt; const v = this.v; if (!this.diving) { const w = this.at + this.t * this.turn; a.copy(this.home).normalize(); b.crossVectors(a, UP).normalize(); c.crossVectors(b, a); a.copy(this.home).addScaledVector(b, Math.cos(w) * 1.15).addScaledVector(c, Math.sin(w) * .6); if (!this.inside) { a.copy(this.door.pos).addScaledVector(this.door.n, 1.5); this.inside = b.copy(this.pos).sub(this.door.pos).dot(this.door.n) > .55; } a.sub(this.pos).multiplyScalar(4.2); a.addScaledVector(v, -2.2); v.addScaledVector(a, dt); if (v.lengthSq() > 42) v.setLength(6.5); if (this.t > this.dive - .55 && !this.hot) { this.hot = true; events.whine(this.pos); } if (this.t > this.dive && this.inside) this.diving = true; }
+    else { const l = this.pos.length(), w = this.t * 7; a.copy(this.pos).multiplyScalar(-1 / l); b.crossVectors(a, UP).normalize(); c.crossVectors(b, a); a.multiplyScalar(8.8).addScaledVector(b, Math.cos(w) * 1.5).addScaledVector(c, Math.sin(w) * 1.5); v.lerp(a, 1 - Math.exp(-dt * 5)); if (l < .85) { this.gone(); events.struck(yawTo(this.pos), 'dart'); smack(this.pos.setLength(1.5)); return; } }
+    this.pos.addScaledVector(v, dt); if (!this.diving && this.inside) stay(this.pos, this.v, .45, .8, dt, 2, 14);
     const x = this.mesh; x.position.copy(this.pos); a.copy(this.pos).add(v); x.lookAt(a); x.rotateZ(this.t * (this.diving ? 9 : 3)); const k = this.hot ? .6 + .4 * Math.sin(this.t * 46) : .5; this.glow.value.setRGB(6 + k * 8, 1.1 + k * 1.6, .1 + k * .3); shade(this.pos, .3);
     a.copy(v).normalize(); b.copy(this.pos).addScaledVector(a, -.34); flare({ pos: b, size: this.diving ? .5 : .3, once: true, hold: true, color: [3.2, .8, .12] }); this.trail = (this.trail ?? 0) - dt; if (this.trail < 0) { this.trail = this.diving ? .03 : .06; puff(b, this.diving ? .26 : .17, { v: V(0, .1, 0), life: .55, alpha: .34, ember: this.diving ? 1.4 : .3, tint: [.3, .28, .26], from: .4 }); }
     if (this.hot) { c.copy(this.pos).addScaledVector(a, .4); flare({ pos: c, size: .5 + k * .5, kind: 1, once: true, hold: true, turn: t, color: [2.6, .5, .08] }); }
   }
 }
 export const darts = Array.from({ length: 8 }, () => new Dart());
-export function swarm(door, n) { const home = freeSpot(-yawTo(door.pos), .35, 3.4, 5, V(), [0, .17], 1.5, .6); let i = 0; for (const x of darts) if (!x.alive && i < n) x.start(door, i++, n, home); return i; }
+export function swarm(door, n) { const home = freeSpot(-yawTo(door.pos), .35, NEAR + .8, 8, V(), [0, .17], 1.6, .6); let i = 0; for (const x of darts) if (!x.alive && i < n) x.start(door, i++, n, home); return i; }
 
 // ---- crawlers: six legs that really stand on the walls and furniture (crawl.js). They climb out of the holes, run from one thing to the
 // next in bursts, crouch, and jump at the player.
@@ -122,11 +126,11 @@ class Crawler extends Foe {
       else { w.lean(facing(this.goal, a), dt, 3 + k * 12); if (w.v.lengthSq() > 1) w.head.lerp(c.copy(w.v).normalize(), 1 - Math.exp(-dt * 8)); if (k >= 1) { w.stand(this.goal, w.head); this.rest(rand(.25, .6)); events.land(this.pos); puff(this.pos, .5, { life: .7, alpha: .35, tint: [.5, .47, .43] }); } }
       frame(w.up, w.head, q); w.turned.slerp(q, 1 - Math.exp(-dt * 13)); x.matrix.compose(w.at, w.turned, one);
     } else {
-      if (this.mode === 'run') { const said = w.step(dt, 2.3 + this.runs * .18); if (said === 'jump') { w.body(dt); this.leap(w.leapTo, .3 + Math.min(.5, w.leapTo.distanceTo(w.pos) * .05)); events.jump(this.pos); } else if (said === 'there' || this.left < 0 && w.mode === 'run') this.rest(rand(.35, .9)); }
+      if (this.mode === 'run') { const said = w.step(dt, 3.4 + this.runs * .2); if (said === 'jump') { w.body(dt); this.leap(w.leapTo, .3 + Math.min(.5, w.leapTo.distanceTo(w.pos) * .05)); events.jump(this.pos); } else if (said === 'there' || this.left < 0 && w.mode === 'run') this.rest(rand(.35, .9)); }
       else {      // standing still: it looks at the player, and at last crouches to jump
         w.step(dt, 0); w.head.lerp(a.copy(w.pos).normalize().negate(), 1 - Math.exp(-dt * 7));
-        if (this.mode === 'crouch') { low = smooth(1 - this.left / this.time); if (this.left < 0) { this.mode = 'pounce'; this.from.copy(w.at); this.to.copy(w.at).setLength(.5); this.time = this.left = clamp(w.at.length() / 6.2, .62, 1.3); events.jump(this.pos); } }
-        else if (this.left < 0) { if (++this.runs > 3 && angle(-yawTo(this.pos), view()) < .75 || this.runs > 7) { this.mode = 'crouch'; this.time = this.left = 1; this.hot = true; events.hiss(this.pos); } else { this.pickSpot(this.runs > 1 ? view() : -yawTo(this.pos), this.runs > 1 ? .55 : .8); w.go(this.goal); this.mode = 'run'; this.left = 4; events.scurry?.(this.pos); } }
+        if (this.mode === 'crouch') { low = smooth(1 - this.left / this.time); if (this.left < 0) { this.mode = 'pounce'; this.from.copy(w.at); this.to.copy(w.at).setLength(.5); this.time = this.left = clamp(w.at.length() / 9, .62, 1.3); events.jump(this.pos); } }
+        else if (this.left < 0) { if (++this.runs > 3 && angle(-yawTo(this.pos), view()) < .75 || this.runs > 7) { this.mode = 'crouch'; this.time = this.left = 1; this.hot = true; events.hiss(this.pos); } else { this.pickSpot(this.runs > 1 ? view() : -yawTo(this.pos), this.runs > 1 ? .55 : .8); w.go(this.goal); this.mode = 'run'; this.left = 4.6; events.scurry?.(this.pos); } }
       }
       x.matrix.copy(w.body(dt, low, Math.sin(this.t * 17) * .012 * (this.mode === 'run' ? 1 : .2)));
     }
@@ -147,7 +151,7 @@ const Y = V(), Z = V(); function bone(mesh, from, to) { Y.copy(to).sub(from).nor
 export const crawlers = Array.from({ length: 5 }, () => new Crawler());
 export function crawl(door, hp = 60, late = 0) { const x = crawlers.find(f => !f.alive); if (x) x.start(door, hp, late); return x; }
 // Before the machines move, and after: the legs are gathered afresh for every picture.
-export function before() { legN = 0; }
+export function before() { legN = 0; turned(); }
 export function after() { if (!legs.femurs) return; for (const i of [legs.femurs, legs.tibias]) { i.count = legN; i.visible = legN > 0; if (legN) i.instanceMatrix.needsUpdate = true; } }
 
 // ---- rockets the gunship sends. Slow enough to shoot down.
@@ -157,14 +161,14 @@ class Rocket extends Foe {
   start(from, out) { Object.assign(this, { alive: true, doomed: 0, hp: 1, full: 1, t: 0, hot: true }); this.pos.copy(from); this.v.copy(out); this.mesh.visible = true; }
   die(big) { this.gone(); explode(this.pos, .42 * big); }
   step(dt, t, events) {
-    this.t += dt; const l = this.pos.length(), k = smooth((this.t - .25) / .7); a.copy(this.pos).multiplyScalar(-1 / l); b.crossVectors(a, UP).normalize(); a.multiplyScalar(4.6).addScaledVector(b, Math.sin(this.t * 4 + this.at) * 1.1); this.v.lerp(a, (1 - Math.exp(-dt * 4)) * k); this.pos.addScaledVector(this.v, dt); if (l < .8) { this.gone(); events.struck(yawTo(this.pos), 'rocket'); smack(this.pos.setLength(1.5), 1.2); return; }
+    this.t += dt; const l = this.pos.length(), k = smooth((this.t - .25) / .7); a.copy(this.pos).multiplyScalar(-1 / l); b.crossVectors(a, UP).normalize(); a.multiplyScalar(6.4).addScaledVector(b, Math.sin(this.t * 4 + this.at) * 1.1); this.v.lerp(a, (1 - Math.exp(-dt * 4)) * k); this.pos.addScaledVector(this.v, dt); if (l < .8) { this.gone(); events.struck(yawTo(this.pos), 'rocket'); smack(this.pos.setLength(1.5), 1.2); return; }
     const x = this.mesh; x.position.copy(this.pos); x.lookAt(a.copy(this.pos).add(this.v)); a.copy(this.v).normalize(); b.copy(this.pos).addScaledVector(a, -.3); flare({ pos: b, size: .75, once: true, hold: true, color: [6, 2, .4] }); shineAt(b, .4, .5, 1, .5, .2, 1.3); this.trail = (this.trail ?? 0) - dt; if (this.trail < 0) { this.trail = .035; puff(b, .3, { life: .9, alpha: .5, ember: 1.5, tint: [.45, .43, .4], from: .35 }); }
   }
 }
 export const rockets = Array.from({ length: 8 }, () => new Rocket());
 
 // ---- the gunship
-const WIDE = 1.3, LOW = .55, CORE = V(0, -.01, .585), GUNS = [V(.33, -.34, .12), V(-.33, -.34, .12)], FANS = [V(.98, .14, -.06), V(-.98, .14, -.06)], HINGE = .30;
+const WIDE = 1.75, LOW = .35, CORE = V(0, -.01, .585), GUNS = [V(.33, -.34, .12), V(-.33, -.34, .12)], FANS = [V(.98, .14, -.06), V(-.98, .14, -.06)], HINGE = .30;
 class Heavy extends Foe {
   constructor() { super(); Object.assign(this, { kind: 'heavy', name: 'Gunship', r: 1.3, size: 2, skin: .7, strong: true, v: V(), goal: V(), glow: { value: new THREE.Color() }, hotCore: { value: new THREE.Color() }, lean: { x: 0, y: 0 }, inverse: new M4(), local: new THREE.Ray() }); }
   build() {
@@ -189,12 +193,12 @@ class Heavy extends Foe {
     const S = this.scale, x = this.mesh, w = 1 - this.hp / this.full; this.t += dt; this.left -= dt; this.sore = Math.max(0, this.sore - dt * 7); let aim = 1, open = 0, heat = 0;
     if (this.act === 'dying') { this.dying -= dt; this.v.y -= dt * 1.3; if (Math.random() < dt * 9) { a.set(rand(-.9, .9), rand(-.3, .3), rand(-.4, .6)).applyMatrix4(x.matrixWorld); explode(a, rand(.3, .55)); events.pop(a); } if (this.dying <= 0) { this.die(1); events.down(this.pos); return; } }
     else if (this.act === 'enter') { this.inside ||= isIn(this.door, this.pos, WIDE + .1) || this.left < -3; if (this.left < 0 && this.inside) this.next(events); }
-    else if (this.act === 'guns') { this.spin = Math.min(1, this.spin + dt * 2); if (this.left < this.wait && this.left > -9 && this.shots > 0 && this.spin > .7) { this.wait = this.left - .17; this.shots--; const g = this.shots % 2; a.set(0, 0, .72).applyMatrix4(this.guns[g].matrixWorld); if (bolt(b.copy(a), a, 5.6, 'burst')) events.burst(a); } if (this.shots <= 0) this.next(events); }
+    else if (this.act === 'guns') { this.spin = Math.min(1, this.spin + dt * 2); if (this.left < this.wait && this.left > -9 && this.shots > 0 && this.spin > .7) { this.wait = this.left - .17; this.shots--; const g = this.shots % 2; a.set(0, 0, .72).applyMatrix4(this.guns[g].matrixWorld); if (bolt(b.copy(a), a, 7.6, 'burst')) events.burst(a); } if (this.shots <= 0) this.next(events); }
     else if (this.act === 'rockets') { if (this.left < this.wait && this.shots > 0) { this.wait = this.left - .34; const s = this.shots-- % 2 ? 1 : -1, r = rockets.find(o => !o.alive); if (r) { a.set(s * .33, .36, .3).applyMatrix4(x.matrixWorld); r.at = rand(0, 6); r.start(a, b.set(s * rand(.8, 2), rand(2, 3.2), 0).add(c.copy(this.pos).normalize().multiplyScalar(-1.5))); events.rocket(a); flare({ pos: a, size: 1.6, life: .16, color: [7, 3, 1] }); puff(a, .8, { life: 1.1, alpha: .6, tint: [.5, .48, .45] }); } } if (this.shots <= 0 && this.left < -.8) this.next(events); }
-    else if (this.act === 'core') { open = 1; heat = smooth(1 - this.left / this.time); this.hot = true; if (this.left < 0) { this.hot = false; a.copy(CORE).setZ(.9).applyMatrix4(x.matrixWorld); bolt(a, a, 4.6, 'core'); events.blast(a); wave(a, .8); this.act = 'cool'; this.left = 1.1; } }
+    else if (this.act === 'core') { open = 1; heat = smooth(1 - this.left / this.time); this.hot = true; if (this.left < 0) { this.hot = false; a.copy(CORE).setZ(.9).applyMatrix4(x.matrixWorld); bolt(a, a, 6.2, 'core'); events.blast(a); wave(a, .8); this.act = 'cool'; this.left = 1.1; } }
     else if (this.act === 'cool') { open = 1; if (this.left < 0) this.next(events); } else if (this.act === 'stunned') { open = 1; aim = .2; if (Math.random() < dt * 22) { a.copy(CORE).applyMatrix4(x.matrixWorld).add(r3(.3)); sparks(a, 5, 4, { life: .3, color: [7, 6, 5] }); } if (this.left < 0) this.next(events); }
-    if (this.act !== 'dying') { a.copy(this.goal).sub(this.pos).multiplyScalar(1.5).addScaledVector(this.v, -1.9); a.x += Math.sin(t * .9) * .5; a.y += Math.sin(t * 1.4) * .4; this.v.addScaledVector(a, dt); if (this.v.lengthSq() > 9) this.v.setLength(3); } this.pos.addScaledVector(this.v, dt);
-    dir.copy(this.pos).normalize(); if (this.inside && this.act !== 'dying') stay(this.pos, this.v, WIDE, LOW, dt, 2.8, 5);
+    if (this.act !== 'dying') { a.copy(this.goal).sub(this.pos).multiplyScalar(1.5).addScaledVector(this.v, -1.9); a.x += Math.sin(t * .9) * .5; a.y += Math.sin(t * 1.4) * .4; this.v.addScaledVector(a, dt); if (this.v.lengthSq() > 20) this.v.setLength(4.5); } this.pos.addScaledVector(this.v, dt);
+    dir.copy(this.pos).normalize(); if (this.inside && this.act !== 'dying') stay(this.pos, this.v, WIDE, LOW, dt, 4, 5);
     b.crossVectors(dir, UP).normalize(); this.lean.x += (clamp(this.v.dot(b) * .14, -.4, .4) - this.lean.x) * (1 - Math.exp(-dt * 3)); this.open += (open - this.open) * (1 - Math.exp(-dt * 7)); this.spin = Math.max(0, this.spin - dt * .6); const shake = this.act === 'stunned' || this.act === 'dying' ? .09 : w * .02;
     x.position.copy(this.pos); x.lookAt(0, -.15, 0); x.rotateX(.05 + Math.sin(t * 1.1) * .03 + rand(-shake, shake)); x.rotateZ(this.lean.x + rand(-shake, shake) + (this.act === 'dying' ? (1.9 - this.dying) * .35 : 0)); this.shields.forEach((s, i) => { s.rotation.y = (i ? -1 : 1) * this.open * 1.9; }); this.guns.forEach((g, i) => { g.rotation.set(aim * .12, (i ? 1 : -1) * aim * .05, t * this.spin * 26); }); x.updateMatrixWorld(); this.inverse.copy(x.matrixWorld).invert(); shade(this.pos, 1.15);
     const beat = .75 + .25 * Math.sin(this.t * (4 + heat * 22)), k = .5 + heat * 1.6 + this.sore * .6; this.hotCore.value.setRGB(9 * k, 2.3 * k * (1 + heat * .6), .35 * k * (1 + heat * 2)).multiplyScalar(beat); this.glow.value.setRGB(4 + this.sore * 4, .8 + this.sore * 2, .1 + this.sore); a.copy(CORE).setZ(.75).applyMatrix4(x.matrixWorld);
@@ -202,7 +206,7 @@ class Heavy extends Foe {
     if (w > .35) { this.leak = (this.leak ?? 0) - dt; if (this.leak < 0) { this.leak = w > .7 ? .04 : .08; a.set(.4, .3, .1).applyMatrix4(x.matrixWorld); puff(a, rand(.45, .7), { v: V(rand(-.2, .2), rand(.6, 1), 0), life: rand(1, 1.6), alpha: .6, ember: w > .6 ? 1 : 0, tint: [.1, .095, .09], from: .4 }); } }
   }
   next(events) {
-    const w = 1 - this.hp / this.full; this.coreHurt = 0; this.hot = false; const plan = ['guns', 'rockets', 'core'][this.turnOf++ % 3]; freeSpot(view(), .4, 4.8, 6.6, this.goal, [0, .13], WIDE + .15, LOW); this.act = plan;
+    const w = 1 - this.hp / this.full; this.coreHurt = 0; this.hot = false; const plan = ['guns', 'rockets', 'core'][this.turnOf++ % 3]; freeSpot(view(), .4, 6.4, 8.8, this.goal, [0, .13], WIDE + .15, LOW); this.act = plan;
     if (plan === 'guns') { this.shots = 8 + Math.round(w * 6); this.left = 0; this.wait = -.5; } if (plan === 'rockets') { this.shots = 3 + Math.round(w * 3); this.left = 0; this.wait = -.5; } if (plan === 'core') { this.time = this.left = 2.7 - w * .7; events.charge(this.pos, this.time); }
   }
 }

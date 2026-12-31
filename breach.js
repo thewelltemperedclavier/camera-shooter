@@ -63,7 +63,7 @@ export function clear() { for (const q of breaches) { if (q.rim) { stage.remove(
 export function find(turn, spread, R, rise = [-.1, .13]) {
   let best = null, top = -9; for (let i = 0; i < 46; i++) {
     const to = fold(turn + rand(-spread, spread) * (.4 + i / 46 * .9), .28 + R * .08), up = rand(rise[0], rise[1]); toward(to, up, dir); const far = reach(dir); facing(dir, n0); if (breaches.some(q => q.pos.angleTo(dir) < Math.atan((q.R + R) * 1.15 / far))) continue;
-    const s = flatness(dir, R * .95) + (isKnown(dir) ? .4 : 0) - Math.abs(n0.y) * .9 - (far < 2.6 || far > 15 ? .6 : 0) - Math.max(0, .55 + n0.dot(dir)) * 1.2 - Math.abs(to - turn) / Math.max(.3, spread) * .12; if (s > top) { top = s; best = { d: dir.clone(), far, n: n0.clone(), R, good: s }; } if (s > 1.3 && i > 8) break; }
+    const s = flatness(dir, R * .95) + (isKnown(dir) ? .4 : 0) - Math.abs(n0.y) * .9 - (far < 5 || far > 34 ? .6 : 0) - Math.max(0, .55 + n0.dot(dir)) * 1.2 - Math.abs(to - turn) / Math.max(.3, spread) * .12; if (s > top) { top = s; best = { d: dir.clone(), far, n: n0.clone(), R, good: s }; } if (s > 1.3 && i > 8) break; }
   return best;
 }
 // Starts hammering on a wall. `then(q)` runs when it bursts. q.from: behind the hole, where things come in.
@@ -81,7 +81,7 @@ function burst(q) {
   a.copy(q.pos).addScaledVector(q.n, -.5); fireball(a, 1.1 * big, { v: q.n.clone().multiplyScalar(1.2), life: 1.4 }); flare({ pos: q.pos, size: 2 * big, life: .16, color: [2.4, 1.2, .45] }); sparks(q.pos, calm ? 10 : 34, 7, { push: q.n.clone().multiplyScalar(3), life: rand(.4, .9), color: [8, 3, .7] });
   const tint = dust(); for (let i = 0; i < 13; i++) { inside(q, 1.1, a).addScaledVector(q.n, .15); puff(a, rand(.9, 1.7) * big, { v: q.n.clone().multiplyScalar(rand(.6, 2.6)).add(b.set(rand(-.7, .7), rand(-.3, .8), rand(-.7, .7))), life: rand(1.8, 3.4), alpha: rand(.5, .8), drag: 1.5, tint, from: .35 }); }
   for (let i = 0; i < 26; i++) { inside(q, 1.1, a); spark({ pos: a, v: b.copy(q.n).multiplyScalar(rand(1, 5)).add(c.set(rand(-2, 2), rand(0, 2.5), rand(-2, 2))), life: rand(.5, 1.1), fall: 11, drag: .4, long: .008, wide: rand(.008, .02), color: tint.map(v => v * .7) }); }
-  q.heat = 1; q.events.breach?.(q.pos, big > 1.4); q.then?.(q);
+  q.heat = 1; q.events.breach?.(q.pos, q.R > 2); q.then?.(q);
 }
 
 export function step(dt, t) {

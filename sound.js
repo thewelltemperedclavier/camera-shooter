@@ -3,6 +3,7 @@
 // from the left or the right, duller behind the player, softer far away, and it moves as the player turns.
 import * as THREE from './vendor/three.module.js';
 import { look } from './view.js';
+import { span } from './shape.js';
 
 const clips = {}, voices = new Set(), rand = (a, b) => a + Math.random() * (b - a);
 let ac = null, all, hands, around, daze;      // hands: the gun and what the player feels. around: the room, which steps back while the gun fires.
@@ -43,7 +44,7 @@ function set(k, v, t, over = GLIDE) {
 }
 const right = new THREE.Vector3(), ahead = new THREE.Vector3(); let room = null, ears = null, soft = 1, shotAt = -9, hurtAt = -9;
 function heard(v, t, first) {      // where it is, seen from the player
-  const d = v.at.length() || .001, side = v.at.dot(right) / d, behind = Math.max(0, -v.at.dot(ahead) / d);
+  const l = v.at.length() || .001, d = l / span(), side = v.at.dot(right) / l, behind = Math.max(0, -v.at.dot(ahead) / l);
   const pan = side * .74, cut = 17000 * .16 ** behind / (1 + Math.max(0, d - 5) * .07), gain = v.gain * (v.near / Math.max(v.near, d)) ** v.fade * (1 - .22 * behind);
   if (first) { v.pan.q.value = v.pan.a = v.pan.b = pan; v.dull.q.value = v.dull.a = v.dull.b = cut; v.loud.q.value = v.loud.a = v.loud.b = gain; } else { set(v.pan, pan, t); set(v.dull, cut, t); set(v.loud, gain, t); }
 }
@@ -99,7 +100,7 @@ const HUM = { drone: ['rotor', 1, 4.5], dart: ['buzz', .55, 3.5], crawler: ['leg
 // Every drone has its own rotors: higher when it comes closer or winds up, uneven when it is badly hit.
 function engine(d, dt, t, share) {
   let e = d.engine; if (e && !voices.has(e.fans)) e = d.engine = null; if (!d.alive) { if (e) { cut(e.fans); cut(e.sparks); d.engine = null; } return; }
-  const at = d.pos, far = at.length(), hum = HUM[d.kind] ?? HUM.drone; if (!e) { const fans = play(clips[hum[0]] ? hum[0] : 'rotor', { at, follow: true, loop: true, near: hum[2], fade: 1.15, gain: .001, from: rand(0, 1.4) }); if (!fans) return; e = d.engine = { fans, sparks: null, pace: rand(.93, 1.08), far, coming: 0, up: 0 }; }
+  const at = d.pos, far = at.length() / span(), hum = HUM[d.kind] ?? HUM.drone; if (!e) { const fans = play(clips[hum[0]] ? hum[0] : 'rotor', { at, follow: true, loop: true, near: hum[2], fade: 1.15, gain: .001, from: rand(0, 1.4) }); if (!fans) return; e = d.engine = { fans, sparks: null, pace: rand(.93, 1.08), far, coming: 0, up: 0 }; }
   e.coming += ((dt ? (e.far - far) / dt : 0) - e.coming) * .3; e.far = far; e.up = Math.min(1, e.up + dt * 3); const worn = 1 - d.hp / d.full;
   e.fans.gain = e.up * (d.kind === 'heavy' ? 1 : share) * hum[1] * (1 - .2 * worn) * (d.kind === 'crawler' ? d.mode === 'run' ? 1 : .15 : 1); set(e.fans.rate, e.pace * (1 + Math.max(-.08, Math.min(.2, e.coming * .007)) + (d.charge ? .05 : 0) - worn * .07 + (worn > .5 ? .05 * Math.sin(t * 23) + .03 * Math.sin(t * 9.1) : 0)), t);
   if (worn > .3 && !e.sparks) e.sparks = play('strain', { at, follow: true, loop: true, from: rand(0, 1.8), gain: .5 }); if (e.sparks) e.sparks.gain = worn * .8;
