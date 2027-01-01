@@ -216,7 +216,7 @@ function guess(made, d) {
   if (made === 'ceiling') n0.set(0, -1, 0); else if (made === 'floor' || made === 'boards' || (made === 'wood' || made === 'stone') && d.y < -.48) n0.set(0, 1, 0); else if (made === 'soft') n0.set(-d.x, Math.max(-d.y, .1) + (d.y < -.3 ? .5 : 0), -d.z).normalize(); else if (made === 'plain') n0.copy(d).negate(); else n0.set(-d.x, 0, -d.z).normalize(); }
 // An explosion close to something real breaks it, and leaves soot all round.
 const blown = V();
-function scorch(at) {
+export function scorch(at) {
   if (!shape.on) return; const d = s.copy(at).normalize(), far = reach(d); if (opening(d) || Math.abs(far - at.length()) > 2.4) return; const made = madeOf(d), lying = madeOf.lying, k = Math.sqrt(far / 4.2); facing(d, n0); blown.copy(d).multiplyScalar(far); blacken(blown, n0, 1.2 + far * .055); if (made === 'alive') return;
   if (made === 'soft') n0.addScaledVector(d, -.9).normalize(); burst(made, blown, n0, k * 1.25); if (made !== 'leaves') mark(made, blown, n0, made === 'glass' || made === 'screen' ? 1.3 : 1.9, .7, lying); }
 

@@ -9,6 +9,8 @@ import * as walls from './shape.js';
 import * as breach from './breach.js';
 import * as foes from './foes.js';
 import { nick } from './gates.js';
+import { FIRE } from './zombies.js';
+import { ground } from './floor.js';
 import * as battle from './battle.js';
 import * as drops from './drops.js';
 import * as cover from './cover.js';
@@ -23,8 +25,8 @@ import * as THREE from './vendor/three.module.js';
 
 // ---- Rules for every level, easy to change. What differs from level to level is in levels.js, the guns are in arms.js, and what can be bought is in upgrades.js
 const DOWN_FOR = 5000;                                       // ms before someone who went down can be hit again
-const HURTS = { bolt: 14, burst: 3, core: 34, dart: 10, crawler: 16, rocket: 14, claw: 16, maul: 26, blade: 24, cleave: 34, ram: 16, nip: 7 };
-const PTS = { person: 100, head: 150, drone: 75, bolt: 15, dart: 50, crawler: 100, rocket: 25, core: 20, heavy: 1500, zombie: 75, skull: 125, brute: 900, limb: 10, ice: 35, cloaker: 200, alpha: 1200, splitter: 125, piece: 50 }, SKULL = 1.3;      // SKULL: how much more a hit in the head does to a zombie than to a person
+const HURTS = { bolt: 14, burst: 3, core: 34, dart: 10, crawler: 16, rocket: 14, claw: 16, maul: 26, furnace: 35, blade: 24, cleave: 34, ram: 16, nip: 7 };
+const PTS = { person: 100, head: 150, drone: 75, bolt: 15, dart: 50, crawler: 100, rocket: 25, core: 20, heavy: 1500, zombie: 75, skull: 125, furnace: 150, brute: 900, limb: 10, ice: 35, cloaker: 200, alpha: 1200, splitter: 125, piece: 50 }, SKULL = 1.3;      // SKULL: how much more a hit in the head does to a zombie than to a person
 const CHAIN = 4, MAX_CHAIN = 5;                              // kills within 4 s of each other multiply, up to x5
 const COINS = { least: 50, more: 10 };                       // what is in the coins that one of them leaves behind, and how much more with every round. What else they can leave behind is in drops.js
 const MEDALS = [['Bronze', '#e59a62'], ['Silver', '#dfe5ea'], ['Gold', '#ffcf4a']];
@@ -269,13 +271,13 @@ function claim(d) {
   else if (!lasts) { const n = COINS.least + COINS.more * battle.state.wave; found(n); g.coins += n; g.found += n; showCoins(); big = '+' + n; words = 'coins'; }
   say(words, 1900, big);
 }
-// Whether one that has just fell leaves something behind is decided there.
+// Every one of the dead that falls may leave something behind. drops.js decides which.
 const leaves = f => { if (battle.state.level?.rounds && f.kind === 'zombie') drops.fell(f, { health: g.health / g.full, left: battle.toCome(), torn: battle.torn() }); };
 // One of them has been destroyed. skull: by a shot in the head
 function down(f, skull = false) {
   leaves(f);
   if (f.broken) { f.broken = false; g.drones++; if (f.kind === 'rocket') { g.score += PTS.rocket; score(); } else killed(f.kind, 'Shattered', PTS.ice); sfx.gone(f.pos); sfx.more.shatter(f.pos, f.size); return; }
-  if (f.kind === 'zombie') { g.drones++; if (skull) g.heads++; sfx.gone(f.pos); if (f.strong) { killed('brute', 'Brute down'); shake = Math.min(3, shake + 2); } else killed(skull ? 'skull' : 'zombie', skull ? 'Headshot' : 'Zombie'); return; }
+  if (f.kind === 'zombie') { g.drones++; if (skull) g.heads++; sfx.gone(f.pos); if (f.strong) { killed('brute', 'Brute down'); shake = Math.min(3, shake + 2); } else if (f.fire) killed('furnace', 'Furnace'); else killed(skull ? 'skull' : 'zombie', skull ? 'Headshot' : 'Zombie'); return; }
   if (f.kind === 'cloaker') { g.drones++; if (skull) g.heads++; sfx.gone(f.pos); if (f.strong) { killed('alpha', 'Alpha down'); shake = 4; } else killed('cloaker', skull ? 'Headshot' : 'Cloaker', skull ? 50 : 0); return; }
   if (f.kind === 'splitter') { g.drones++; sfx.gone(f.pos); sfx.boom(f.pos); shake = Math.min(3, shake + (f.small ? .8 : 1.8)); killed(f.small ? 'piece' : 'splitter', f.name); return; }
   if (f.kind === 'heavy') return; if (f.kind === 'rocket') { g.score += PTS.rocket; score(); sfx.boom(f.pos); return; } g.drones++; killed(f.kind, f.name); sfx.gone(f.pos); sfx.boom(f.pos); shake = Math.min(3, shake + (f.kind === 'dart' ? .9 : 1.6));
@@ -289,7 +291,7 @@ function airstrike() {
 }
 // Missiles come down on everyone who is there. Small ones are done for the moment it starts; the large ones have a chance.
 function raid() {
-  sfx.strike(); let first = true; const hit = world.foes.filter(f => f.alive && !f.doomed && !f.strong), pts = worth(hit.reduce((s, f) => s + PTS[f.kind], 0));
+  sfx.strike(); let first = true; const hit = world.foes.filter(f => f.alive && !f.doomed && !f.strong), pts = worth(hit.reduce((s, f) => s + PTS[f.fire ? 'furnace' : f.kind], 0));
   world.airstrike((d, dead) => { shake = 3; if (d && !d.strong) { sfx.gone(d.pos); leaves(d); } sfx.boom(d?.pos, first); first = false; if (dead && d.strong && playing) down(d); }); g.drones += hit.length; g.kills += hit.length; g.score += pts; score(); say('Airstrike', 1400, pts ? '+' + pts : '');
 }
 const events = {
@@ -303,12 +305,17 @@ const events = {
   // the night with the dead
   wave(n, hard, word) { if (battle.state.level.rounds) call('Round ' + n, word, true); else say(hard ? 'Last wave' : 'Wave ' + n, 2200); sfx.more.wave(hard); },
   cleared(n) { const pts = battle.state.level.each * n; g.score += pts; score(); keepBest(); say(`Round ${n} survived`, 2200, '+' + num(pts)); sfx.more.survived(); }, torn(at, part) { sfx.more.torn(at, part); if (part !== 'head') { g.score += worth(PTS.limb); score(); } }, sunrise() { const pts = battle.state.level.dawn; g.score += pts; score(); keepBest(); won.set(g.level); call('Sunrise'); say('You made it through the night', 3000, '+' + num(pts)); sfx.more.sunrise(); }, rest: restUp,
+  // A furnace has burst: whoever is near goes with it, and the player feels it too
+  burst(at, far, full, hp) {
+    sfx.boom(at, true); shake = Math.min(4, shake + 3.6 / (1 + at.length() * .25)); const dead = world.blast(at, FIRE.wide * ground.unit, Math.max(420, hp * 2)); for (const f of dead) down(f); if (dead.length > 1) say(`Took ${dead.length} with it`, 1700);
+    const k = Math.max(0, Math.min(1, (FIRE.harms[1] - far) / (FIRE.harms[1] - FIRE.harms[0]))) * full; if (k > .05) events.struck(Math.atan2(-at.x, -at.z), 'furnace', k);
+  },
   thud(at, z) { sfx.more.thud(at, z.strong, z); if (z.strong) shake = Math.min(3, shake + 1.6); },
   // in the dark
   restored() { say('Power is back', 3000); sfx.more.restored(); g.beep = 5; },
   bossDown() { g.drones++; killed('heavy', 'Gunship destroyed'); sfx.more.bossDown(foes.heavy.pos); for (const f of world.foes) if (f.alive && f !== foes.heavy) { f.die(1); sfx.gone(f.pos); } },
-  struck(yaw, what) {
-    if (!playing || battle.state.over || g.t < g.safe) return; const k = what === 'burst' ? .35 : what === 'core' || what === 'maul' || what === 'cleave' ? 1.3 : 1; g.health -= (HURTS[what] ?? HURTS.bolt) * battle.state.force; g.hurtAt = g.t; health(); shake = Math.max(shake, 2.4 * k); hurt = Math.max(hurt, k); sfx.hurt(world.bearing(yaw), k); if (what === 'claw' || what === 'maul') sfx.more.claw(world.bearing(yaw)); if (what === 'blade' || what === 'cleave') sfx.more.slashed(world.bearing(yaw));
+  struck(yaw, what, share = 1) {
+    if (!playing || battle.state.over || g.t < g.safe) return; const k = what === 'burst' ? .35 : what === 'core' || what === 'maul' || what === 'cleave' || what === 'furnace' ? 1.3 : 1; g.health -= (HURTS[what] ?? HURTS.bolt) * battle.state.force * share; g.hurtAt = g.t; health(); shake = Math.max(shake, 2.4 * k); hurt = Math.max(hurt, k); sfx.hurt(world.bearing(yaw), k); if (what === 'claw' || what === 'maul') sfx.more.claw(world.bearing(yaw)); if (what === 'blade' || what === 'cleave') sfx.more.slashed(world.bearing(yaw));
     hud.struck(world.bearing(yaw));
     if (g.health <= 0) g.spare ? getUp() : finish(false);
   },
