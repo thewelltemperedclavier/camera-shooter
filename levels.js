@@ -67,7 +67,7 @@ export const LEVELS = [
   },
   {
     name: 'Infestation', note: 'Round after round of zombies', best: 'breach-best-endless', was: 'breach-best-infestation', foes: 'Zombies', ready: 'Room mapped. Night is falling', first: 'your first sunrise',
-    medals: [10000, 30000, 60000], night: 5, dawn: 1000, each: 100, rounds: round,
+    medals: [10000, 35000, 90000], night: 5, dawn: 1000, each: 100, rounds: round,
   },
   {
     name: 'Blackout', note: 'Hunt in the dark by flashlight and sound', best: 'breach-best-blackout', foes: 'Enemies', ready: 'Room mapped. The lights are failing', won: 'You brought the lights back', dark: true,

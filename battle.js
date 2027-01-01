@@ -116,9 +116,9 @@ function dawn() { state.rest = true; restFor = restAt = 0; wantNight = 0; sunUp 
 function stepRest(dt) { restFor += dt; while (restAt < REST.length && restFor >= REST[restAt][0]) REST[restAt++][1](); }
 const strong = () => world.foes.find(f => f.alive && !f.doomed && f.strong);
 function stepWaves(dt) {
-  floor.step(dt); if (!boarded) { if (state.time > 1.25) shutters(); return; } const here = world.count(), { rounds, waves, dark, night } = state.level; state.left = crowd.length + here; if (state.over) return; if (state.rest) { stepRest(dt); return; } waveFor += dt; if (dark && state.wave === waves.length && state.boss?.act === 'dying' && state.boss.t > .5) { powerBack(); return; }
+  floor.step(dt); if (!boarded) { if (state.time > 1.25) shutters(); return; } const here = world.count(), { rounds, waves, dark, night } = state.level; state.left = crowd.length + here; if (state.over) return; const brute = rounds && here ? strong() ?? null : null; if (rounds && !(state.boss?.alive && state.boss.strong)) state.boss = brute; if (state.rest) { stepRest(dt); return; } waveFor += dt; if (dark && state.wave === waves.length && state.boss?.act === 'dying' && state.boss.t > .5) { powerBack(); return; }
   if (crowd.length) { if ((comeIn -= dt) <= 0 && here < WAVES.most && send(crowd[0])) { crowd.shift(); comeIn = now.every * rand(.7, 1.3); } if (rounds) waveFor = 0; return; }
-  const brute = rounds && here ? strong() : null; if (brute && !state.boss?.alive) state.boss = brute; if (state.wave && here && waveFor < (rounds ? brute ? ROUNDS.brutes : ROUNDS.longest : WAVES.longest)) { pause = rounds ? ROUNDS.pause : state.wave === waves.length ? 1.3 : WAVES.pause; return; }
+  if (state.wave && here && waveFor < (rounds ? brute ? ROUNDS.brutes : ROUNDS.longest : WAVES.longest)) { pause = rounds ? ROUNDS.pause : state.wave === waves.length ? 1.3 : WAVES.pause; return; }
   if (rounds && state.wave && !done) { done = true; events.cleared(state.wave); if (state.wave % night === 0) pause = 1.5; } if ((pause -= dt) > 0) return; if (rounds && state.wave && state.wave % night === 0 && !restAt) dawn(); else if (rounds || state.wave < waves.length) { restAt = 0; nextWave(); } else powerBack();
 }
 // The light of a night, from one picture to the next.
