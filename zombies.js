@@ -266,10 +266,10 @@ export class Zombie extends Foe {
   fuse(dt) { this.reach = this.low ? 0 : .6; this.go(dt, Math.atan2(-this.x, -this.z), 0, 3); this.jawTo = .85; this.kickV.x -= dt * 26; this.swollen = clamp(this.t / FIRE.hisses) ** 1.6; if (this.t > FIRE.hisses) this.burst(1); }
   swell() { this.reach = 0; this.jawTo = .9; const k = clamp(this.t / FIRE.swells); this.swollen = this.from + (1 - this.from) * k * k; if (k === 1) this.burst(this.early ? FIRE.stopped : 1); }
   burst(full) {
-    const U = ground.unit, { far, gate } = this, at = this.out(this.place(B.spine2, q.set(0, this.u.uBelly.value.x, .05), p)).clone(), low = V(at.x, this.mesh.position.y, at.z), full_ = this.full; if (this.outside && gate?.nailed) gate.burst(); this.alive = this.hot = false; gate?.left?.(this);
+    const U = ground.unit, { far, gate } = this, at = this.out(this.place(B.spine2, q.set(0, this.u.uBelly.value.x, .05), p)).clone(), low = V(at.x, this.mesh.position.y, at.z); if (this.outside && gate?.nailed) gate.burst(); this.alive = this.hot = false; gate?.left?.(this);
     explode(at, .66 * U); scorch(at); if (!this.outside) scorch(low); for (let i = 0; i < (calm ? 3 : 7); i++) puff(at, rand(.45, .8) * U, { v: V(rand(-1, 1), rand(-.1, .9), rand(-1, 1)).multiplyScalar(U * .55), life: rand(1.2, 2.2), alpha: .7, ember: i < 3 ? 1.4 : .2, tint: [.055, .048, .044], from: .35 });
     for (let i = 0; i < (calm ? 10 : 30); i++) { const hot = i % 3; spark({ pos: at, v: V(rand(-1, 1), rand(-.2, 1.5), rand(-1, 1)).multiplyScalar(U * rand(.6, 1.7)), life: rand(.6, 1.5), fall: 4.2 * U / 2.6, drag: .6, long: hot ? .02 : .012, wide: rand(.006, hot ? .012 : .02) * U, color: hot ? [6, 1.7, .22] : [.05, .035, .028] }); }
-    this.gone(); tell.burst?.(at, far, full, full_);
+    this.gone(); tell.erupt?.(at, far, full, this);
   }
   // Out of ash and embers, up from the floor.
   rise(dt) {

@@ -58,7 +58,7 @@ let noPeople = false; eyes.load(p => { if (!noPeople) loadText = `Loading people
 // is up. Whoever taps before it is there waits for the rest with the camera on.
 let got = 0, notice = '';      // got: how much of it is here, in percent. notice: something the player has to know
 const tellHome = () => { $('msg').textContent = notice || (battle.state.loaded ? '' : ready ? `Loading, ${got}%. The first time it downloads 50 MB.` : 'Loading. The first time it downloads 50 MB.'); };
-const prepare = () => battle.load([Promise.all([sfx.loadMore(), sfx.loadDead(), sfx.loadCold(), sfx.loadDark(), sfx.loadRounds()]).catch(e => console.warn('some sounds could not load', e))], v => { got = v; tellHome(); }).then(tellHome);
+const prepare = () => battle.load([Promise.all([sfx.loadMore(), sfx.loadDead(), sfx.loadCold(), sfx.loadDark(), sfx.loadRounds(), sfx.loadGifts()]).catch(e => console.warn('some sounds could not load', e))], v => { got = v; tellHome(); }).then(tellHome);
 // All of it drawn once out of sight, so that nothing stutters when it first comes.
 let warmed = false; function warm() { if (warmed) return; warmed = true; const on = walls.shape.on; still(); walls.shape.on = true; battle.rehearse(true); film.present(true, performance.now(), .016, { rehearse: true, quiet: true }); battle.rehearse(false); walls.shape.on = on; }
 
@@ -149,7 +149,7 @@ function finish(alive, ended = '') {
   pay(alive); if (g.found) g.extra.push(`${num(g.found)} picked up`); const coins = $('earned'); coins.children[1].textContent = '+' + num(g.coins); coins.children[2].textContent = g.extra.length ? 'with ' + g.extra.join(' and ') : ''; coins.classList.remove('in'); coins.hidden = !g.coins;
   const t0 = performance.now(), long = calm ? 1 : Math.min(1400, 500 + g.score * .25), final = g.score;      // the score runs up, and medals light as it passes them
   const count = () => { const k = Math.min(1, (performance.now() - t0) / long), v = Math.round(final * (1 - (1 - k) ** 3)); $('final').textContent = num(v); $('fillbar').style.transform = `scaleX(${Math.min(1, v / top)})`; for (const [e, at] of marks) e.classList.toggle('won', v >= at); if (!document.body.classList.contains('over')) return; if (k < 1) requestAnimationFrame(count); else if (g.coins) { coins.classList.add('in'); sfx.coins(g.coins); } };
-  $('stats').replaceChildren(...[L.rounds ? ['Round', at] : ['People', g.kills - g.drones], ['Headshots', g.heads], [L.foes, g.drones], ['Accuracy', (g.shots ? Math.round(g.hits / g.shots * 100) : 0) + '%'], ['Best streak', '×' + g.bestChain], L.rounds ? ['Time', clock(g.t)] : ['Survival', alive ? '+' + num(L.survive) : '0']].map(([k, v]) => { const d = document.createElement('div'), a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = v; d.append(a, b); return d; }));
+  $('stats').replaceChildren(...[L.rounds ? ['Round', at] : ['People', g.kills - g.drones], ['Headshots', g.heads], [L.foes, g.drones], ['Accuracy', (g.shots ? Math.min(100, Math.round(g.hits / g.shots * 100)) : 0) + '%'], ['Best streak', '×' + g.bestChain], L.rounds ? ['Time', clock(g.t)] : ['Survival', alive ? '+' + num(L.survive) : '0']].map(([k, v]) => { const d = document.createElement('div'), a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = v; d.append(a, b); return d; }));
   const onward = (alive || L.rounds && won.get(n)) && n < LEVELS.length; $('next').hidden = !onward; if (onward) $('next').textContent = 'Next: ' + LEVELS[n].name; $('next').classList.toggle('big', alive); $('again').classList.toggle('big', !alive || !onward);
   const wait = ['again', 'next', 'upgrades', 'home'].map($); for (const b of wait) b.disabled = true; setTimeout(() => { for (const b of wait) b.disabled = false; }, 700);    // so a finger still on Fire doesn't skip the result
   $('ran').textContent = ran.time > 5 ? `Ran at ${Math.round(ran.count / ran.time)} pictures a second.${low ? ' Your phone is holding it to 30, which Low Power Mode does. Turn that off for smooth play.' : ''}${view.flips.count > g.flips ? ' Your phone flipped the picture because its portrait lock is off.' : ''}${view.size.gap ? ` Your phone leaves ${view.size.gap} of ${view.size.w + view.size.gap} points empty at one end.` : ''}` : '';
@@ -264,11 +264,11 @@ function freeze(now, a) {
 function lob(now, a) { const u = under(now); world.lob(from, u.out || u.body || walls.shape.on ? Math.min(24, u.far) : 7, a, u.body ? film.cutout.dist : 0); }
 // Something that one of them left behind has been shot, and this is what it does.
 function claim(d) {
-  const at = d.now.clone(), kind = drops.take(d, from), { says, lasts } = drops.KINDS[kind]; let big = says, words = lasts ? `for ${lasts} seconds` : ''; sfx.more.took?.(kind, at);
+  const at = d.now.clone(), kind = drops.take(d, from), { says, lasts } = drops.KINDS[kind]; let big = says, words = lasts ? `for ${lasts} seconds` : ''; sfx.more.took(kind, d.pos);
   if (kind === 'stim') { g.health = g.full; health(); if (!calm) $('hpnum').animate([{ transform: 'scale(1.5)', color: '#7dffd0' }, { transform: 'none' }], { duration: 620, easing: 'cubic-bezier(.2,.8,.3,1)' }); }
-  else if (kind === 'missile' && world.count()) { raid(); return; } else if (kind === 'missile' && !g.strike) { g.strike = true; g.needs = g.toStrike = needs(); strikeGauge(); words = 'is ready'; }
+  else if (kind === 'missile' && world.count()) { raid(); return; } else if (kind === 'missile' && !g.strike) { g.strike = true; g.needs = g.toStrike = needs(); strikeGauge(); sfx.ready(); words = 'is ready'; }
   else if (kind === 'boards') { for (const z of battle.mend()) down(z); words = 'on your windows'; }
-  else if (!lasts) { const n = COINS.least + COINS.more * battle.state.wave; found(n); g.coins += n; g.found += n; showCoins(); big = '+' + n; words = 'coins'; }
+  else if (!lasts) { const n = COINS.least + COINS.more * battle.state.wave; found(n); g.coins += n; g.found += n; showCoins(); sfx.coins(n); big = '+' + n; words = 'coins'; }
   say(words, 1900, big);
 }
 // Every one of the dead that falls may leave something behind. drops.js decides which.
@@ -306,8 +306,8 @@ const events = {
   wave(n, hard, word) { if (battle.state.level.rounds) call('Round ' + n, word, true); else say(hard ? 'Last wave' : 'Wave ' + n, 2200); sfx.more.wave(hard); },
   cleared(n) { const pts = battle.state.level.each * n; g.score += pts; score(); keepBest(); say(`Round ${n} survived`, 2200, '+' + num(pts)); sfx.more.survived(); }, torn(at, part) { sfx.more.torn(at, part); if (part !== 'head') { g.score += worth(PTS.limb); score(); } }, sunrise() { const pts = battle.state.level.dawn; g.score += pts; score(); keepBest(); won.set(g.level); call('Sunrise'); say('You made it through the night', 3000, '+' + num(pts)); sfx.more.sunrise(); }, rest: restUp,
   // A furnace has burst: whoever is near goes with it, and the player feels it too
-  burst(at, far, full, hp) {
-    sfx.boom(at, true); shake = Math.min(4, shake + 3.6 / (1 + at.length() * .25)); const dead = world.blast(at, FIRE.wide * ground.unit, Math.max(420, hp * 2)); for (const f of dead) down(f); if (dead.length > 1) say(`Took ${dead.length} with it`, 1700);
+  erupt(at, far, full, z) {
+    sfx.gone(z.pos); sfx.more.erupt(at); shake = Math.min(4, shake + 3.6 / (1 + at.length() * .25)); const dead = world.blast(at, FIRE.wide * ground.unit, Math.max(420, z.full * 2)); for (const f of dead) down(f); if (dead.length > 1) say(`Took ${dead.length} with it`, 1700);
     const k = Math.max(0, Math.min(1, (FIRE.harms[1] - far) / (FIRE.harms[1] - FIRE.harms[0]))) * full; if (k > .05) events.struck(Math.atan2(-at.x, -at.z), 'furnace', k);
   },
   thud(at, z) { sfx.more.thud(at, z.strong, z); if (z.strong) shake = Math.min(3, shake + 1.6); },

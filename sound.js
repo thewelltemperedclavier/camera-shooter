@@ -9,7 +9,7 @@ const clips = {}, voices = new Set(), rand = (a, b) => a + Math.random() * (b - 
 let ac = null, all, hands, around, daze;      // hands: the gun and what the player feels. around: the room, which steps back while the gun fires.
 
 const later = {}, once = name => (later[name] ??= load(name).catch(e => { later[name] = null; throw e; }));
-export const loadMore = () => once('sounds2'), loadHits = () => once('hits'), loadDead = () => once('sounds3'), loadCold = () => once('sounds4'), loadDark = () => once('sounds5'), loadShop = () => once('sounds6'), loadRounds = () => once('sounds7');      // the machines and the walls, bullets on different things, the night with the dead, the arc gun and the freeze gun, what hunts in the dark, coins and upgrades, and a round survived
+export const loadMore = () => once('sounds2'), loadHits = () => once('hits'), loadDead = () => once('sounds3'), loadCold = () => once('sounds4'), loadDark = () => once('sounds5'), loadShop = () => once('sounds6'), loadRounds = () => once('sounds7'), loadGifts = () => once('sounds8');      // the machines and the walls, bullets on different things, the night with the dead, the arc gun and the freeze gun, what hunts in the dark, coins and upgrades, a round survived, and what the dead leave behind
 export async function load(set_ = 'sounds') {
   const file = name => fetch(new URL('art/' + name + '?v=23', document.baseURI)).then(r => { if (!r.ok) throw new Error(name + ' ' + r.status); return r; });
   const [map, data] = await Promise.all([file(set_ + '.json').then(r => r.json()), file(set_ + '.mp3').then(r => r.arrayBuffer())]);
@@ -108,12 +108,17 @@ export function gone(at) { for (const v of voices) if (v.at === at) cut(v); }   
 const HUM = { drone: ['rotor', 1, 4.5], dart: ['buzz', .55, 3.5], crawler: ['legs', .9, 4.5], rocket: ['rush', .8, 4], heavy: ['heavy', 1.1, 7], splitter: ['roll', 1.1, 5] };
 // Every drone has its own rotors: higher when it comes closer or winds up, uneven when it is badly hit.
 function engine(d, dt, t, share) {
-  if (d.kind === 'zombie') { tread(d, dt); return; } if (d.kind === 'cloaker') return;      // its steps come from cloaker.js
+  if (d.kind === 'zombie') { roar(d, t); tread(d, dt); return; } if (d.kind === 'cloaker') return;      // its steps come from cloaker.js
   let e = d.engine; if (e && !voices.has(e.fans)) e = d.engine = null; if (!d.alive) { if (e) { cut(e.fans); cut(e.sparks); d.engine = null; } return; }
   const at = d.pos, far = at.length() / span(), hum = HUM[d.kind] ?? HUM.drone; if (!e) { const fans = play(clips[hum[0]] ? hum[0] : 'rotor', { at, follow: true, loop: true, near: hum[2], fade: 1.15, gain: .001, from: rand(0, 1.4) }); if (!fans) return; e = d.engine = { fans, sparks: null, pace: rand(.93, 1.08), far, coming: 0, up: 0 }; }
   e.coming += ((dt ? (e.far - far) / dt : 0) - e.coming) * .3; e.far = far; e.up = Math.min(1, e.up + dt * 3); const worn = 1 - d.hp / d.full, cold = d.cold || 0;
   e.fans.gain = e.up * (d.kind === 'heavy' ? 1 : share) * hum[1] * (1 - .2 * worn) * (d.kind === 'crawler' ? d.mode === 'run' ? 1 : .15 : 1) * (d.iced > 0 ? 0 : 1 - .4 * cold) * (d.kind === 'splitter' ? d.rolling : 1); set(e.fans.rate, e.pace * (d.kind === 'splitter' ? (d.small ? 1.45 : .8) + .25 * d.rolling : 1) * (1 - .4 * cold) * (1 + Math.max(-.08, Math.min(.2, e.coming * .007)) + (d.charge ? .05 : 0) - worn * .07 + (worn > .5 ? .05 * Math.sin(t * 23) + .03 * Math.sin(t * 9.1) : 0)), t);
   if (worn > .3 && !e.sparks && d.kind !== 'splitter') e.sparks = play('strain', { at, follow: true, loop: true, from: rand(0, 1.8), gain: .5 }); if (e.sparks) e.sparks.gain = d.iced > 0 ? 0 : worn * .8;
+}
+// The fire in a furnace goes with it, and gets louder as it swells.
+function roar(z, t) {
+  let v = z.roar; if (v && !voices.has(v)) v = z.roar = null; if (!z.alive || !z.fire || z.iced > 0) { if (v) { cut(v, .12); z.roar = null; } return; }
+  v ??= z.roar = play('belly', { at: z.pos, follow: true, loop: true, near: 5.5, gain: .001, from: rand(0, 2.6) }); if (!v) return; v.gain = (z.outside ? .5 : .95) * (1 + z.swollen * .7) * (1 - .5 * (z.cold || 0)); set(v.rate, 1 + z.swollen * .45 - .25 * (z.cold || 0), t);
 }
 // Bare feet on the floor: most shuffle, and one that runs is heard coming.
 function tread(z, dt) {
@@ -135,9 +140,14 @@ export const more = {
   sunrise() { cut(wind, 2.5); wind = null; play('dawn', { wait: .25 }); }, wave: last => { play(last ? 'wavelast' : 'wave', { wait: .1 }); }, survived: () => { play('survived', { wait: .35 }); }, thunder: wait => { play(any('thunder', 2), { wait, pan: rand(-.5, .5), gain: rand(.6, 1), rate: rand(.9, 1.05) }); },
   nail: at => { at2('nail', at, { near: 7 }); at2('nail', at, { near: 7, wait: rand(.12, .16), gain: .55 }); }, knock: (at, broke) => { at2('bang', at, { near: 7, gain: rand(.75, 1.05) }); if (broke) at2('snap', at, { near: 7 }); }, plank: (at, hard) => at2('plank', at, { gain: Math.min(1, .35 + hard * .12), rate: rand(.88, 1.12) }),
   flesh: (at, skull) => at2(skull ? 'skull' : 'flesh', at, { near: 7 }), torn: at => at2('torn', at, { near: 6 }), burn(at, z) { if (z?.kind !== 'cloaker') at2('ash', at, { near: 5 }); }, claw: angle => play(any('claw', 3), { pan: Math.sin(angle) * .6 + .001 }),
-  moan(at, z) { if (z.kind === 'cloaker' || !ac || ac.currentTime - moanAt < (z.strong ? .3 : .55)) return; moanAt = ac.currentTime; if (z.strong) at2('brute', at, { follow: true, near: 7, gain: .7, rate: rand(.82, .92) }); else at2('moan', at, { follow: true, gain: z.outside ? .6 : .9, rate: rand(.9, 1.1) * (z.size_ > 1 ? .96 : 1.04) }); },
+  moan(at, z) { if (z.kind === 'cloaker' || !ac || ac.currentTime - moanAt < (z.strong ? .3 : .55)) return; moanAt = ac.currentTime; if (z.strong) at2('brute', at, { follow: true, near: 7, gain: .7, rate: rand(.82, .92) }); else at2('moan', at, { follow: true, gain: z.outside ? .6 : .9, rate: rand(.9, 1.1) * (z.fire ? .8 : z.size_ > 1 ? .96 : 1.04) }); },
   lunge(at, z) { if (z.kind === 'cloaker') return; if (z.strong) at2('brute', at, { follow: true, near: 8 }); else if (z.act === 'climb' && z.gait.clip === 'run') at2('scream', at, { follow: true, near: 7 }); else if (z.act !== 'climb' || Math.random() < .5) at2('lunge', at, { follow: true, near: 6, rate: rand(.92, 1.08) }); },
-  dead: (at, z) => { if (z.kind === 'cloaker') { at2('fail', at, { near: 8, rate: z.strong ? rand(.78, .84) : rand(.95, 1.05) }); return; } if (z.strong) at2('brute', at, { near: 8, rate: rand(.66, .72) }); else if (!z.lost.head) at2('groan', at, { near: 6, gain: .9 }); }, thud: (at, strong, z) => { if (z?.kind === 'cloaker') at2('clatter', at, { near: 7, rate: strong ? rand(.8, .86) : rand(.95, 1.05) }); else if (strong) play('bodybig', { at, near: 8 }); else at2('body', at, { gain: .9, near: 5 }); },
+  dead: (at, z) => { if (z.kind === 'cloaker') { at2('fail', at, { near: 8, rate: z.strong ? rand(.78, .84) : rand(.95, 1.05) }); return; } if (z.fire) return; if (z.strong) at2('brute', at, { near: 8, rate: rand(.66, .72) }); else if (!z.lost.head) at2('groan', at, { near: 6, gain: .9 }); }, thud: (at, strong, z) => { if (z?.kind === 'cloaker') at2('clatter', at, { near: 7, rate: strong ? rand(.8, .86) : rand(.95, 1.05) }); else if (strong) play('bodybig', { at, near: 8 }); else at2('body', at, { gain: .9, near: 5 }); },
+  // the one with a fire in its belly: it hisses at the player, it swells, it bursts
+  fuse: at => at2('fuse', at, { follow: true, near: 7, rate: 1 }), swell: at => at2('swells', at, { near: 8 }), erupt: at => at2('erupt', at, { near: 8, fade: .45, rate: rand(.94, 1.06) }),
+  // what they leave behind: it appears, glows until it is taken or falls to ash, and what it does is over
+  left: at => { at2('gift', at, { near: 8, fade: .5, rate: 1 }); at2('shine', at, { follow: true, loop: true, near: 5, gain: .5, wait: .4, rate: 1 }); }, faded(at) { more.unlit(at); at2('ash', at, { near: 5, gain: .7 }); }, unlit(at) { for (const v of voices) if (v.loop && v.at === at) cut(v, .15); }, over: () => play('ended'),
+  took(kind, at) { gone(at); play('taken'); const name = { stim: 'stim', twice: 'twice', hot: 'hot', ice: 'deepfreeze' }[kind]; if (name) play(name, { wait: .03 }); },
   // what hunts in the dark. Its clicks and steps are loud enough to find it by
   click: (at, z) => at2('click', at, { near: 7, gain: z.hidden ? 1 : .6, rate: (z.strong ? .78 : 1) * rand(.93, 1.07) }), step: (at, z) => { const run = z.act === 'dash'; at2('mstep', at, { near: 6, gain: run ? .9 : z.act === 'walk' && z.shown > 0 ? .8 : .55, rate: (z.strong ? .8 : 1) * rand(.93, 1.07) }); },
   cloak: (at, on, z) => at2(on ? 'cloakon' : 'cloakoff', at, { near: 6, gain: on ? .8 : 1, rate: (z.strong ? .84 : 1) * rand(.95, 1.05) }), wind: (at, z) => at2('windup', at, { follow: true, near: 9, fade: .5, gain: 1.15, rate: z.strong ? 1.1 : 1 }), dash: (at, z) => at2('dash', at, { follow: true, near: 7, rate: z.strong ? .85 : 1 }),

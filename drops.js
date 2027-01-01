@@ -9,7 +9,7 @@ import { space, clear as open, toward, reach, facing } from './shape.js';
 import { flare, spark, puff, rand, frosty } from './effects.js';
 import { rime } from './marks.js';
 import { glow, wave, view } from './film.js';
-import { field, arc, look } from './view.js';
+import { field, arc } from './view.js';
 import * as cold from './cold.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (v, a, b) => Math.min(b, Math.max(a, v)), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -69,7 +69,7 @@ class Drop {
   // kind: see KINDS. at: where somebody fell. icy: in pieces of ice
   start(kind, at, icy) {
     Object.assign(this, { act: 'comes', t: 0, left: LASTS, kind, icy, seed: rand(0, 9), trail: 0 }); this.from.copy(at); this.u.uInk.value.setRGB(...KINDS[kind].ink); this.u.uGone.value = 1; this.w.uRow.value = NAMES.length - 1 - NAMES.indexOf(kind);
-    this.body.visible = !!parts[kind]; if (parts[kind]) this.body.geometry = parts[kind]; this.lit.visible = !!parts[kind + '_lit']; if (this.lit.visible) this.lit.geometry = parts[kind + '_lit']; this.place(at); this.draw(0); if (kind === 'ice') cold.star(this); tell.left?.(this.pos, kind);
+    this.body.visible = !!parts[kind]; if (parts[kind]) this.body.geometry = parts[kind]; this.lit.visible = !!parts[kind + '_lit']; if (this.lit.visible) this.lit.geometry = parts[kind + '_lit']; this.place(at); this.draw(0); if (kind === 'ice') cold.star(this);
   }
   // Where it hangs: near where that one fell, in front of everything real and of the others that hang there.
   place(at) {
@@ -94,10 +94,10 @@ class Drop {
     } else if (this.act === 'here') { this.left -= dt; if ((this.trail -= dt) < 0 && !calm) { this.trail = rand(.1, .2); q.copy(this.pos).add(d1.set(rand(-1, 1), rand(-.8, .6), rand(-1, 1)).multiplyScalar(this.size * .55)); spark({ pos: q, v: d1.set(rand(-.04, .04), rand(.08, .22), rand(-.04, .04)).multiplyScalar(U), life: rand(.6, 1.2), fall: -.05 * U, drag: .6, long: .012, wide: rand(.0025, .005) * U, color: [c[0] * 2.4, c[1] * 2.4, c[2] * 2.4] }); } if (this.left <= 0) { this.act = 'goes'; this.t = 1; this.out = 0; tell.faded?.(this.pos); cold.loosen(this, .25); } }
     else { this.out += dt; gone.value = clamp(this.out / .9, 0, 1); for (let i = 0; i < (calm ? 1 : 2); i++) { q.copy(this.pos).add(d1.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(this.size * .4)); spark({ pos: q, v: d1.set(rand(-.1, .1), rand(-.25, .1), rand(-.1, .1)).multiplyScalar(U), life: rand(.4, .9), fall: .25 * U, drag: .8, long: .012, wide: rand(.003, .005) * U, color: i ? [.06, .05, .045] : [3.2, .9, .12] }); } if (this.out >= .9) { this.off(); return; } } this.draw(t);
   }
-  off() { this.act = 'off'; this.burst = 0; this.mesh.visible = this.tag.visible = false; cold.melt(this); }
+  off() { this.act = 'off'; this.burst = 0; this.mesh.visible = this.tag.visible = false; cold.melt(this); tell.unlit?.(this.pos); }
 }
 // Leaves something behind. Returns it, or null when there is no more room.
-export function leave(kind, at, icy = false) { if (!parts) return null; let d = slots.find(o => o.act === 'off'); if (!d) { d = slots.reduce((a, o) => o.left < a.left ? o : a); d.off(); } d.start(kind, at, icy); return d; }
+export function leave(kind, at, icy = false) { if (!parts) return null; let d = slots.find(o => o.act === 'off'); if (!d) { d = slots.reduce((a, o) => o.left < a.left ? o : a); d.off(); } d.start(kind, at, icy); tell.left?.(d.pos, kind); return d; }
 // The one right ahead in direction `dir` (length 1), or null. A generous one: nobody has to hit it exactly.
 export function aimed(dir) { let best = null, near = 1; for (const d of slots) { if (!d.shown || d.act === 'goes') continue; const l = d.now.length(), off = Math.acos(clamp(d.now.dot(dir) / l, -1, 1)) / ((d.size * .62) / l + .022); if (off < near) { near = off; best = d; } } return best; }
 // It has been shot. gun: where the light of it goes.
