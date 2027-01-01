@@ -37,8 +37,9 @@ export class Foe {
 }
 // Ends something that is frozen solid. What breaks makes others close to it colder.
 function crumble(f, dir = null) { cold.shatter(f, dir); f.crumbles?.(); const at = f.pos.clone(); f.gone(); f.broken = true; for (const o of foes) if (o !== f && o.alive && !o.doomed && o.pos.distanceTo(at) < cold.RULES.near * (f.size + o.size)) cold.chill(o, cold.RULES.spreads); }
-// Damage from a shot or a blast. Returns true when that is the end of it.
-const harm = (f, damage, at, part, dir = null) => { if (f.iced > 0) { crumble(f, dir); return true; } return f.hurt(damage * (1 + f.cold * cold.RULES.brittle), at, part); };
+// Damage from a shot or a blast. Returns true when that is the end of it. force: while `kills` is on, any hit does, and large ones take a lot more.
+export const force = { kills: false }, LARGE = 3;
+const harm = (f, damage, at, part, dir = null) => { if (f.iced > 0) { crumble(f, dir); return true; } if (force.kills) damage = f.strong || f.kind === 'heavy' ? damage * LARGE : Math.max(damage, f.full * 3); return f.hurt(damage * (1 + f.cold * cold.RULES.brittle), at, part); };
 
 // ---- the drone: painted hull, four fans, a sensor eye and lit emitters. Its pieces fly apart when it is destroyed.
 const MAX = 6, DRONE_R = .62, SIZE = 1.18, PARTS = ['body', 'arm0', 'arm1', 'arm2', 'arm3'];
@@ -193,7 +194,7 @@ function fly(n, dt, events) {
   if (n.trail < 0) { n.trail = .022; puff(n.position, .17, { v: V(0, .15, 0), life: rand(.5, .8), alpha: .36, ember: n.t < .12 ? 1.4 : 0, tint: [.5, .49, .47], from: .45 }); }
 }
 function kill(d, big = 1) { d.alive = false; d.mesh.position.copy(d.pos); d.mesh.visible = false; explode(d.pos, big, d); }
-// The airstrike: a missile comes down on every drone. `landed` runs as each one hits.
+// The airstrike: a missile comes down on every one of them. `landed` runs as each one hits, with the one it came for and whether a large one is done for.
 const missiles = [];
 export function airstrike(landed) {
   let n = 0; for (const d of foes) if (d.alive && !d.doomed) { if (!d.strong) d.doomed = 1; p.copy(d.pos); const a = p.clone().add(V(rand(-5, 5), 15, rand(-3, 3))).addScaledVector(p.clone().normalize(), 6); missiles.push({ d, t: -n * .13, life: .42, a, b: p.clone(), landed }); n++; }
@@ -257,7 +258,7 @@ export function step(dt, t, events) {
   for (let i = missiles.length; i--;) {
     const m = missiles[i]; m.t += dt; if (m.t < 0) continue; const k = m.t / m.life, d = m.d; if (d.alive) m.b.copy(d.pos); q.copy(m.a).lerp(m.b, Math.min(1, k * k * .35 + k * .65)); flare({ pos: q, size: 1.1, once: true, hold: true, color: [9, 5, 2] }); if (!m.was) m.was = q.clone();
     for (let j = 0; j < 3; j++) { s.copy(m.was).lerp(q, j / 3); puff(s, .5, { life: rand(.6, 1), alpha: .55, ember: 1.2, tint: [.4, .38, .36], from: .35 }); } spark({ pos: q, v: q.clone().sub(m.was).divideScalar(Math.max(dt, .004)).multiplyScalar(.3), life: .12, fall: 0, long: .09, wide: .03, color: [12, 7, 3] }); m.was.copy(q);
-    if (k >= 1) { missiles.splice(i, 1); if (d.alive) { if (d.doomed) { if (d.iced > 0) crumble(d); else { if (d.struck) explode(m.b, 1.1); d.die(1.3); } } else { explode(m.b, 1.3); d.hurt(400, m.b, 'blast'); } } m.landed?.(d); }
+    if (k >= 1) { let dead = false; missiles.splice(i, 1); if (d.alive) { if (d.doomed) { if (d.iced > 0) crumble(d); else { if (d.struck) explode(m.b, 1.1); d.die(1.3); } } else { explode(m.b, 1.3); dead = d.hurt(400, m.b, 'blast'); } } m.landed?.(d, dead); }
   }
   for (const w of pieces) if (w.visible) {
     w.v.y -= 6.5 * dt; w.v.multiplyScalar(Math.exp(-dt * .35)); w.position.addScaledVector(w.v, dt); keepOff(w.position, w.v, 1.6); if (shape.on && bounce(w.position, .1, n0)) { const into = w.v.dot(n0); if (into < 0) { if (into < -1.5) sparks(w.position, 5, 2.4, { life: .3, color: [7, 3.4, 1], push: n0.clone() }); w.v.addScaledVector(n0, -into * 1.35).multiplyScalar(.62); w.spin.multiplyScalar(.55); } } w.rotateX(w.spin.x * dt); w.rotateY(w.spin.y * dt); w.rotateZ(w.spin.z * dt); w.left -= dt; const k = w.left / w.life; w.heat.value = Math.max(0, k * 1.5 - .55); w.smoke -= dt;

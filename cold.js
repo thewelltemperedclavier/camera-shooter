@@ -94,6 +94,9 @@ export function shatter(f, dir = null) {
   flare({ pos: f.pos, size: big * .4, grow: 5, kind: 2, life: .28, ease: 2, color: [.9, 1.5, 1.9] }); flare({ pos: f.pos, size: big * 2.2, kind: 1, life: .12, color: [.9, 1.3, 1.7] }); gleam = { pos: f.pos.clone(), t: 0 };
 }
 let gleam = null;
+// A star of ice that hangs in the air on its own, half a unit of `f.mesh` from its middle to its tips (drops.js).
+export function star(f) { for (let i = 0; i < 17; i++) { const y = 1 - 2 * (i + .5) / 17, w = Math.sqrt(1 - y * y), t = i * 2.39996, long = i % 3 ? .36 : .5, thin = i % 3 ? .085 : .07; b.set(Math.cos(t) * w, y, Math.sin(t) * w); lump({ on: f, t: -.3 - i * .012, at: b.clone().multiplyScalar(long * .5), s: V(thin, long * .56, thin * rand(.7, 1.1)), q: new THREE.Quaternion().setFromUnitVectors(UP, b), tint: i % 4 ? CLEAR : WHITE, left: 99 }); } for (let i = 0; i < 2; i++) lump({ on: f, t: -.3, at: V(), s: V(.16, .17, .15), q: new THREE.Quaternion().setFromAxisAngle(b.set(1, i, 1).normalize(), i + .4), tint: WHITE, left: 99 }); }
+export const melt = settle, loosen = letGo;
 
 // ---- all the ice there is, once for every picture
 export function step(dt) {

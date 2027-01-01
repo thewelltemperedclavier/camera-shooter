@@ -31,5 +31,7 @@ export function earn(level, score, won, medal, first = 'clearing it the first ti
   if (medal > had.medal) { let m = 0; for (let i = had.medal; i < medal; i++) m += MEDAL[i]; had.medal = medal; sum += m; extra.push(`${m} for the ${['bronze', 'silver', 'gold'][medal - 1]} medal`); }
   coins += sum; keep('breach-coins', coins); keep('breach-prizes', prizes); return { sum, extra };
 }
+// Coins that were lying about.
+export function found(n) { coins += n; keep('breach-coins', coins); }
 // Best scores from before there were coins count too, once. rounds: level, score, won, medal of each.
 export function catchUp(rounds) { if (read('breach-coins', null) !== null) return; for (const r of rounds) if (r[1] || r[2]) earn(...r); keep('breach-coins', coins); }

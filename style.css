@@ -116,6 +116,7 @@ h1{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:ins
 #vital{position:absolute;left:calc(18px + var(--l));bottom:calc(20px + var(--b));display:flex;align-items:flex-end;gap:12px}
 #hpnum{font-size:46px;line-height:.8;font-weight:700;min-width:1.480em;font-variant-numeric:tabular-nums}
 #hp{width:87px;height:26px}#spare{width:34px;margin:-4px 0;filter:drop-shadow(0 1px 1px #000a)}#spare[hidden]{display:none}
+.gift{box-sizing:border-box;width:44px;height:44px;padding:7px;margin:-9px 0;visibility:hidden;background:url(art/btn_gifts.webp) 0 0/100% 200% no-repeat content-box}#hot{margin-left:-4px;background-position:0 100%}.gift.on{visibility:visible}
 #vital.low{color:#ff8d7f}
 .round{position:absolute;color:#fff;border-radius:50%;background:none;padding:0;display:grid;place-items:center;text-shadow:none}
 .round>*{grid-area:1/1;transition:transform .07s}.round.down>*{transform:scale(.93)}

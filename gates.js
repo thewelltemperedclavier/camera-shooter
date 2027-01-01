@@ -106,11 +106,13 @@ export function board(w, events, wait = -1) {
   return g;
 }
 // New boards on a window, for those that were torn off. wait: seconds until the first one. Gives back when the last one is on, or 0. Old
-// boards that lie about are used again once there are no others.
-export function renew(g, events, wait) {
+// boards that lie about are used again once there are no others. busy: some are still out there, and have to start all over.
+export function renew(g, events, wait, busy = false) {
   if (g.kind !== 'window') return 0; let n = 0; for (const s of g.spec) { if (s.l.gate === g && s.l.act === 'nailed') { s.l.hits = 0; continue; } const l = nail(g, ...s.o); if (!l) continue; s.l = l; l.wait = wait + n++ * .17 + rand(0, .03); l.events = events; }
-  g.planks = g.spec.map(s => s.l).filter(l => l.gate === g && l.act === 'nailed'); g.open = false; g.queue.length = 0; g.climbing = null; return n ? wait + n * .17 : 0;
+  g.planks = g.spec.map(s => s.l).filter(l => l.gate === g && l.act === 'nailed'); g.open = false; if (!busy) g.queue.length = 0; g.climbing = null; return n ? wait + n * .17 : 0;
 }
+// Has one of the windows lost a good part of its boards?
+export const torn = () => gates.some(g => g.kind === 'window' && g.nailed < g.spec.length * .65);
 // Does a shot this way go through a board? Then splinters fly, and this is where. from: how close it has to be, so that only boards before `far` count.
 const o1 = V(), w1 = V();
 export function nick(way, far = 1e9) {

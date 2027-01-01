@@ -8,6 +8,7 @@ import * as foes from './foes.js';
 import * as breach from './breach.js';
 import * as floor from './floor.js';
 import * as gates from './gates.js';
+import * as drops from './drops.js';
 import * as dead from './zombies.js';
 import * as cloaker from './cloaker.js';
 import * as splitter from './splitter.js';
@@ -33,7 +34,7 @@ const view = () => -world.yaw(), wrap = a => Math.atan2(Math.sin(a), Math.cos(a)
 export { gates as gatesForTests };
 export function load(extra, onProgress) {
   let p = 0; const say = v => { p = Math.max(p, v); onProgress(p); };
-  return loading ??= Promise.all([walls.load(say), foes.load(), breach.load(), dead.load(), cloaker.load(), splitter.load(), gates.load(), ...extra]).then(() => { state.loaded = true; }).catch(e => { loading = null; throw e; });
+  return loading ??= Promise.all([walls.load(say), foes.load(), breach.load(), dead.load(), cloaker.load(), splitter.load(), gates.load(), drops.load(), ...extra]).then(() => { state.loaded = true; }).catch(e => { loading = null; throw e; });
 }
 // level: from levels.js. keep: the same room as the last round, so its measurements still hold
 export function begin(level, e, say, keep) {
@@ -44,9 +45,9 @@ export function begin(level, e, say, keep) {
 export const left = () => state.level.length - state.time;
 export function end() { state.phase = 'off'; state.boss = null; walls.shape.on = false; mood.scan = -1; clear(); }
 let outIn = 0, darkFor = 0, blinkIn = 0;      // in the dark: seconds until the lights fail, until the flashlight is back, and until the lights flicker
-function clear() { breach.clear(); splitter.clear(); gates.clear(); floor.forget(); crowd = []; boarded = sunUp = false; sun = 0; wantDark = flicker = 0; wantNight = state.night = state.flash = 0; bolt = 9; outIn = darkFor = 0; blinkIn = 14; state.torch = 1; state.sonar = null; breach.night.uDawn.value = breach.night.uFlash.value = 0; dim(0); }
+function clear() { breach.clear(); splitter.clear(); gates.clear(); drops.clear(); floor.forget(); crowd = []; boarded = sunUp = false; sun = 0; wantDark = flicker = 0; wantNight = state.night = state.flash = 0; bolt = 9; outIn = darkFor = 0; blinkIn = 14; state.torch = 1; state.sonar = null; breach.night.uDawn.value = breach.night.uFlash.value = 0; dim(0); }
 // All of it drawn once out of sight, so nothing stutters the first time.
-export function rehearse(on) { if (on) world.rehearseRoom(); foes.rehearse(on); breach.rehearse(on); gates.rehearse(on); dead.rehearse(on); cloaker.rehearse(on); splitter.rehearse(on); if (!on) world.reset(); }
+export function rehearse(on) { if (on) world.rehearseRoom(); foes.rehearse(on); breach.rehearse(on); gates.rehearse(on); drops.rehearse(on); dead.rehearse(on); cloaker.rehearse(on); splitter.rehearse(on); if (!on) world.reset(); }
 
 // In front only: what is played in is the part of the room they have shown most of, near where they started. Returns how many of its 10 parts
 // are measured.
@@ -100,7 +101,7 @@ const HEAVY = { gait: 'shamble', strong: true, big: 1.24 };
 const LATE = { run: .8, splitter: .2, brute: 1.5, cloaker: .5, alpha: .3 }, crowdOf = come => { const l = []; for (const [kind, n] of Object.entries(come)) for (let i = 0; i < n; i++) l.push({ kind, when: (LATE[kind] ?? 0) + rand(0, 1.1) }); return l.sort((a, b) => a.when - b.when); };
 function nextWave() {
   const L = state.level, w = now = L.rounds?.(++state.wave) ?? L.waves[state.wave++]; crowd = crowdOf(w.come); state.size = state.left = crowd.length; state.force = w.force ?? 1; state.hard = L.rounds ? !!w.brute : state.wave === L.waves.length; waveFor = 0; pause = L.rounds ? ROUNDS.pause : WAVES.pause; comeIn = .3; done = false;
-  if (!gates.gates.length || w.hole === true || w.hole === 'few' && gates.gates.length < 2) { const windows = gates.gates.length; if (hole()) comeIn = windows ? .6 : .2; } Object.assign(dead.rules, { apart: w.apart ?? 1, most: w.most ?? 2, pace: w.pace ?? 1 }); if (state.wave > 1 && !L.dark && Math.random() < .6) lightning(.55); events.wave(state.wave, state.hard, w.word);
+  if (!gates.gates.length || w.hole === true || w.hole === 'few' && gates.gates.length < 2) { const windows = gates.gates.length; if (hole()) comeIn = windows ? .6 : .2; } Object.assign(dead.rules, { apart: w.apart ?? 1, most: w.most ?? 2, pace: w.pace ?? 1 }); if (L.rounds) drops.round(state.wave, state.size); if (state.wave > 1 && !L.dark && Math.random() < .6) lightning(.55); events.wave(state.wave, state.hard, w.word);
 }
 // Which way the next one comes: where few are waiting, and rather where the player looks.
 function gate() { let best = null, low = 99; for (const g of gates.gates) { const v = g.queue.length * 1.1 + Math.abs(wrap(Math.atan2(g.x, -g.z) - view())) * .35 + rand(0, 1.3); if (v < low) { low = v; best = g; } } return best; }
@@ -110,13 +111,17 @@ function send(o) {
   else if (hidden) { const a = fold(view() + rand(.45, 1.15) * (Math.random() < .5 ? -1 : 1), .4), d = Math.max(1.8, floor.wall(a) - .7), x = Math.sin(a) * d, y = -Math.cos(a) * d; z = dead.spawn({ ...as, inside: true, x, z: y, turn: Math.atan2(-x, -y) }); }      // nobody sees a cloaker come in: it is there all at once, and only its clicks and steps tell where
   else { const a = fold(view() + rand(-.8, .8), .4), d = Math.max(1.6, Math.min(3.4, floor.wall(a) - .7)), x = Math.sin(a) * d, y = -Math.cos(a) * d; z = dead.raise({ ...as, x, z: y, turn: Math.atan2(-x, -y) }); } if (z && strong) state.boss = z; return z;
 }
+// How many are still to be stopped in this round, and whether the windows need new boards.
+export const toCome = () => crowd.length + world.count(), torn = gates.torn;
+// New boards in the middle of a round. Gives back whoever was climbing in just then: they are thrown out again. A brute isn't, and keeps its window.
+export function mend() { const all = gates.gates.filter(g => g.kind === 'window' && !(g.climbing?.alive && g.climbing.strong)), out = all.map(g => g.climbing).filter(z => z?.alive); all.forEach((g, i) => gates.renew(g, events, .05 + i * .2, true)); for (const z of out) z.die(1.3); return out; }
 // The sun comes up over those who are left, and there is a rest: new boards on the windows, time to buy something, and then the next night.
 const REST = [[3.3, () => { const ready = Math.max(0, ...gates.gates.map((g, i) => gates.renew(g, events, .1 + i * .28))); if (ready) tell('New boards on your windows', 2200); }], [6.6, () => events.rest(state.wave + 1)], [6.9, () => { sunUp = false; wantNight = 1; boltIn = 7; events.nightfall(); }], [9.4, () => { state.rest = false; pause = .3; }]];
 function dawn() { state.rest = true; restFor = restAt = 0; wantNight = 0; sunUp = true; crowd = []; dead.sunrise(); state.left = 0; events.sunrise(state.wave); }
 function stepRest(dt) { restFor += dt; while (restAt < REST.length && restFor >= REST[restAt][0]) REST[restAt++][1](); }
 const strong = () => world.foes.find(f => f.alive && !f.doomed && f.strong);
 function stepWaves(dt) {
-  floor.step(dt); if (!boarded) { if (state.time > 1.25) shutters(); return; } const here = world.count(), { rounds, waves, dark, night } = state.level; state.left = crowd.length + here; if (state.over) return; const brute = rounds && here ? strong() ?? null : null; if (rounds && !(state.boss?.alive && state.boss.strong)) state.boss = brute; if (state.rest) { stepRest(dt); return; } waveFor += dt; if (dark && state.wave === waves.length && state.boss?.act === 'dying' && state.boss.t > .5) { powerBack(); return; }
+  floor.step(dt); if (!boarded) { if (state.time > 1.25) shutters(); return; } const here = world.count(), { rounds, waves, dark, night } = state.level; state.left = crowd.length + here; drops.hold(state.rest || !state.left); if (state.over) return; const brute = rounds && here ? strong() ?? null : null; if (rounds && !(state.boss?.alive && state.boss.strong)) state.boss = brute; if (state.rest) { stepRest(dt); return; } waveFor += dt; if (dark && state.wave === waves.length && state.boss?.act === 'dying' && state.boss.t > .5) { powerBack(); return; }
   if (crowd.length) { if ((comeIn -= dt) <= 0 && here < WAVES.most && send(crowd[0])) { crowd.shift(); comeIn = now.every * rand(.7, 1.3); } if (rounds) waveFor = 0; return; }
   if (state.wave && here && waveFor < (rounds ? brute ? ROUNDS.brutes : ROUNDS.longest : WAVES.longest)) { pause = rounds ? ROUNDS.pause : state.wave === waves.length ? 1.3 : WAVES.pause; return; }
   if (rounds && state.wave && !done) { done = true; events.cleared(state.wave); if (state.wave % night === 0) pause = 1.5; } if ((pause -= dt) > 0) return; if (rounds && state.wave && state.wave % night === 0 && !restAt) dawn(); else if (rounds || state.wave < waves.length) { restAt = 0; nextWave(); } else powerBack();

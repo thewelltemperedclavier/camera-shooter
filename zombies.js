@@ -3,7 +3,7 @@
 // and when and how many come is up to battle.js.
 import * as THREE from './vendor/three.module.js';
 import { stage, painted, picture, model, light, calm } from './scene.js';
-import { Foe, others } from './world.js';
+import { Foe, others, force } from './world.js';
 import { ground, way, height, thing, wall, floorAt } from './floor.js';
 import { puff, spark, flare, rand } from './effects.js';
 import { shade, glow, haze, HAZE_GLSL } from './film.js';
@@ -168,7 +168,7 @@ export class Zombie extends Foe {
     this.u.uSore.value = 1; const hard = Math.min(1.6, damage / 60) * (this.strong ? .35 : 1), away = Math.atan2(this.x, this.z), side = Math.sin(away - this.turn), front = -Math.cos(away - this.turn);      // the way the shot pushes, seen from its own front
     this.kickV.x += -front * hard * (part === 'head' ? 9 : 6) * (calm ? .5 : 1); this.kickV.z += (part.endsWith('L') ? -1 : part.endsWith('R') ? 1 : rand(-.6, .6)) * hard * 4; this.kickV.y += (part.endsWith('L') ? -1 : part.endsWith('R') ? 1 : rand(-.7, .7)) * hard * 6 + side * hard * 2; this.slow = Math.min(1, this.slow + hard * .55); const push = Math.min(1.5, damage * .006) * (blown ? 1.4 : 1) * (this.strong ? .3 : 1); this.vx += Math.sin(away) * push; this.vz += Math.cos(away) * push;
     if (this.hp > 0) { if (part in this.limb) { this.limb[part] -= damage; if (this.limb[part] <= 0) this.lose(part); } else if (blown && damage > 60 && Math.random() < .7) this.lose(Math.random() < .5 ? 'legL' : 'legR'); if (this.hp > 0) return false; }
-    if (part === 'head') this.lose('head'); this.die(blown ? 1.3 : 1); return true;
+    if (part === 'head') this.lose('head'); this.die(blown || force.kills ? 1.3 : 1); return true;
   }
   // An arm, a leg or the head comes off, in a burst of dust and cinders.
   lose(part) {
