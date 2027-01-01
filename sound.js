@@ -9,7 +9,7 @@ const clips = {}, voices = new Set(), rand = (a, b) => a + Math.random() * (b - 
 let ac = null, all, hands, around, daze;      // hands: the gun and what the player feels. around: the room, which steps back while the gun fires.
 
 const later = {}, once = name => (later[name] ??= load(name).catch(e => { later[name] = null; throw e; }));
-export const loadMore = () => once('sounds2'), loadHits = () => once('hits'), loadDead = () => once('sounds3'), loadCold = () => once('sounds4'), loadDark = () => once('sounds5'), loadShop = () => once('sounds6');      // the machines and the walls, bullets on different things, the night with the dead, the arc gun and the freeze gun, what hunts in the dark, and coins and upgrades
+export const loadMore = () => once('sounds2'), loadHits = () => once('hits'), loadDead = () => once('sounds3'), loadCold = () => once('sounds4'), loadDark = () => once('sounds5'), loadShop = () => once('sounds6'), loadRounds = () => once('sounds7');      // the machines and the walls, bullets on different things, the night with the dead, the arc gun and the freeze gun, what hunts in the dark, coins and upgrades, and a round survived
 export async function load(set_ = 'sounds') {
   const file = name => fetch(new URL('art/' + name + '?v=22', document.baseURI)).then(r => { if (!r.ok) throw new Error(name + ' ' + r.status); return r; });
   const [map, data] = await Promise.all([file(set_ + '.json').then(r => r.json()), file(set_ + '.mp3').then(r => r.arrayBuffer())]);
@@ -33,8 +33,11 @@ export function unlock() {
   }
   wake();
 }
-const wake = () => { if (ac && ac.state !== 'running') ac.resume()?.catch?.(() => {}); };      // iPhones pause the sound after a call or a look at another app
+let held = false; const wake = () => { if (ac && !held && ac.state !== 'running') ac.resume()?.catch?.(() => {}); };      // iPhones pause the sound after a call or a look at another app
 document.addEventListener('visibilitychange', () => { if (document.hidden) ac?.suspend()?.catch?.(() => {}); else wake(); }); addEventListener('pointerdown', wake, true);
+
+// Everything stands still while the game is paused.
+export function hold(on) { if (on === held) return; held = on; if (on) ac?.suspend()?.catch?.(() => {}); else wake(); }
 
 // ---- one sound
 const GLIDE = .05;      // seconds a setting takes to move, so nothing clicks. Only two steps ever wait in it.
@@ -129,7 +132,7 @@ export const more = {
   shatter: (at, big) => at2('shatter', at, { near: 9, fade: .5, rate: rand(.95, 1.05) * (big < .6 ? 1.18 : 1) }), clink(at, hard) { if (!ac || ac.currentTime - clinkAt < .045) return; clinkAt = ac.currentTime; at2('clink', at, { gain: Math.min(.9, .12 + hard * .1), rate: rand(.85, 1.25) }); },
   // the night with the dead
   nightfall() { play('dusk'); wind = play('night', { loop: true, wait: 1.2, gain: .001 }); if (wind) { wind.loud.a = wind.loud.b = .001; set(wind.loud, .75, ac.currentTime + 1.2, 3); } },
-  sunrise() { cut(wind, 2.5); wind = null; play('dawn', { wait: .25 }); }, wave: last => { play(last ? 'wavelast' : 'wave', { wait: .1 }); }, thunder: wait => { play(any('thunder', 2), { wait, pan: rand(-.5, .5), gain: rand(.6, 1), rate: rand(.9, 1.05) }); },
+  sunrise() { cut(wind, 2.5); wind = null; play('dawn', { wait: .25 }); }, wave: last => { play(last ? 'wavelast' : 'wave', { wait: .1 }); }, survived: () => { play('survived', { wait: .35 }); }, thunder: wait => { play(any('thunder', 2), { wait, pan: rand(-.5, .5), gain: rand(.6, 1), rate: rand(.9, 1.05) }); },
   nail: at => { at2('nail', at, { near: 7 }); at2('nail', at, { near: 7, wait: rand(.12, .16), gain: .55 }); }, knock: (at, broke) => { at2('bang', at, { near: 7, gain: rand(.75, 1.05) }); if (broke) at2('snap', at, { near: 7 }); }, plank: (at, hard) => at2('plank', at, { gain: Math.min(1, .35 + hard * .12), rate: rand(.88, 1.12) }),
   flesh: (at, skull) => at2(skull ? 'skull' : 'flesh', at, { near: 7 }), torn: at => at2('torn', at, { near: 6 }), burn(at, z) { if (z?.kind !== 'cloaker') at2('ash', at, { near: 5 }); }, claw: angle => play(any('claw', 3), { pan: Math.sin(angle) * .6 + .001 }),
   moan(at, z) { if (z.kind === 'cloaker' || !ac || ac.currentTime - moanAt < (z.strong ? .3 : .55)) return; moanAt = ac.currentTime; if (z.strong) at2('brute', at, { follow: true, near: 7, gain: .7, rate: rand(.82, .92) }); else at2('moan', at, { follow: true, gain: z.outside ? .6 : .9, rate: rand(.9, 1.1) * (z.size_ > 1 ? .96 : 1.04) }); },
@@ -163,6 +166,7 @@ export function hush(now = false) { if (!ac) return; for (const v of [...voices]
 export const ready = () => { play('radio'); };
 export function strike() { const v = play('jet', { from: .9 }); if (v) { v.loud.a = v.loud.b = v.g.gain.value = 0; set(v.loud, 1, ac.currentTime, .12); } }
 export const beep = () => { play('beep'); };
+export const record = () => { play('record'); };
 export const win = () => { play('win'); };
 export const lose = () => { play('lose'); };
 

@@ -2,11 +2,12 @@
 // result, the medals and the best scores all follow from this list. battle.js plays them.
 //
 // name, and note: what the start screen says about it.
-// best: under which name the phone keeps the best score. It stays the same for good, even if the level moves to another place in the list.
+// best: under which name the phone keeps the high score. It stays the same for good, even if the level moves to another place in the list.
+// was: the name before the level became another one. Whoever cleared it then has cleared it.
 // foes: what the result calls those that were stopped. ready: what is said when the room has been scanned. won: what the result says.
 // survive: points for getting through it. medals: points for bronze, silver and gold.
 //
-// A level has a plan or waves. With a plan:
+// A level has a plan, waves or rounds. With a plan:
 // length: seconds, after the scan of the room. hp: how much each machine takes.
 // plan: what happens when, in seconds. It is given what it can call for:
 //   wall(spread, size, then, time): a wall cracks for `time` seconds and bursts, at most about `spread` radians from where the player looks.
@@ -16,16 +17,34 @@
 //   lightsOut(on)
 // quiet: who comes when nobody is left and the next in the plan is still some way off.
 //
-// With waves, it is a night with the dead. The next wave comes when nobody is left of the last one, and after the last one the sun is up.
-// waves: come: how many of each: shamble, reach and drag are slow, run is fast, and the brute is large and hard to stop. every: seconds
-//   between two of them. hp: how much each takes (a rifle bullet takes 25, or 130 in the head). brute: how much the brute takes. apart: seconds between two of their
-//   strikes, whoever they come from. hole: a way
-//   in through a wall as well: true always, 'few' only where fewer than two windows were found.
+// With rounds, the dead come until the player goes down, and the best score is what counts.
+// rounds(n): who comes in round n, from 1 on. It gives back:
+//   come: how many of each: shamble, reach and drag are slow, run is fast, and the brute is large and hard to stop. every: seconds between
+//   two of them. hp: how much each takes (a rifle bullet takes 25, or 130 in the head). brute: how much a brute takes. apart: seconds
+//   between two of their strikes, whoever they come from. most: how many can strike at the same time. pace: how much faster they are than
+//   in the first round. force: how much harder they hit. hole: a way in through a wall as well: true always, 'few' only where fewer than
+//   two windows were found. word: what is said about it when it begins
+// night: after this many rounds the sun comes up. That is a rest: health is back, the windows are boarded up again, and upgrades can be
+//   bought. The first time counts as having cleared the level. dawn: points for each sunrise. each: points for a round, times its number.
+//   first: what the coins for that first time are for.
 //
-// With waves and `dark: true`, the power fails instead, the radar only looks now and then, and every wave can mix everything there is: the dead as above,
-// scout, dart, crawler (hp says how much they take), cloaker, which is hardly to be seen until it strikes, splitter, an armoured ball that breaks into
-// three small ones, and alpha, the leader of the cloakers.
+// With waves and `dark: true`, the power fails, the radar only looks now and then, and after the last wave the lights are back.
+// waves: a list of the same as above, and every wave can mix everything there is: the dead, scout, dart, crawler (hp of the level says how
+//   much they take), cloaker, which is hardly to be seen until it strikes, splitter, an armoured ball that breaks into three small ones,
+//   and alpha, the leader of the cloakers.
 // alpha: how much it takes. calls: who it calls for help, the first and the second time. When it is down the lights come back, and that is the win.
+
+// Round n with the dead. All of it grows slowly and without an end: how many, how fast, how hard to stop and how hard they hit. Every fifth
+// round brings a brute, two from round 20 on and three from round 30. The third, the eighth and so on are a pack of runners and nobody else.
+const mix = (n, fast) => { const run = Math.round(n * fast), slow = n - run, drag = Math.round(slow * .25), reach = Math.round(slow * .22); return { shamble: slow - drag - reach, reach, drag, run }; };
+function round(n) {
+  const k = n - 1, brute = n % 5 === 0, pack = n % 5 === 3, size = Math.min(40, Math.round(4 + k * 1.35 + k * k * .01)), hp = n < 16 ? 90 + 6 * k : 174 * 1.055 ** (n - 15), every = Math.max(.55, 1.9 * .955 ** k);
+  const all = { every, hp, apart: Math.max(.42, 1.8 * .945 ** k), most: n < 11 ? 2 : n < 21 ? 3 : 4, pace: Math.min(1.45, 1 + .018 * k), force: Math.min(2, 1 + .03 * Math.max(0, n - 8)), hole: n % 5 === 4 || n > 1 && 'few' };
+  if (pack) return { ...all, come: { run: Math.round(size * .9) }, hp: hp * .6, every: every * .65, word: 'They run' };
+  const fast = n < 4 ? 0 : Math.min(.8, .1 + .04 * (n - 2)); if (!brute) return { ...all, come: mix(size, fast) };
+  const big = n < 20 ? 1 : n < 30 ? 2 : 3; return { ...all, apart: all.apart * 1.5, come: { ...mix(Math.round(size * .55), fast), brute: big }, brute: 450 + 45 * n, word: big > 1 ? `${big === 2 ? 'Two' : 'Three'} brutes` : 'A brute is coming' };
+}
+
 export const LEVELS = [
   {
     name: 'First Contact', note: 'Machines break in through your walls', foes: 'Machines', ready: 'Room mapped. They are coming through the walls', won: 'You survived First Contact', best: 'camera-shooter-best-2',      // it was the second level until version 14
@@ -47,16 +66,8 @@ export const LEVELS = [
     quiet: ({ scouts, darts }) => Math.random() < .55 ? scouts(2) : darts(3),
   },
   {
-    name: 'Infestation', note: 'The dead climb in through your windows', best: 'breach-best-infestation', foes: 'Zombies', ready: 'Room mapped. Night is falling', won: 'You made it to sunrise',
-    survive: 1000, medals: [4000, 8000, 13000],
-    waves: [
-      { come: { shamble: 2, reach: 1 }, every: 1.7, hp: 90, apart: 1.7 },
-      { come: { shamble: 3, reach: 1, drag: 1 }, every: 1.6, hp: 100, apart: 1.5, hole: 'few' },
-      { come: { shamble: 3, drag: 1, run: 2 }, every: 1.5, hp: 110, apart: 1.3 },
-      { come: { shamble: 3, reach: 1, run: 3 }, every: 1.4, hp: 120, apart: 1.1, hole: true },
-      { come: { shamble: 2, drag: 2, run: 5 }, every: 1.2, hp: 125, apart: .95 },
-      { come: { shamble: 2, run: 4, brute: 1 }, every: 1.4, hp: 130, apart: .9, brute: 1100 },
-    ],
+    name: 'Infestation', note: 'Round after round of zombies', best: 'breach-best-endless', was: 'breach-best-infestation', foes: 'Zombies', ready: 'Room mapped. Night is falling', first: 'your first sunrise',
+    medals: [10000, 30000, 60000], night: 5, dawn: 1000, each: 100, rounds: round,
   },
   {
     name: 'Blackout', note: 'Hunt in the dark by flashlight and sound', best: 'breach-best-blackout', foes: 'Enemies', ready: 'Room mapped. The lights are failing', won: 'You brought the lights back', dark: true,

@@ -73,7 +73,7 @@ function fix(l) { const g = l.gate; l.p.copy(g.pos).addScaledVector(g.side, l.at
 // ---- the gates
 export const gates = [];
 class Gate {
-  constructor(kind, q, pos, sill, w, h) { const U = ground.unit; Object.assign(this, { kind, q, pos, n: q.n, side: q.side, high: q.high, w, h, sill, x: pos.x / U, z: pos.z / U, nx: q.n.x, nz: q.n.z, wide: w / U, tall: h / U, open: false, queue: [], climbing: null, planks: [], seed: rand(0, 9) }); const l = Math.hypot(this.nx, this.nz) || 1; this.nx /= l; this.nz /= l; this.turn = Math.atan2(this.nx, this.nz); this.sx = this.nz; this.sz = -this.nx; }
+  constructor(kind, q, pos, sill, w, h) { const U = ground.unit; Object.assign(this, { kind, q, pos, n: q.n, side: q.side, high: q.high, w, h, sill, x: pos.x / U, z: pos.z / U, nx: q.n.x, nz: q.n.z, wide: w / U, tall: h / U, open: false, queue: [], climbing: null, planks: [], spec: [], seed: rand(0, 9) }); const l = Math.hypot(this.nx, this.nz) || 1; this.nx /= l; this.nz /= l; this.turn = Math.atan2(this.nx, this.nz); this.sx = this.nz; this.sz = -this.nx; }
   get room() { return this.wide > .5 ? 2 : 1; }      // how many can stand at it side by side
   get nailed() { return this.planks.filter(l => l.act === 'nailed').length; }
   // A blow from outside, by somebody this far along the opening (real metres) and about this high above the floor.
@@ -100,10 +100,16 @@ export function board(w, events, wait = -1) {
   // what is left of a larger window round it is boarded up as well, for good
   const more = (x, y, wide, high) => { if (wide < .16 || high < .16) return; const n = clamp(Math.round(high / .3), 1, 6); for (let i = 0; i < n; i++) nail(g, x * U + rand(-.03, .03) * U, (y - high / 2 + (i + .5) / n * high) * U, .04 + (i % 2) * .008, wide + rand(.06, .16), rand(.115, .165), rand(.02, .028), rand(-.06, .06) / Math.max(1, wide), 'frame'); };
   const l = Math.min(2.2, o.left / U), r = Math.min(2.2, o.right / U), under = o.below / U, over = Math.min(.9, o.above / U); more(-W - l / 2, 0, l, H * 2); more(W + r / 2, 0, r, H * 2); more((r - l) / 2, -H - under / 2, W * 2 + l + r, under); more((r - l) / 2, H + over / 2, W * 2 + l + r, over);
-  const N = clamp(Math.round(H * 2 / .235), 3, 7); for (let i = 0; i < N; i++) { const l = nail(g, rand(-.05, .05) * U, (-H + (i + .5) / N * H * 2 + rand(-.025, .025)) * U, .055 + (i % 2) * .008, W * 2 + rand(.22, .42), rand(.115, .165), rand(.02, .028), rand(-.075, .075) * (i % 3 ? 1 : 1.9)); if (l) g.planks.push(l); }
-  if (H > .5 && W > .4) { const l = nail(g, 0, rand(-.1, .1) * U, .088, Math.min(Math.hypot(W, H) * 2, W * 2.5) * .92, .125, .024, (Math.random() < .5 ? -1 : 1) * Math.min(.62, Math.atan(H / W) * .8)); if (l) g.planks.push(l); }
+  const N = clamp(Math.round(H * 2 / .235), 3, 7); const on = (...o) => { const l = nail(g, ...o); if (l) { g.planks.push(l); g.spec.push({ o, l }); } }; for (let i = 0; i < N; i++) on(rand(-.05, .05) * U, (-H + (i + .5) / N * H * 2 + rand(-.025, .025)) * U, .055 + (i % 2) * .008, W * 2 + rand(.22, .42), rand(.115, .165), rand(.02, .028), rand(-.075, .075) * (i % 3 ? 1 : 1.9));
+  if (H > .5 && W > .4) on(0, rand(-.1, .1) * U, .088, Math.min(Math.hypot(W, H) * 2, W * 2.5) * .92, .125, .024, (Math.random() < .5 ? -1 : 1) * Math.min(.62, Math.atan(H / W) * .8));
   g.ready = 0; if (wait >= 0) { const its = list.filter(l => l.gate === g && l.act !== 'off'), rest = its.filter(l => l.turn < 1.5 && !(l.act === 'frame' && l.at.z < .02 * U)).sort((p, q) => p.at.y - q.at.y || p.at.x - q.at.x), gap = Math.min(.16, 2.3 / rest.length); for (const l of its) l.wait = wait + .001; rest.sort((p, q) => g.planks.indexOf(p) - g.planks.indexOf(q)).forEach((l, i) => { l.wait = wait + .16 + i * gap + rand(0, .03); l.events = events; }); g.ready = wait + .3 + rest.length * gap; }
   return g;
+}
+// New boards on a window, for those that were torn off. wait: seconds until the first one. Gives back when the last one is on, or 0. Old
+// boards that lie about are used again once there are no others.
+export function renew(g, events, wait) {
+  if (g.kind !== 'window') return 0; let n = 0; for (const s of g.spec) { if (s.l.gate === g && s.l.act === 'nailed') { s.l.hits = 0; continue; } const l = nail(g, ...s.o); if (!l) continue; s.l = l; l.wait = wait + n++ * .17 + rand(0, .03); l.events = events; }
+  g.planks = g.spec.map(s => s.l).filter(l => l.gate === g && l.act === 'nailed'); g.open = false; g.queue.length = 0; g.climbing = null; return n ? wait + n * .17 : 0;
 }
 // Does a shot this way go through a board? Then splinters fly, and this is where. from: how close it has to be, so that only boards before `far` count.
 const o1 = V(), w1 = V();
@@ -114,7 +120,7 @@ export function nick(way, far = 1e9) {
 // A hole in a wall, low enough to get through. `then(gate)` runs when it is open.
 export function dig(turn, spread, events, then, time = 2.8) {
   const U = ground.unit, half = .8, at = find(turn, spread, half * U, to => { const D = Math.max(1.2, wall(to)), up = Math.random() < .7 ? rand(.86, 1) : rand(1, 1.5); return Math.atan2(up - ground.eye, D); }); if (!at) return null;
-  const q = begin(at, half * U, events, null, time, { night: true }), sill = Math.max(0, (q.pos.y - ground.y) / U - half * .93), g = new Gate('hole', q, q.pos, sill, half * U * .8, half * U * .9); q.then = () => { g.open = true; then?.(g); }; gates.push(g); while (gates.length > 3) gates.shift(); return g;
+  const q = begin(at, half * U, events, null, time, { night: true }), sill = Math.max(0, (q.pos.y - ground.y) / U - half * .93), g = new Gate('hole', q, q.pos, sill, half * U * .8, half * U * .9); q.then = () => { g.open = true; then?.(g); }; gates.push(g); return g;
 }
 export function clear() { gates.length = 0; for (const l of list) { l.act = 'off'; l.wait = 0; l.gate = l.events = null; } if (wood) { wood.visible = false; wood.userData.set = false; } }
 

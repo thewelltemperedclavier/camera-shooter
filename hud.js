@@ -89,11 +89,11 @@ function boss(b, W, H, t) {
   if (!open) return; b.coreAt(p); onScreen(p, p); if (p.z < 0) return; const r = Math.max(20, .42 / p.z / view.y / 2 * H) * (calm ? 1 : 1 + .06 * Math.sin(t * 11)); put(FRAME, p.x * W, (1 - p.y) * H, r, r, Math.PI / 4, r * .5, 0, INK.amber);
 }
 
-// The dead of this wave: a stroke for each, faint once it has been stopped.
+// Those of this wave or round: a stroke for each, faint once it has been stopped. More than 20 stand in two rows.
 let fell = 9, stood = 0;
 function tally(s, W, dt) {
-  const y = at.status.y - at.status.h / 2 + (s.words ? 31 : 11), gap = Math.min(10, 150 / s.size); if (s.left < stood) fell = 0; stood = s.left; fell += dt;
-  for (let i = 0; i < s.size; i++) { const on = i < s.left, now = i === s.left && fell < .5 && !calm, k = now ? 1 + 1.4 * (1 - fell / .5) : 1; put(BAR, W / 2 + (i - (s.size - 1) / 2) * gap, y, 1.7 * k, (on ? 7 : 5) * k, .14, 0, 0, now ? INK.amber : s.last ? INK.harm : INK.white, on ? .95 : now ? 1 - fell : .26); }
+  const rows = s.size > 20 ? 2 : 1, each = Math.ceil(s.size / rows), y = at.status.y - at.status.h / 2 + (s.words ? 31 : 11), gap = Math.min(10, 190 / each); if (s.left < stood) fell = 0; stood = s.left; fell += dt;
+  for (let i = 0; i < s.size; i++) { const on = i < s.left, now = i === s.left && fell < .5 && !calm, k = now ? 1 + 1.4 * (1 - fell / .5) : 1, r = i / each | 0, many = r ? s.size - each : each; put(BAR, W / 2 + (i - r * each - (many - 1) / 2) * gap, y + r * 15, 1.7 * k, (on ? 7 : 5) * k / rows ** .3, .14, 0, 0, now ? INK.amber : s.last ? INK.harm : INK.white, on ? .95 : now ? 1 - fell : .26); }
 }
 // s: see game.js, `display`
 const soft = {}; let kick = 0; function ease(k, on, dt) { const to = on ? 1 : 0, v = soft[k] ?? to; return soft[k] = v + (to - v) * (1 - Math.exp(-dt * (to > v ? 30 : 13))); }

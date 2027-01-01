@@ -63,15 +63,26 @@
   <div id="radar"></div>
   <div id="guns" class="guns" role="group" aria-label="Change gun"></div>
   <div id="time"></div>
+  <p id="call" aria-hidden="true"><b></b><span></span></p>
   <p id="status"></p>
-  <div id="score"><strong id="pts">0</strong><span id="chain"><b></b><i></i></span></div>
-  <button id="quit" aria-label="Stop and exit"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+  <div id="score"><strong id="pts">0</strong><small id="goal"></small><span id="chain"><b></b><i></i></span></div>
+  <button id="quit" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg></button>
   <div id="vital"><strong id="hpnum">100</strong><div id="hp" role="img" aria-label="Health"></div><i id="spare" class="gear" style="--u:2" role="img" aria-label="Second chance ready" hidden></i></div>
   <button id="strike" class="round" aria-label="Airstrike" disabled><i></i></button>
   <button id="aim" class="round" aria-label="Aim"><svg viewBox="0 0 60 60"><circle cx="30" cy="30" r="17"/><path class="fat" d="M5 30h11M44 30h11M30 44v11"/><path d="M16 30h8M36 30h8M30 5v19M30 36v8M27 38.500h6M27.500 42h5M20 28.500v3M40 28.500v3"/><circle class="dot" cx="30" cy="30" r="2"/></svg></button>
   <button id="reload" class="round" aria-label="Reload"><i></i></button>
   <button id="fire" class="round" aria-label="Fire"><i></i></button>
 </div>
+<section id="pause" role="dialog" aria-labelledby="held">
+  <div>
+    <h2 id="held"></h2>
+    <p id="sofar"></p>
+  </div>
+  <div class="go">
+    <button id="resume" class="big">Keep playing</button>
+    <button id="end"></button>
+  </div>
+</section>
 <section id="shop" role="dialog" aria-labelledby="shoptitle" hidden>
   <header><h2 id="shoptitle"></h2><p id="purse"><i class="coin"></i><span></span></p><button id="leave" class="big"></button></header>
   <div id="cards"></div>

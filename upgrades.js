@@ -4,7 +4,7 @@ const pct = x => Math.round(x * 100) + '%';
 export const LIST = [
   { id: 'armor', name: 'Body armor', has: [100, 120, 140, 160], says: v => `${v} health` },
   { id: 'stim', name: 'Stim shot', has: [{ after: 4, rate: 18 }, { after: 3, rate: 24 }, { after: 2, rate: 32 }, { after: 1, rate: 42 }], says: v => `Heals after ${v.after} second${v.after === 1 ? '' : 's'}` },      // after: seconds without a hit. rate: health a second from then on
-  { id: 'chance', name: 'Second chance', has: [0, 40, 70, 100], says: v => `Get up once a round with ${v} health` },
+  { id: 'chance', name: 'Second chance', has: [0, 40, 70, 100], says: v => `Get up once with ${v} health` },      // and once more after each sunrise
   { id: 'light', name: 'Flashlight', has: [1, 1.15, 1.3, 1.45], says: v => `${pct(v - 1)} wider and brighter` },
   { id: 'rounds', name: 'Heavy rounds', has: [1, 1.15, 1.3, 1.5], says: v => `${pct(v - 1)} more damage with every gun` },
   { id: 'mags', name: 'Big magazines', has: [1, 1.25, 1.5, 2], says: v => v === 2 ? 'Twice the rounds in every gun' : `${pct(v - 1)} more rounds in every gun` },
@@ -23,10 +23,11 @@ export const step = u => Math.max(0, Math.min(STEPS, own[u.id] | 0)), price = u 
 export const value = id => { const u = LIST.find(x => x.id === id); return u.has[step(u)]; };
 export const canBuy = () => LIST.some(u => price(u) <= coins);
 export function buy(u) { const p = price(u); if (!(p <= coins)) return false; coins -= p; own[u.id] = step(u) + 1; keep('breach-coins', coins); keep('breach-upgrades', own); return true; }
-// The coins of a round. medal: how many medals the score reached, 0 to 3. Gives back how many, and what they are for besides the points.
-export function earn(level, score, won, medal) {
+// The coins for a score. medal: how many medals it reached, 0 to 3. first: what clearing the level the first time is called. Gives back
+// how many, and what they are for besides the points.
+export function earn(level, score, won, medal, first = 'clearing it the first time') {
   const extra = [], had = prizes[level] ??= { won: false, medal: 0 }; let sum = Math.round(score / PER);
-  if (won && !had.won) { had.won = true; sum += FIRST; extra.push(`${FIRST} for clearing it the first time`); }
+  if (won && !had.won) { had.won = true; sum += FIRST; extra.push(`${FIRST} for ${first}`); }
   if (medal > had.medal) { let m = 0; for (let i = had.medal; i < medal; i++) m += MEDAL[i]; had.medal = medal; sum += m; extra.push(`${m} for the ${['bronze', 'silver', 'gold'][medal - 1]} medal`); }
   coins += sum; keep('breach-coins', coins); keep('breach-prizes', prizes); return { sum, extra };
 }

@@ -15,7 +15,7 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), PI = Math.PI, cla
 // ---- Rules, easy to change. Distances in real metres, times in seconds
 const SLOTS = 9, grow = () => clamp(ground.eye * .665, .92, 1.08);      // how many there can be at once, and how large they are next to real people: their heads come to about the height of the phone
 const REACH = 1.12, CRAWL_REACH = 1.3, CLOSE = .92;          // how close they come to strike, on their feet and on the floor, and how close the others can push them
-export const rules = { most: 2, apart: 1.5 };                // how many can be striking at the same time, and seconds between two strikes. The player can't step back, so battle.js sets this wave by wave
+export const rules = { most: 2, apart: 1.5, pace: 1 };      // how many can be striking at the same time, seconds between two strikes, and how much faster than usual they are. The player can't step back, so battle.js sets this wave by wave
 const PARTS = { head: 1, neck: 1, torso: 1, armL: .55, armR: .55, legL: .6, legR: .6, blast: 1 };      // what a hit there takes off them, next to one in the body
 const LIMB = { arm: 42, leg: 50 }, TOUGH = 6;                // this much, and it comes off; that many times as much for a strong one
 // how they get about: movement, metres a second, how much their arms reach out
@@ -91,7 +91,7 @@ export class Zombie extends Foe {
   // embers showing through its skin }
   start(o) {
     cold.warm(this); const look = this.look = this.pick(o); this.mesh.geometry = look.geometry; const m = this.mesh.material; m.map = look.color; m.normalMap = look.bumps; this.gait = GAITS[o.gait ?? 'shamble'];
-    Object.assign(this, { alive: true, doomed: 0, hp: o.hp ?? 130, full: o.hp ?? 130, x: o.x, z: o.z, turn: o.turn ?? 0, y: o.y ?? 0, size_: grow() * rand(.96, 1.05) * (o.big ?? 1), strong: !!o.strong, act: 'walk', t: 0, went: 0, hot: false, part: null, vy: 0, vx: 0, vz: 0, tip_: 0, since: 0, s: 0, lean: rand(-.09, .12), tilt: rand(-.3, .3), jaw: .2, jawTo: .2, moan: rand(1, 4), kick: V(), kickV: V(), slow: 0, sore: 0, swung: 0, gate: null, pace: rand(.88, 1.14), arms: this.gait.arms * rand(.5, 1.3), armsAt: rand(0, 1.7), seed: rand(0, 100), foot: 0 });
+    Object.assign(this, { alive: true, doomed: 0, hp: o.hp ?? 130, full: o.hp ?? 130, x: o.x, z: o.z, turn: o.turn ?? 0, y: o.y ?? 0, size_: grow() * rand(.96, 1.05) * (o.big ?? 1), strong: !!o.strong, act: 'walk', t: 0, went: 0, hot: false, part: null, vy: 0, vx: 0, vz: 0, tip_: 0, since: 0, s: 0, lean: rand(-.09, .12), tilt: rand(-.3, .3), jaw: .2, jawTo: .2, moan: rand(1, 4), kick: V(), kickV: V(), slow: 0, sore: 0, swung: 0, gate: null, pace: rand(.88, 1.14) * rules.pace, arms: this.gait.arms * rand(.5, 1.3), armsAt: rand(0, 1.7), seed: rand(0, 100), foot: 0 });
     const more = o.strong ? TOUGH : 1; this.limb = { armL: LIMB.arm * more, armR: LIMB.arm * more, legL: LIMB.leg * more, legR: LIMB.leg * more }; this.name = o.strong ? 'Brute' : 'Zombie'; this.u.uEmber.value = o.strong ? 1 : 0; this.lost = {}; this.u.uWounds.value = 0; this.u.uGone.value = this.u.uSore.value = this.u.uVeil.value = 0; this.floor = this.lift = this.stride = this.reach = this.heed = this.off = undefined; this.low = this.outside = this.thud = this.burns = false; this.lies = 0; this.u.uTint.value.setRGB(rand(.86, 1.08), rand(.88, 1.05), rand(.86, 1.04)); if (o.strong) this.u.uTint.value.multiplyScalar(.62); this.wounds = 0; this.layers.length = 0; this.play(this.gait.clip, { at: rand(0, 2), fade: 0 }); this.mesh.visible = true; return this;
   }
   pick(o) { return looks[o.look ?? Math.floor(rand(0, looks.length))]; }
@@ -227,10 +227,10 @@ export class Zombie extends Foe {
     let h = 9; for (const k of [.62, .78, .92]) h = Math.min(h, thing(g.x + g.nx * k + g.sx * this.s, g.z + g.nz * k + g.sz * this.s)); this.land = h > .25 && h < 1.15 ? h : 0;
   }
   bang(dt) {
-    const g = this.gate; this.reach = 0; this.u.uVeil.value = clamp((-this.in - .35) / 2.3) * .88; this.turn += wrap(g.turn - this.turn) * (1 - Math.exp(-dt * 6)); if (g.open) { this.act = 'come'; return; } this.beat -= dt; if (this.beat < 0) { this.beat = rand(.75, 1.25) / (this.strong ? 2 : 1); this.jawTo = rand(.35, .7); g.hit(this.s, Math.max(g.sill + .15, 1.25 + rand(-.45, .45)), tell); if (this.strong) g.hit(this.s, g.sill + rand(.2, 1), tell); }
+    const g = this.gate; this.reach = 0; this.u.uVeil.value = clamp((-this.in - .35) / 2.3) * .88; this.turn += wrap(g.turn - this.turn) * (1 - Math.exp(-dt * 6)); if (g.open) { this.act = 'come'; return; } this.beat -= dt; if (this.beat < 0) { this.beat = rand(.75, 1.25) / (this.strong ? 2 : 1) / rules.pace; this.jawTo = rand(.35, .7); g.hit(this.s, Math.max(g.sill + .15, 1.25 + rand(-.45, .45)), tell); if (this.strong) g.hit(this.s, g.sill + rand(.2, 1), tell); }
   }
   climb(dt) {
-    const g = this.gate, quick = this.gait.quick ?? 1, k = Math.min(1, this.t * quick / 1.95), mid = g.sill + .27, end = this.land + .44 * this.size_, up = smooth(k / .46), down = smooth((k - .52) / .42), u = this.u0 + (.66 - this.u0) * (.35 * k + .65 * smooth((k - .08) / .86)); this.reach = 0; this.turn += wrap(g.turn - this.turn) * (1 - Math.exp(-dt * 8)); const goes = this.low || this.hp > 0; if (goes) this.at_(u);
+    const g = this.gate, quick = (this.gait.quick ?? 1) * rules.pace, k = Math.min(1, this.t * quick / 1.95), mid = g.sill + .27, end = this.land + .44 * this.size_, up = smooth(k / .46), down = smooth((k - .52) / .42), u = this.u0 + (.66 - this.u0) * (.35 * k + .65 * smooth((k - .08) / .86)); this.reach = 0; this.turn += wrap(g.turn - this.turn) * (1 - Math.exp(-dt * 8)); const goes = this.low || this.hp > 0; if (goes) this.at_(u);
     this.hips = k < .5 ? this.y0 + (Math.max(mid, this.y0 * .8) - this.y0) * up : mid + (end - mid) * down * down; this.tip_ = -.42 * Math.sin(PI * clamp(k / .42)) + .62 * Math.sin(PI * clamp((k - .44) / .5)); this.u.uVeil.value = clamp((-u - .35) / 2.3) * .88; if (u > -.12) this.outside = false; this.now.speed = 1.2 * quick;
     if (k >= 1) { this.y = Math.max(0, this.hips - this.at[1] * this.size_); g.left(this); this.gate = null; this.outside = false; this.tip_ = 0; this.u.uVeil.value = 0; tell.thud?.(this.pos, this); if (this.land) { this.act = 'cross'; this.t = 0; } else this.stands(); }
   }
@@ -238,7 +238,7 @@ export class Zombie extends Foe {
   swipe(dt, t, far) {
     this.reach = 0; const facing = Math.atan2(-this.x, -this.z), hit = this.low ? .62 : .68; this.turn += clamp(wrap(facing - this.turn), -2 * dt, 2 * dt); if (this.low) { const n = smooth(Math.min(1, this.t / .5)) * (1 - smooth((this.t - .75) / .5)); this.now.speed = .2; this.tip_ = -.5 * n; }
     if (!this.landed && this.t > hit) { this.landed = true; if (far < (this.low ? CRAWL_REACH : REACH) + .45) tell.struck?.(Math.atan2(-this.x, -this.z), this.strong ? 'maul' : 'claw'); } if (this.t > .95) this.hot = false;
-    if (this.low ? this.t > 1.3 : this.over) { this.act = 'walk'; this.t = 0; this.tip_ = 0; this.swung = rand(.35, 1.1); }
+    if (this.low ? this.t > 1.3 : this.over) { this.act = 'walk'; this.t = 0; this.tip_ = 0; this.swung = this.strong ? rand(1.1, 1.9) : rand(.35, 1.1); }
   }
   // Out of ash and embers, up from the floor.
   rise(dt) {
