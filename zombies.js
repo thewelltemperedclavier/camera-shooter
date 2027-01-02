@@ -61,6 +61,7 @@ const Q = new Float32Array(4); function euler(x, y, z) { const a = Math.sin(x / 
 
 // ---- where they can be hit: from one bone to another (or a mark), how thick, and what it is called
 const HITS = () => [[B.head, 'top', .108, 'head'], [B.neck, B.head, .08, 'neck'], [B.chest, B.neck, .175, 'torso'], [B.hips, B.chest, .165, 'torso'], [B.armL, B.foreL, .062, 'armL'], [B.foreL, 'tipL', .055, 'armL'], [B.armR, B.foreR, .062, 'armR'], [B.foreR, 'tipR', .055, 'armR'], [B.thighL, B.shinL, .09, 'legL'], [B.shinL, B.footL, .068, 'legL'], [B.thighR, B.shinR, .09, 'legR'], [B.shinR, B.footR, .068, 'legR']];
+const SPOTS = [0, 1, 2, 2, 2, 3, 3, 3, 4, 5, 6, 7, 8, 9, 10, 11];      // which of those ice grows on, and how often
 let HIT = null; const OF = { head: () => B.head, neck: () => B.neck, torso: () => B.chest, armL: () => B.foreL, armR: () => B.foreR, legL: () => B.shinL, legR: () => B.shinR };
 
 // ---- how they look: painted cloth and skin, burnt where they were hit, and at the end they burn away to ash
@@ -161,7 +162,9 @@ export class Zombie extends Foe {
   eyes(U) { for (const k of ['eyeL', 'eyeR']) { this.place(B.head, this.look.mark[k], p); this.out(p); const l = p.length(), near = clamp(l / U * .34, .42, 1); p.multiplyScalar(1 - .05 * U / l); const z = .036 * U * (this.hot ? 1.2 : 1) * near, g = (.8 + .2 * Math.sin(this.seed + this.t * 7)) * (this.hot ? 1.4 : 1); flare({ pos: p, size: z, once: true, hold: true, color: [1.35 * g, .36 * g, .03] }); flare({ pos: p, size: z * 3.6, once: true, hold: true, color: [.1 * g, .024 * g, .002] }); } }
 
   // ---- frozen, or with a shock running through it (cold.js)
-  point(out) { const b = Math.floor(rand(0, 23)) * 3; return this.out(out.set(this.at[b] + rand(-.1, .1), this.at[b + 1] + rand(-.12, .12), this.at[b + 2] + rand(-.1, .1))); }
+  point(out) {      // some place on its skin
+    let s, n = 9; do s = HIT[SPOTS[Math.floor(rand(0, SPOTS.length))]]; while (this.lost[s[3]] && --n); const at = this.at, [b, e, r] = s, j = b * 3, k = Math.random(), E = e === 'top' ? this.top : e === 'tipL' ? this.tip.L : e === 'tipR' ? this.tip.R : q.fromArray(at, e * 3); out.set(at[j] + (E.x - at[j]) * k, at[j + 1] + (E.y - at[j + 1]) * k, at[j + 2] + (E.z - at[j + 2]) * k); const x = rand(-1, 1), y = rand(-1, 1), z = rand(-1, 1), l = r * rand(.5, 1) / (Math.hypot(x, y, z) || 1); out.x += x * l; out.y += y * l; out.z += z * l; return this.out(out);
+  }
   jolt(share) { this.kickV.x += rand(-9, 4) * share; this.kickV.y += rand(-9, 9) * share; this.kickV.z += rand(-8, 8) * share; this.jawTo = .75; }
   crumbles() { if (this.gate) this.gate.left?.(this); }
 
