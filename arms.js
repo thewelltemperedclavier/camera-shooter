@@ -19,10 +19,10 @@ export const ARMS = [
   { id: 'freezer', name: 'Freeze gun', ink: '#a5ecff', note: 'Freeze them solid, then shatter them', mag: 24, low: 6, gap: 150, reload: 2200, body: 9, head: 14, zoom: 1.6, open: [5, 2], shake: .22, cold: .36 },
   // spins: seconds until its barrels are fast enough to fire, and until they stand still again. loose: how far its shots stray (at 1 m), from the hip and
   // while aiming. The gap between two shots is shorter than that between some pictures, so game.js makes up for it.
-  { id: 'minigun', name: 'Minigun', ink: '#ff8f7a', note: 'Slow to start, then it doesn’t stop', mag: 120, low: 30, gap: 55, reload: 3400, body: 15, head: 44, zoom: 1.25, open: [1.6, .9], shake: .26, spins: [.45, 1.1], loose: [.022, .012] },
+  { id: 'minigun', name: 'Minigun', ink: '#ff8f7a', note: 'Slow to start, then it doesn’t stop', mag: 120, low: 30, gap: 55, reload: 3100, body: 17, head: 46, zoom: 1.25, open: [1.6, .9], shake: .26, spins: [.45, 1.1], loose: [.022, .012] },
   // A black hole. How long it pulls and how far it reaches is in hole.js; `body` is what the end of it does.
-  { id: 'gravgun', name: 'Gravity gun', ink: '#ff9be8', note: 'A black hole that pulls them all in', mag: 3, low: 1, gap: 1200, reload: 2800, body: 160, head: 160, zoom: 1.4, open: [9, 5], shake: 1.1, hole: true },
+  { id: 'gravgun', name: 'Gravity gun', ink: '#ff9be8', note: 'A black hole that pulls them all in', mag: 2, low: 0, gap: 1400, reload: 3600, body: 95, head: 95, zoom: 1.4, open: [9, 5], shake: 1.1, hole: true },
   // Saw blades. How often they bounce and how they find the next one is in blades.js.
-  { id: 'bladegun', name: 'Blade gun', ink: '#c6f27a', note: 'Saw blades that bounce off your walls', mag: 8, low: 2, gap: 420, reload: 2100, body: 70, head: 140, zoom: 1.4, open: [7, 4], shake: .8, blade: true },
+  { id: 'bladegun', name: 'Blade gun', ink: '#c6f27a', note: 'Saw blades that bounce off your walls', mag: 8, low: 2, gap: 480, reload: 2400, body: 48, head: 100, zoom: 1.4, open: [7, 4], shake: .8, blade: true },
 ];
 export const RIFLE = 0, SHOTGUN = 1, RAILGUN = 2, LAUNCHER = 3, ARCGUN = 4, FREEZER = 5, MINIGUN = 6, GRAVGUN = 7, BLADEGUN = 8;

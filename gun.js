@@ -176,7 +176,7 @@ const petals = () => 3 + (Math.random() * 4 | 0), FIRE = [
   },
   (p, s, n, aim) => {      // a flame that stands there while it fires and only changes its shape, with smoke now and then. Small while aiming, or it would hide what is aimed at
     s *= 1 - aim * .45; gunFlare({ pos: p, size: rand(1.35, 1.85) * s, turn: rand(0, 6.28), kind: petals(), life: .075, hold: true, color: [3.3, 2.8, 2.3] }); if (n % 2) gunFlare({ pos: p, size: 2.7 * s, life: .13, color: [.75, .29, .08] });
-    if (n % (calm ? 9 : 3) === 0) gunSmoke(p, rand(1, 1.7) * s, { v: new V3(rand(-.6, .6), rand(.3, 1), rand(-4, -1.5)), life: rand(.4, .75), heat: .12, skip: .12, alpha: .3, bright: 1.1, tint: [.5, .49, .47] });
+    if (n % (calm ? 9 : 3) === 0) gunSmoke(p, rand(1, 1.7) * s, { v: new V3(rand(-.6, .6), rand(.3, 1), rand(-4, -1.5)), life: rand(.4, .75), heat: 0, skip: .2, alpha: .3, bright: 1.1, tint: [.5, .49, .47] });
   },
   (p, s) => {
     gunFlare({ pos: p, size: .5 * s, grow: 8, kind: 2, life: .28, ease: 2, color: [2.3, .6, 1.8] }); gunFlare({ pos: p, size: rand(4.2, 4.9) * s, kind: 1, turn: rand(-.3, .3), life: .13, color: [2.9, .9, 2.3] }); gunFlare({ pos: p, size: 4.4 * s, life: .17, color: [.72, .14, .54] });

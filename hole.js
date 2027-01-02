@@ -14,7 +14,7 @@ import { shape } from './shape.js';
 export const RULES = {
   speed: 11, opens: .24, lasts: 1.75, ends: .2,     // how fast it flies, how long it takes to open, how long it pulls, and how long it takes to fall in on itself
   clear: .42, near: 1.5, goes: 5.5,                 // how far from walls and furniture it opens, how close to the player at most, and how far it flies when nothing stops it
-  wide: 2.5, mouth: .2,                             // how far it reaches, and how close small things come before they are gone
+  wide: 2.2, mouth: .2,                             // how far it reaches, and how close small things come before they are gone
   wears: 62, tick: .16,                             // damage a second in its middle, less further out, and how often that is dealt
   bursts: 1.9,                                      // how far the end of it reaches; how much damage that does is the arm's `body` (arms.js)
   ball: .145 };                                     // how large the black part is
