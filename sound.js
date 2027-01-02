@@ -9,7 +9,7 @@ const clips = {}, voices = new Set(), rand = (a, b) => a + Math.random() * (b - 
 let ac = null, all, hands, around, daze;      // hands: the gun and what the player feels. around: the room, which steps back while the gun fires.
 
 const later = {}, once = name => (later[name] ??= load(name).catch(e => { later[name] = null; throw e; }));
-export const loadMore = () => once('sounds2'), loadHits = () => once('hits'), loadDead = () => once('sounds3'), loadCold = () => once('sounds4'), loadDark = () => once('sounds5'), loadShop = () => once('sounds6'), loadRounds = () => once('sounds7'), loadGifts = () => once('sounds8'), loadGuns = () => once('sounds9'), loadSick = () => once('sounds10'), loadGuards = () => once('sounds11');      // the machines and the walls, bullets on different things, the night with the dead, the arc gun and the freeze gun, what hunts in the dark, coins and upgrades, a round survived, what the dead leave behind, the minigun, the gravity gun and the blade gun, and the dead that are more than that: the spitter and the one in armor, and the bulwark and the bomber
+export const loadMore = () => once('sounds2'), loadHits = () => once('hits'), loadDead = () => once('sounds3'), loadCold = () => once('sounds4'), loadDark = () => once('sounds5'), loadShop = () => once('sounds6'), loadRounds = () => once('sounds7'), loadGifts = () => once('sounds8'), loadGuns = () => once('sounds9'), loadSick = () => once('sounds10'), loadGuards = () => once('sounds11'), loadBought = () => once('sounds12');      // the machines and the walls, bullets on different things, the night with the dead, the arc gun and the freeze gun, what hunts in the dark, coins and upgrades, a round survived, what the dead leave behind, the minigun, the gravity gun and the blade gun, and the dead that are more than that: the spitter and the one in armor, the bulwark and the bomber, and what upgrades add
 export async function load(set_ = 'sounds') {
   const file = name => fetch(new URL('art/' + name + '?v=31', document.baseURI)).then(r => { if (!r.ok) throw new Error(name + ' ' + r.status); return r; });
   const [map, data] = await Promise.all([file(set_ + '.json').then(r => r.json()), file(set_ + '.mp3').then(r => r.arrayBuffer())]);
@@ -41,7 +41,9 @@ export function hold(on) { if (on === held) return; held = on; if (on) ac?.suspe
 
 // ---- one sound
 const GLIDE = .05;      // seconds a setting takes to move, so nothing clicks. Only two steps ever wait in it.
+let pace = 1;      // how fast everything in the room goes, see `slow`
 const knob = q => ({ q, a: q.value, b: q.value, t: -1 });
+const tune = (v, rate, t, over) => { v.own = rate; set(v.rate, rate * (v.at ? pace : 1), t, over); };      // how fast a sound is played. Those with a place in the room go by its time
 const reads = (k, t) => k.a + (k.b - k.a) * Math.min(1, Math.max(0, (t - k.t) / GLIDE));
 function set(k, v, t, over = GLIDE) {
   if (Math.abs(v - k.b) < .001 * (1 + Math.abs(k.b))) return;
@@ -56,8 +58,8 @@ function heard(v, t, first) {      // where it is, seen from the player
 // at: its place in the room (with `follow`, the thing it stays with), or nothing when it is right here. pan: for sounds without a place.
 function play(name, { at = null, follow = false, gain = 1, rate = 1, pan = 0, wait = 0, from = 0, loop = false, near = 5, fade = .7 } = {}) {
   const b = clips[name]; if (!b || !ac || ac.state !== 'running') return null;
-  const t = ac.currentTime, s = ac.createBufferSource(), g = ac.createGain(), v = { s, g, gain, near, fade, loop, at: at && (follow ? at : at.clone()), starts: t + wait, ends: loop ? Infinity : t + wait + (b.duration - from) / rate };
-  s.buffer = b; s.loop = loop; s.playbackRate.value = rate; g.gain.value = gain; v.loud = knob(g.gain); v.rate = knob(s.playbackRate); let end = s;
+  const goes = at ? rate * pace : rate, t = ac.currentTime, s = ac.createBufferSource(), g = ac.createGain(), v = { s, g, gain, near, fade, loop, own: rate, at: at && (follow ? at : at.clone()), starts: t + wait, ends: loop ? Infinity : t + wait + (b.duration - from) / goes };
+  s.buffer = b; s.loop = loop; s.playbackRate.value = goes; g.gain.value = gain; v.loud = knob(g.gain); v.rate = knob(s.playbackRate); let end = s;
   if (at) { const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.Q.value = -3; end = end.connect(f); v.dull = knob(f.frequency); }
   if (at || pan) { const p = ac.createStereoPanner(); p.pan.value = pan; end = end.connect(p); v.pan = knob(p.pan); }
   end.connect(g).connect(at ? around : hands); if (at) { facing(); heard(v, t, true); } s.start(t + wait, from); voices.add(v); return v;
@@ -122,14 +124,14 @@ function engine(d, dt, t, share) {
   let e = d.engine; if (e && !voices.has(e.fans)) e = d.engine = null; if (!d.alive) { if (e) { cut(e.fans); cut(e.sparks); cut(e.ward); d.engine = null; } return; }
   const at = d.pos, far = at.length() / span(), hum = HUM[d.kind] ?? HUM.drone; if (!e) { const fans = play(clips[hum[0]] ? hum[0] : 'rotor', { at, follow: true, loop: true, near: hum[2], fade: 1.15, gain: .001, from: rand(0, 1.4) }); if (!fans) return; e = d.engine = { fans, sparks: null, pace: rand(.93, 1.08), far, coming: 0, up: 0 }; }
   e.coming += ((dt ? (e.far - far) / dt : 0) - e.coming) * .3; e.far = far; e.up = Math.min(1, e.up + dt * 3); const worn = 1 - d.hp / d.full, cold = d.cold || 0;
-  e.fans.gain = e.up * (d.kind === 'heavy' ? 1 : share) * hum[1] * (1 - .2 * worn) * (d.kind === 'crawler' ? d.mode === 'run' ? 1 : .15 : 1) * (d.iced > 0 ? 0 : 1 - .4 * cold) * (d.kind === 'splitter' ? d.rolling : 1); set(e.fans.rate, e.pace * (d.kind === 'splitter' ? (d.small ? 1.45 : .8) + .25 * d.rolling : 1) * (1 - .4 * cold) * (1 + Math.max(-.08, Math.min(.2, e.coming * .007)) + (d.charge ? .05 : 0) - worn * .07 + (worn > .5 ? .05 * Math.sin(t * 23) + .03 * Math.sin(t * 9.1) : 0)), t);
-  if (d.kind === 'bulwark') { if (!e.ward || !voices.has(e.ward)) e.ward = play('ward', { at, follow: true, loop: true, near: 5, gain: .001, from: rand(0, 1.5) }); if (e.ward) { e.ward.gain = d.iced > 0 || d.lost >= 0 ? 0 : d.up * (.75 + .25 * d.gap); set(e.ward.rate, .86 + .16 * d.worth, t); } }      // its shield hums as long as it is up, and lower when there is little left of it
+  e.fans.gain = e.up * (d.kind === 'heavy' ? 1 : share) * hum[1] * (1 - .2 * worn) * (d.kind === 'crawler' ? d.mode === 'run' ? 1 : .15 : 1) * (d.iced > 0 ? 0 : 1 - .4 * cold) * (d.kind === 'splitter' ? d.rolling : 1); tune(e.fans, e.pace * (d.kind === 'splitter' ? (d.small ? 1.45 : .8) + .25 * d.rolling : 1) * (1 - .4 * cold) * (1 + Math.max(-.08, Math.min(.2, e.coming * .007)) + (d.charge ? .05 : 0) - worn * .07 + (worn > .5 ? .05 * Math.sin(t * 23) + .03 * Math.sin(t * 9.1) : 0)), t);
+  if (d.kind === 'bulwark') { if (!e.ward || !voices.has(e.ward)) e.ward = play('ward', { at, follow: true, loop: true, near: 5, gain: .001, from: rand(0, 1.5) }); if (e.ward) { e.ward.gain = d.iced > 0 || d.lost >= 0 ? 0 : d.up * (.75 + .25 * d.gap); tune(e.ward, .86 + .16 * d.worth, t); } }      // its shield hums as long as it is up, and lower when there is little left of it
   if (worn > .3 && !e.sparks && d.kind !== 'splitter') e.sparks = play('strain', { at, follow: true, loop: true, from: rand(0, 1.8), gain: .5 }); if (e.sparks) e.sparks.gain = d.iced > 0 ? 0 : worn * .8;
 }
 // The fire in a furnace goes with it, and gets louder as it swells.
 function roar(z, t) {
   let v = z.roar; if (v && !voices.has(v)) v = z.roar = null; if (!z.alive || !z.fire || z.iced > 0) { if (v) { cut(v, .12); z.roar = null; } return; }
-  v ??= z.roar = play('belly', { at: z.pos, follow: true, loop: true, near: 5.5, gain: .001, from: rand(0, 2.6) }); if (!v) return; v.gain = (z.outside ? .5 : .95) * (1 + z.swollen * .7) * (1 - .5 * (z.cold || 0)); set(v.rate, 1 + z.swollen * .45 - .25 * (z.cold || 0), t);
+  v ??= z.roar = play('belly', { at: z.pos, follow: true, loop: true, near: 5.5, gain: .001, from: rand(0, 2.6) }); if (!v) return; v.gain = (z.outside ? .5 : .95) * (1 + z.swollen * .7) * (1 - .5 * (z.cold || 0)); tune(v, 1 + z.swollen * .45 - .25 * (z.cold || 0), t);
 }
 // Bare feet on the floor: most shuffle, one that runs is heard coming, and so are the boots and the belt of one in armor.
 function tread(z, dt) {
@@ -145,7 +147,7 @@ export const more = {
   power: on => { play(on ? 'powerdown' : 'powerup'); if (on) play('switch', { wait: .55, pan: .2 }); }, scanned: () => play('scan', { rate: rand(.97, 1.03) }), mapped: () => play('mapped'), bossDown: () => play('cleared', { wait: 1.9 }),
   // what is shot down: something in it bursts, it comes down with its rotors running wild, and breaks. muffled: a grenade that lands on a cushion
   struck(at, small, kind) { play(any('boom', 4), { at, near: 5, gain: small ? .4 : .55, rate: rand(1.4, 1.6) }); play(any('metal', 5), { at, rate: rand(.7, .8) }); if (small || kind) more.falling(at, small, kind); },
-  falling(at, small, kind) { const v = play(small ? 'buzz' : clips[HUM[kind]?.[0]] ? HUM[kind][0] : 'rotor', { at, follow: true, loop: true, near: small ? 5 : 6, gain: small ? .8 : 1.1, rate: small ? 1.25 : 1.3, from: rand(0, 1) }); if (v) set(v.rate, small ? 1.9 : .55, ac.currentTime, small ? 1 : 1.3); if (!small) play('strain', { at, follow: true, loop: true, gain: .8, from: rand(0, 1.8) }); },
+  falling(at, small, kind) { const v = play(small ? 'buzz' : clips[HUM[kind]?.[0]] ? HUM[kind][0] : 'rotor', { at, follow: true, loop: true, near: small ? 5 : 6, gain: small ? .8 : 1.1, rate: small ? 1.25 : 1.3, from: rand(0, 1) }); if (v) tune(v, small ? 1.9 : .55, ac.currentTime, small ? 1 : 1.3); if (!small) play('strain', { at, follow: true, loop: true, gain: .8, from: rand(0, 1.8) }); },
   crash(at, small) { gone(at); boom(at); if (!small) at2('thunk', at, { near: 6, gain: .9, rate: rand(.7, .8) }); at2('clank', at, { near: 6, gain: small ? .5 : 1, wait: rand(.1, .2), rate: rand(.75, .9) }); }, falls: at => { more.falling(at); }, muffled: at => at2('soft', at, { gain: .6, rate: rand(.7, .8) }),
   // lightning and ice
   zapped: (at, i) => at2('shock', at, { near: 7, gain: [1, .7, .5][i], wait: i * .035 }), singe: at => at2('shock', at, { near: 5, gain: .6, rate: rand(.8, .95) }), ice(at, hard) { at2('icehit', at, { near: 5, gain: hard ? .8 : 1 }); }, froze: at => at2('freeze', at, { near: 8 }), thawed: at => at2('icehit', at, { near: 6, gain: .7, rate: rand(.7, .8) }),
@@ -175,6 +177,10 @@ export const more = {
   // what they leave behind: it appears, glows until it is taken or falls to ash, and what it does is over
   left: at => { at2('gift', at, { near: 8, fade: .5, rate: 1 }); at2('shine', at, { follow: true, loop: true, near: 5, gain: .5, wait: .4, rate: 1 }); }, faded(at) { more.unlit(at); at2('ash', at, { near: 5, gain: .7 }); }, unlit(at) { for (const v of voices) if (v.loop && v.at === at) cut(v, .15); }, over: () => play('ended'),
   took(kind, at) { gone(at); play('taken'); const name = { stim: 'stim', twice: 'twice', hot: 'hot', ice: 'deepfreeze' }[kind]; if (name) play(name, { wait: .03 }); },
+  // the guns' specials: fire goes over to somebody, a small grenade goes off, the rail gun's shot comes off a wall
+  ignites: at => at2('ignites', at, { near: 7 }), cracks: at => at2('cracks', at, { near: 7, fade: .5 }), pings: at => at2('pings', at, { near: 8 }),
+  // the player's own drone: it comes, and shoots
+  joins(at) { const v = play('hums', { at, follow: true, loop: true, near: 3, gain: .001, from: rand(0, 1) }); if (v) v.gain = .5; at2('joins', at, { follow: true, near: 5, rate: 1 }); }, helps: at => at2('helps', at, { near: 6 }),
   // what hunts in the dark. Its clicks and steps are loud enough to find it by
   click: (at, z) => at2('click', at, { near: 7, gain: z.hidden ? 1 : .6, rate: (z.strong ? .78 : 1) * rand(.93, 1.07) }), step: (at, z) => { const run = z.act === 'dash'; at2('mstep', at, { near: 6, gain: run ? .9 : z.act === 'walk' && z.shown > 0 ? .8 : .55, rate: (z.strong ? .8 : 1) * rand(.93, 1.07) }); },
   cloak: (at, on, z) => at2(on ? 'cloakon' : 'cloakoff', at, { near: 6, gain: on ? .8 : 1, rate: (z.strong ? .84 : 1) * rand(.95, 1.05) }), wind: (at, z) => at2('windup', at, { follow: true, near: 9, fade: .5, gain: 1.15, rate: z.strong ? 1.1 : 1 }), dash: (at, z) => at2('dash', at, { follow: true, near: 7, rate: z.strong ? .85 : 1 }),
@@ -193,11 +199,26 @@ let skip = 0, since = 0;
 export function step(drones, dt) {
   since += dt; if (!ac || ac.state !== 'running' || (skip = !skip)) return; const t = ac.currentTime; facing(); let n = 0; for (const d of drones) if (d.alive) n++; for (const d of drones) engine(d, since, t, .8 / Math.max(1, n) ** .42); since = 0;      // many together are not much louder than one
   for (const v of voices) if (v.ends < t) voices.delete(v); else if (v.at) heard(v, t);
-  const blow = t - hurtAt, want = blow < .3 ? .4 : t - shotAt < .13 ? .6 : 1; set(ears, blow < .15 ? 700 : Math.min(20000, 700 * 30 ** ((blow - .15) / .55)), t);      // a hit takes the breath away: the room goes dull for a moment
+  const blow = t - hurtAt, want = blow < .3 ? .4 : t - shotAt < .13 ? .6 : 1; set(ears, blow < .15 ? 700 : Math.min(pace < 1 ? 2600 : 20000, 700 * 30 ** ((blow - .15) / .55)), t);      // a hit takes the breath away: the room goes dull for a moment
   soft += (want - soft) * (want < soft ? .8 : .09); set(room, soft, t);
 }
 // The round is over: nothing goes on by itself. What has just been set off may ring out, unless `now`.
 export function hush(now = false) { if (!ac) return; for (const v of [...voices]) if (now || v.loop || v.starts > ac.currentTime) cut(v, .25); ring = null; }
+
+// ---- time goes slowly for a while: everything in the room sounds lower and duller, and the player hears their own heart
+const DRAWL = .55; let heart = null;
+export function slow(on) {
+  if (!ac || on === pace < 1) return; const was = pace, t = ac.currentTime; pace = on ? DRAWL : 1; for (const v of voices) if (v.at && !(v.ends < t)) { tune(v, v.own, t, on ? .16 : .3); if (!v.loop) v.ends = Math.max(t, v.starts) + (v.ends - Math.max(t, v.starts)) * was / pace; }
+  if (on) { play('slowin'); heart = play('heart', { loop: true, wait: .25 }); } else { cut(heart, .2); heart = null; play('slowout'); }
+}
+// ---- fire: the nearest of those who burn is heard crackling. list: as in fire.js, the nearest first
+let crackles = null;
+export function fires(list) {
+  if (crackles && !voices.has(crackles)) crackles = null; const o = list[0]; if (!o) { if (crackles) { cut(crackles, .25); crackles = null; } return; }
+  crackles ??= play('burns', { at: o.f.pos, loop: true, near: 5, gain: .001, from: rand(0, 1.5) }); if (crackles) { crackles.at.lerp(o.f.pos, .3); crackles.gain = Math.min(1, .55 + .15 * list.length) * Math.min(1, o.left / .4); }
+}
+// ---- the shock vest lets go, and is charged again
+export const vest = () => { play('vest0'); hurtAt = ac ? ac.currentTime - .2 : hurtAt; }, recharged = () => { play('charged', { gain: .7 }); };
 
 // ---- the airstrike, the last seconds, and the end of the round
 export const ready = () => { play('radio'); };

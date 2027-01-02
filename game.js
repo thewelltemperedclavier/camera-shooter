@@ -21,6 +21,7 @@ import { rack, take, isNew, news, look as lookAt, CARRY } from './rack.js';
 import * as hole from './hole.js';
 import * as blades from './blades.js';
 import * as fire from './fire.js';
+import * as wingman from './wingman.js';
 import { purse, value, special, earn, found, canBuy, catchUp } from './upgrades.js';
 import * as shop from './shop.js';
 import { canvas, room, setRoom, loadRooms, stepRoom, lens, calm } from './scene.js';
@@ -33,6 +34,9 @@ const DOWN_FOR = 5000;                                       // ms before someon
 const HURTS = { bolt: 14, burst: 3, core: 34, dart: 10, crawler: 16, rocket: 14, claw: 16, maul: 26, furnace: 35, blade: 24, cleave: 34, ram: 16, nip: 7, acid: 15, slug: 22, bomb: 28 };
 const PTS = { person: 100, head: 150, drone: 75, bolt: 15, dart: 50, crawler: 100, rocket: 25, core: 20, heavy: 1500, zombie: 75, skull: 125, furnace: 150, brute: 900, limb: 10, ice: 35, cloaker: 200, alpha: 1200, splitter: 125, piece: 50, trick: 25, spitter: 150, acid: 40, warden: 225, plate: 25, bulwark: 250, bomber: 175, bomb: 50 }, SKULL = 1.3;      // SKULL: how much more a hit in the head does to a zombie than to a person
 const CHAIN = 4, MAX_CHAIN = 5;                              // kills within 4 s of each other multiply, up to x5
+const SLOW = { tempo: .35, rest: 20 };                       // slow motion (upgrades.js): how fast time goes in the room then, and how many seconds later it can happen again
+const VEST = { wide: 2.6, speed: 6.5, hurts: 40, stuns: 2.4 };      // the shock vest: how far it reaches, how fast they are thrown back (real metres), what it does to them, and for how long they can't do anything, as many times the jerk in cold.js
+const CLOSE = new Set(['claw', 'maul', 'blade', 'cleave', 'crawler', 'dart', 'nip', 'ram']), BLASTS = new Set(['rocket', 'core', 'furnace', 'acid', 'bomb', 'dart']);      // what the vest answers to, and what the blast suit helps against
 const COINS = { least: 50, more: 10 };                       // what is in the coins that one of them leaves behind, and how much more with every round. What else they can leave behind is in drops.js
 const MEDALS = [['Bronze', '#e59a62'], ['Silver', '#dfe5ea'], ['Gold', '#ffcf4a']];
 
@@ -42,7 +46,9 @@ let stream = null, playing = false, last = 0, g = null;      // g: the round bei
 let firing = false, aiming = false, zoom = 1, shake = 0, hurt = 0, revived = 0, shakeX = 0, shakeY = 0, low = false;      // low: the phone holds the game to 30 pictures a second
 // The guns as the player's upgrades have made them.
 const fit = () => { const more = value('mags'), quick = value('hands'), hit = value('rounds'); return ARMS.map((a, i) => ({ ...a, ...special(i) && a.special.with, mag: Math.round(a.mag * more), low: Math.round(a.low * more), reload: a.reload * quick, body: a.body * hit, head: a.head * hit, ...a.cold && { cold: a.cold * hit } })); };
-const fresh = (level, arms = fit(), full = value('armor'), strikeOf = value('strike')) => ({ level, arms, full, strikeOf, heal: value('stim'), spare: value('chance'), safe: -1, going: false, t: 0, score: 0, health: full, hurtAt: -99, arm: rack.hand, next: rack.hand, stow: 1, spin: 0, heat: 0, ammo: arms.map(a => a.mag), nextShot: 0, shotAt: 0, reloadAt: 0, want: false, spread: 0, shots: 0, hits: 0, kills: 0, heads: 0, drones: 0, chain: 0, chainAt: -99, bestChain: 1, needs: strikeOf, toStrike: strikeOf, strike: false, beep: 5, flips: view.flips.count, old: best.get(level), top: false, paid: 0, coins: 0, found: 0, extra: [], calling: 0, taught: {} });      // level: which one, from 1. going: everything it needs is here. full: all of their health. strikeOf: kills that earn an airstrike, needs: and that earn the next one. spare: the health they get up with once, safe: until when nothing hurts them after that. old: the high score so far, top: it has been passed. paid: points that coins were paid for already, coins: how many, found: how many of them were lying about, extra: what else they were for. spin: how fast the barrels of the minigun turn, and heat: how hot they are, from 0 to 1. calling: until when large words are on their way
+// What the player has bought for themselves, as it counts in a round.
+const kit = () => ({ arms: fit(), full: value('armor'), heal: value('stim'), spare: value('chance'), strikeOf: value('strike'), focus: value('focus'), vest: value('shock'), suit: value('suit') });
+const fresh = (level, has = kit()) => ({ level, ...has, slow: 0, slowIn: 0, vestIn: 0, wing: false, safe: -1, going: false, t: 0, score: 0, health: has.full, hurtAt: -99, arm: rack.hand, next: rack.hand, stow: 1, spin: 0, heat: 0, ammo: has.arms.map(a => a.mag), nextShot: 0, shotAt: 0, reloadAt: 0, want: false, spread: 0, shots: 0, hits: 0, kills: 0, heads: 0, drones: 0, chain: 0, chainAt: -99, bestChain: 1, needs: has.strikeOf, toStrike: has.strikeOf, strike: false, beep: 5, flips: view.flips.count, old: best.get(level), top: false, paid: 0, coins: 0, found: 0, extra: [], calling: 0, taught: {} });      // level: which one, from 1. going: everything it needs is here. full: all of their health. strikeOf: kills that earn an airstrike, needs: and that earn the next one. spare: the health they get up with once, safe: until when nothing hurts them after that. focus: for how long time slows down, slow: how much of that is left, slowIn: seconds until it can happen again. vest: how long the shock vest takes to charge, vestIn: how long still. suit: how much of a blast gets through. wing: their own drone is here. old: the high score so far, top: it has been passed. paid: points that coins were paid for already, coins: how many, found: how many of them were lying about, extra: what else they were for. spin: how fast the barrels of the minigun turn, and heat: how hot they are, from 0 to 1. calling: until when large words are on their way
 
 // ---- pictures and models load first, people detection while the start screen is up
 let ready = false, arming = false, loadText = 'Loading people detection';      // arming: the player is picking a gun
@@ -62,7 +68,7 @@ let noPeople = false; eyes.load(p => { if (!noPeople) loadText = `Loading people
 // is up. Whoever taps before it is there waits for the rest with the camera on.
 let got = 0, notice = '';      // got: how much of it is here, in percent. notice: something the player has to know
 const tellHome = () => { $('msg').textContent = notice || (battle.state.loaded ? '' : ready ? `Loading, ${got}%. The first time it downloads 59 MB.` : 'Loading. The first time it downloads 59 MB.'); };
-const prepare = () => battle.load([Promise.all([sfx.loadMore(), sfx.loadDead(), sfx.loadCold(), sfx.loadDark(), sfx.loadRounds(), sfx.loadGifts(), sfx.loadGuns(), sfx.loadSick(), sfx.loadGuards()]).catch(e => console.warn('some sounds could not load', e))], v => { got = v; tellHome(); }).then(tellHome);
+const prepare = () => battle.load([Promise.all([sfx.loadMore(), sfx.loadDead(), sfx.loadCold(), sfx.loadDark(), sfx.loadRounds(), sfx.loadGifts(), sfx.loadGuns(), sfx.loadSick(), sfx.loadGuards(), sfx.loadBought()]).catch(e => console.warn('some sounds could not load', e))], v => { got = v; tellHome(); }).then(tellHome);
 // All of it drawn once out of sight, so that nothing stutters when it first comes.
 let warmed = false; function warm() { if (warmed) return; warmed = true; const on = walls.shape.on; still(); walls.shape.on = true; battle.rehearse(true); film.present(true, performance.now(), .016, { rehearse: true, quiet: true }); battle.rehearse(false); walls.shape.on = on; }
 
@@ -135,15 +141,17 @@ let awake = null; async function stayAwake() { try { awake ??= await navigator.w
 document.addEventListener('visibilitychange', () => { if (!playing) return; if (document.hidden) pause(true); else stayAwake(); });
 // again: another round in the same room
 function begin(level = 1, again = false) {
-  battle.end(); g = fresh(level); eyes.clear(); world.reset(); film.forgetVideo(); film.goo(0); hud.clear(); view.restart(); room.known = false; firing = false; aim(false); hurt = revived = 0; playing = true; pause(false); notice = ''; gun.use(g.arm); gun.setPlaying(true); show('play'); cover.leave(); drawn = null; $('goal').className = ''; text($('goal'), g.old ? 'High score ' + num(g.old) : ''); view.fit(); resize(); equip(); score(); strikeGauge(); ran.time = ran.count = 0; sfx.begin();
+  battle.end(); normal(); g = fresh(level); eyes.clear(); world.reset(); film.forgetVideo(); film.goo(0); hud.clear(); view.restart(); room.known = false; firing = false; aim(false); hurt = revived = 0; playing = true; pause(false); notice = ''; gun.use(g.arm); gun.setPlaying(true); show('play'); cover.leave(); drawn = null; $('goal').className = ''; text($('goal'), g.old ? 'High score ' + num(g.old) : ''); view.fit(); resize(); equip(); score(); strikeGauge(); ran.time = ran.count = 0; sfx.begin();
   const mine = g, L = LEVELS[level - 1], go = () => { if (g !== mine || !playing) return; warm(); g.going = true; battle.begin(L, events, say, again); };
   (battle.state.loaded ? Promise.resolve() : prepare()).then(() => battle.fetch(L)).then(go).catch(e => { console.error('the level could not load', e); if (g === mine && playing) stop('The level could not load. Check your connection, then try again.'); });
 }
 // What the display needs to know about the upgrades.
-function equip() { $('hp').style.width = g.full * .9 - 3 + 'px'; battle.state.lamp = value('light'); display.full = g.full; display.mags = g.arms.map(a => a.mag); world.force.chains = !!g.arms[FREEZER].chains; $('spare').hidden = !g.spare; hud.layout(); ammo(); guns(); health(); }
+// The player's own drone. Its pictures may not be at hand when it was bought in the middle of a game.
+function bringWing() { const mine = g, n = value('wingman'); g.wing = true; if (n) battle.fetch(LEVELS[g.level - 1]).then(() => { if (g === mine && playing) wingman.come(n); }).catch(e => console.warn('the wingman stays at home', e)); }
+function equip() { $('hp').style.width = g.full * .9 - 3 + 'px'; battle.state.lamp = value('light'); battle.state.more = value('scavenge'); battle.state.wing = value('wingman') > 0; $('vest').hidden = !g.vest; charged(); display.full = g.full; display.mags = g.arms.map(a => a.mag); world.force.chains = !!g.arms[FREEZER].chains; $('spare').hidden = !g.spare; hud.layout(); ammo(); guns(); health(); }
 function stop(words = '') {
   if (playing && g.t) keepBest(); pause(false); stream?.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null;
-  playing = firing = false; battle.end(); sfx.hush(true); film.forgetVideo(); view.keepLens(); awake?.release(); show('menu'); picture(); lit(); gun.setPlaying(false); inHand(); world.reset(); setRoom('studio'); notice = words; tellHome(); showBest(); showCoins(); tip(); if (W) gun.resize(W, H);
+  playing = firing = false; normal(); battle.end(); sfx.hush(true); film.forgetVideo(); view.keepLens(); awake?.release(); show('menu'); picture(); lit(); gun.setPlaying(false); inHand(); world.reset(); setRoom('studio'); notice = words; tellHome(); showBest(); showCoins(); tip(); if (W) gun.resize(W, H);
 }
 function keepBest() { const was = best.get(g.level), at = LEVELS[g.level - 1].rounds ? battle.state.wave : 0; if (g.score > was || g.score === was && g.score && at > best.round(g.level)) best.set(g.level, g.score, at); }
 // Coins for what was scored since they were last paid.
@@ -151,7 +159,7 @@ const medalsAt = v => LEVELS[g.level - 1].medals.filter(m => v >= m).length;
 function pay(cleared) { const got = earn(g.level, g.score - g.paid, cleared, medalsAt(g.score), LEVELS[g.level - 1].first); g.paid = g.score; g.coins += got.sum; g.extra.push(...got.extra); showCoins(); }
 // The round is over, and this is how it went. ended: who or what ended it, if it wasn't an enemy or the last of them
 function finish(alive, ended = '') {
-  playing = firing = false; pause(false); aim(false); view.keepLens(); const n = g.level, L = LEVELS[n - 1], at = battle.state.wave, old = g.old, boss = battle.state.bossDown ? battle.state.boss.name : ''; if (alive) { g.score += L.survive; won.set(n); } keepBest();
+  playing = firing = false; normal(); pause(false); aim(false); view.keepLens(); const n = g.level, L = LEVELS[n - 1], at = battle.state.wave, old = g.old, boss = battle.state.bossDown ? battle.state.boss.name : ''; if (alive) { g.score += L.survive; won.set(n); } keepBest();
   const list = MEDALS.map(([name, colour], i) => [name, L.medals[i], colour]), record = g.score > old, medal = list[medalsAt(g.score) - 1], next = list[medalsAt(g.score)], top = Math.max(list[2][1], L.rounds ? old : 0), where = !at ? '' : L.rounds ? ` in round ${at}` : ` in wave ${at} of ${L.waves.length}`;
   $('verdict').textContent = boss ? `${boss} destroyed. ${L.name} cleared` : alive ? L.won : ended || where ? (ended || 'They got you') + where : 'You were taken out';
   $('medal').textContent = [medal ? medal[0] + ' medal' : '', record && old ? 'New high score' : '', next ? `${num(next[1] - g.score)} points to ${next[0].toLowerCase()}` : record ? '' : `${num(old - g.score)} points to your high score`].filter(Boolean).join('. ');
@@ -180,7 +188,7 @@ function pause(on) {
 }
 // The sun is up: everything is full again, what has been earned can be spent, and that counts at once.
 function restUp(next) {
-  const ready = () => { g.arms = fit(); g.ammo = g.arms.map(a => a.mag); g.health = g.full = value('armor'); g.heal = value('stim'); g.spare = value('chance'); g.strikeOf = value('strike'); equip(); };
+  const ready = () => { Object.assign(g, kit()); g.ammo = g.arms.map(a => a.mag); g.health = g.full; g.vestIn = 0; equip(); if (g.wing) bringWing(); };
   for (const d of drops.sweep('coin')) claim(d); pay(true); ready(); if (!canBuy()) return; hold(true); toShop({ title: 'Pick an upgrade', done: 'Start round ' + next, then() { hold(false); ready(); } });
 }
 
@@ -193,18 +201,28 @@ const arm = () => g.arms[g.arm], ammo = () => { const a = arm(), n = g.ammo[g.ar
 const guns = () => { $('hud').style.setProperty('--g', g.next); for (const [k, b] of onScreen.entries()) { const i = rack.carried[k]; b.setAttribute('aria-pressed', i === g.next); text(b.lastElementChild, String(g.ammo[i])); b.classList.toggle('out', !g.ammo[i]); } };
 const health = () => { const h = Math.max(0, g.health); text($('hpnum'), String(Math.ceil(h))); $('vital').classList.toggle('low', h < 35); };
 const strikeGauge = () => { $('strike').disabled = !g.strike; };
+const charged = () => { const k = g.vest ? 1 - Math.max(0, g.vestIn) / g.vest : 0, v = k.toFixed(2), e = $('vest'); if (e.dataset.k === v) return; e.dataset.k = v; e.style.setProperty('--k', v); e.classList.toggle('full', k === 1); };      // how far the shock vest is charged again
 const pop = (el, ms, from) => el.animate([{ opacity: 1, transform: from }, { opacity: 1, transform: 'none', offset: .14 }, { opacity: 1, transform: 'none', offset: .7 }, { opacity: 0, transform: 'none' }], ms);
 const say = (words, ms = 1200, pts = '') => { $('feedpts').textContent = pts; $('feedtext').textContent = words; pop(feed, ms, calm ? 'none' : pts ? 'scale(1.35)' : 'translateY(10px)'); };
 // Large words in the middle, for a new round and for the sunrise. Those of a round shrink into their place at the top.
 const call = (words, more = '', up = false) => { const e = $('call'); e.firstElementChild.textContent = words; e.lastElementChild.textContent = more; const still = { opacity: 1, transform: 'none' }; e.animate(calm ? [still, { ...still, offset: .8 }, { opacity: 0, transform: 'none' }] : [{ opacity: 0, transform: 'scale(1.18)' }, { ...still, offset: .12, easing: 'linear' }, { ...still, offset: .7, easing: 'cubic-bezier(.6,0,.3,1)' }, { opacity: up ? 1 : 0, transform: up ? 'translateY(calc(-1 * var(--up))) scale(.4)' : 'none' }], up ? 1900 : 2600); if (up) { g.calling = g.t + 1.85; if (more) e.lastElementChild.animate([{ opacity: 1 }, { opacity: 1, offset: .62 }, { opacity: 0, offset: .74 }, { opacity: 0 }], 1900); } };
-const chain = () => { $('chain').classList.toggle('on', g.chain > 1); text($('chain').firstElementChild, '×' + g.chain); if (g.chain > 1) $('chain').lastElementChild.animate([{ transform: 'none' }, { transform: 'scaleX(0)' }], { duration: CHAIN * 1000, fill: 'forwards' }); };
+let bar = null;      // the one below the streak, which runs out with it
+const chain = () => { $('chain').classList.toggle('on', g.chain > 1); text($('chain').firstElementChild, '×' + g.chain); if (g.chain > 1) { bar = $('chain').lastElementChild.animate([{ transform: 'none' }, { transform: 'scaleX(0)' }], { duration: CHAIN * 1000, fill: 'forwards' }); bar.playbackRate = tempo; } };
 
 const needs = () => g.strikeOf + (LEVELS[g.level - 1].rounds ? Math.max(0, battle.state.wave - 3) : 0);      // kills until the next airstrike. As rounds fill up, it takes more: about one a round
 const worth = pts => drops.on.twice > 0 ? pts * 2 : pts;
-let trick = '';      // set while something is destroyed by a blade that has bounced
+let trick = '';      // set while something is destroyed by a blade that has bounced, by fire and the like: what is said then, and there are points for it
+const MATE = 'Wingman', VESTED = 'Shock vest', HELP = new Set([MATE, VESTED]);      // these are only said
+// ---- slow motion: for a moment time goes slowly for everything in the room, but not for the player and the gun
+let tempo = 1, roomTime = 0;      // how fast it goes, and the room's own clock in seconds
+function slowDown() { g.slow = g.focus; g.slowIn = SLOW.rest; sfx.slow(true); if (!calm) film.wave(new THREE.Vector3(0, 0, -3).applyQuaternion(view.look), 1.5); }
+function pass(dt) {      // how much time goes by in the room in one picture
+  if (g.slow > 0 && (g.slow -= dt) <= 0) sfx.slow(false); const to = g.slow > 0 ? SLOW.tempo : 1, was = tempo; tempo = Math.abs(to - tempo) < .012 ? to : tempo + (to - tempo) * (1 - Math.exp(-dt * (to < 1 ? 11 : 4.5))); if (tempo !== was) { if (bar?.playState === 'running') bar.playbackRate = tempo; film.mood.slow = (1 - tempo) / (1 - SLOW.tempo); film.mood.tempo = world.force.tempo = tempo; } dt *= tempo; roomTime += dt; return dt;
+}
+function normal() { tempo = film.mood.tempo = world.force.tempo = 1; film.mood.slow = 0; sfx.slow(false); }
 function killed(kind, words, more = 0) {
-  if (trick) { words = trick; more += PTS.trick; }
-  g.chain = g.t - g.chainAt < CHAIN ? Math.min(MAX_CHAIN, g.chain + 1) : 1; g.chainAt = g.t; g.bestChain = Math.max(g.bestChain, g.chain);
+  if (trick) { words = trick; if (!HELP.has(trick)) more += PTS.trick; }
+  g.chain = g.t - g.chainAt < CHAIN ? Math.min(MAX_CHAIN, g.chain + 1) : 1; g.chainAt = g.t; g.bestChain = Math.max(g.bestChain, g.chain); if (g.focus && g.chain === MAX_CHAIN && g.slow <= 0 && g.slowIn <= 0 && !battle.state.over) slowDown();
   const pts = worth((PTS[kind] + more) * g.chain); g.kills++; g.score += pts; score(); chain(); say(g.chain > 1 ? `${words} ×${g.chain}` : words, 1200, '+' + pts);
   if (!g.strike && --g.toStrike <= 0) { g.strike = true; g.needs = g.toStrike = needs(); sfx.ready(); } strikeGauge();
 }
@@ -292,7 +310,7 @@ function claim(d) {
   if (kind === 'stim') { g.health = g.full; health(); if (!calm) $('hpnum').animate([{ transform: 'scale(1.5)', color: '#7dffd0' }, { transform: 'none' }], { duration: 620, easing: 'cubic-bezier(.2,.8,.3,1)' }); }
   else if (kind === 'missile' && world.count()) { raid(); return; } else if (kind === 'missile' && !g.strike) { g.strike = true; g.needs = g.toStrike = needs(); strikeGauge(); sfx.ready(); words = 'is ready'; }
   else if (kind === 'boards') { for (const z of battle.mend()) down(z); words = 'on your windows'; }
-  else if (!lasts) { const n = COINS.least + COINS.more * battle.state.wave; found(n); g.coins += n; g.found += n; showCoins(); sfx.coins(n); big = '+' + n; words = 'coins'; }
+  else if (!lasts) { const n = found(COINS.least + COINS.more * battle.state.wave); g.coins += n; g.found += n; showCoins(); sfx.coins(n); big = '+' + n; words = 'coins'; }
   say(words, 1900, big);
 }
 // Every one of the dead that falls may leave something behind. drops.js decides which.
@@ -306,6 +324,10 @@ function down(f, skull = false) {
   if (f.kind === 'splitter') { g.drones++; sfx.gone(f.pos); sfx.boom(f.pos); shake = Math.min(3, shake + (f.small ? .8 : 1.8)); killed(f.small ? 'piece' : 'splitter', f.name); return; }
   if (f.kind === 'bulwark' || f.kind === 'bomber') { g.drones++; sfx.gone(f.pos); if (f.falls) sfx.more.struck(f.pos, false, f.kind); else sfx.boom(f.pos); shake = Math.min(3, shake + (f.falls ? .8 : 1.8)); killed(f.kind, f.own ? 'Hit its bomb' : f.name, f.own ? 50 : 0); return; }
   if (f.kind === 'heavy') return; if (f.kind === 'rocket') { g.score += PTS.rocket; score(); sfx.boom(f.pos); return; } g.drones++; killed(f.kind, f.name); sfx.gone(f.pos); if (f.falls) { sfx.more.struck(f.pos, f.kind === 'dart'); shake = Math.min(3, shake + .7); return; } sfx.boom(f.pos); shake = Math.min(3, shake + (f.kind === 'dart' ? .9 : 1.6));
+}
+// The shock vest: whoever has just got to the player is thrown back, with everyone else who is near.
+function discharge() {
+  g.vestIn = g.vest; charged(); shake = Math.max(shake, 2.4); revived = Math.max(revived, .55); sfx.vest(); say(VESTED, 1200); const dead = world.discharge(VEST); trick = VESTED; for (const f of dead) down(f); trick = '';
 }
 // Down, but not out: once a round, with the upgrade. The jolt that brings them back throws off whoever is near.
 function getUp() {
@@ -357,6 +379,8 @@ const events = {
   },
   // What a spitter spat has got to the player: it hurts, and for a moment it is in the way
   splat(yaw) { if (!playing || battle.state.over || g.t < g.safe) return; events.struck(yaw, 'acid'); film.goo(1); sfx.more.splat(world.bearing(yaw)); },
+  // The player's own drone has hit somebody
+  helped(f, at, dead, part) { if (f.kind === 'zombie') sfx.more.flesh(at); else if (part === 'field') sfx.more.shielded(at); else sfx.metal(at, part === 'shield'); if (dead) { trick = MATE; down(f); trick = ''; } },
   // A piece of a warden's armor has come off
   sheds(at, name, z) { sfx.more.sheds(at, name); if (!z.alive) return; const pts = worth(PTS.plate); g.score += pts; score(); if (name === 'helmet' || name === 'vest') say(name === 'vest' ? 'Vest off' : 'Helmet off', 1300, '+' + pts); },
   thud(at, z) { sfx.more.thud(at, z.strong, z); if (z.strong) shake = Math.min(3, shake + 1.6); },
@@ -364,7 +388,7 @@ const events = {
   restored() { say('Power is back', 3000); sfx.more.restored(); g.beep = 5; },
   bossDown() { g.drones++; killed('heavy', 'Gunship destroyed'); sfx.more.bossDown(foes.heavy.pos); for (const f of world.foes) if (f.alive && f !== foes.heavy) { f.quit(); sfx.gone(f.pos); } },
   struck(yaw, what, share = 1) {
-    if (!playing || battle.state.over || g.t < g.safe) return; const k = what === 'burst' ? .35 : what === 'core' || what === 'maul' || what === 'cleave' || what === 'furnace' || what === 'bomb' ? 1.3 : 1; g.health -= (HURTS[what] ?? HURTS.bolt) * battle.state.force * share; g.hurtAt = g.t; health(); shake = Math.max(shake, 2.4 * k); hurt = Math.max(hurt, k); sfx.hurt(world.bearing(yaw), k); if (what === 'claw' || what === 'maul') sfx.more.claw(world.bearing(yaw)); if (what === 'blade' || what === 'cleave') sfx.more.slashed(world.bearing(yaw));
+    if (!playing || battle.state.over || g.t < g.safe) return; if (g.vest && g.vestIn <= 0 && CLOSE.has(what)) { discharge(); return; } const k = what === 'burst' ? .35 : what === 'core' || what === 'maul' || what === 'cleave' || what === 'furnace' || what === 'bomb' ? 1.3 : 1; g.health -= (HURTS[what] ?? HURTS.bolt) * battle.state.force * share * (BLASTS.has(what) ? g.suit : 1); g.hurtAt = g.t; health(); shake = Math.max(shake, 2.4 * k); hurt = Math.max(hurt, k); sfx.hurt(world.bearing(yaw), k); if (what === 'claw' || what === 'maul') sfx.more.claw(world.bearing(yaw)); if (what === 'blade' || what === 'cleave') sfx.more.slashed(world.bearing(yaw));
     hud.struck(world.bearing(yaw));
     if (g.health <= 0) g.spare ? getUp() : finish(false);
   },
@@ -384,7 +408,7 @@ function run(dt) {
   if (scanning) { text($('time'), Math.round(battle.state.part * 100) + '%'); return; } g.t += dt; const { wave, level: { plan }, over, rest, hard } = battle.state, left = plan ? battle.left() : 1e9; if (over) { if (!plan) text($('time'), ''); return; }
   text($('time'), plan ? clock(Math.ceil(left)) : !wave || rest || g.t < g.calling ? '' : (battle.state.level.rounds ? 'Round ' : 'Wave ') + wave); $('time').classList.toggle('low', plan ? left < 10 : hard);
   if (!told && !g.hinted && g.t > 9.5 && !g.reloadAt) { g.hinted = true; say('Change guns on the left', 2800); display.hint = true; setTimeout(() => { display.hint = false; }, 2800); }
-  teach();
+  teach(); if (!g.wing && g.t > .8) bringWing(); g.slowIn -= dt; if (g.vestIn > 0) { g.vestIn -= dt; charged(); if (g.vestIn <= 0) sfx.recharged(); }
   if (left < g.beep) { g.beep--; sfx.beep(); }
   if (left <= 0) { finish(true); return; }
   if ((rest || g.t - g.hurtAt > g.heal.after) && g.health < g.full) { g.health = Math.min(g.full, g.health + Math.max(rest ? 40 : 0, g.heal.rate) * dt); health(); }
@@ -396,7 +420,7 @@ const howFar = p => eyes.howFar(p) * (walls.shape.on ? walls.shape.scale : 1);
 eyes.watchSelf(film.setSelf);
 eyes.watchOutline((o, p) => { film.setCutout(o.mask, o.box, o.q, howFar(p)); film.cutout.id = p.id; film.cutout.at = o.seen; });
 const spot = new THREE.Vector4(), display = { people: [], contacts: world.contacts, incoming: world.incoming, gifts: drops.marks, gifted: drops.on, lasts: drops.KINDS, gift: false, reach: 9, arm: 0, mag: 30, low: 8, full: 100, strikeOf: 8, inks: ARMS.map(a => hud.color(a.ink)), mags: ARMS.map(a => a.mag), ammo: ARMS.map(a => a.mag), carried: rack.carried, next: 0, shot: 9, hint: false }, frames = [], badges = {}; let hiding = false;
-function overlay(now, t) {
+function overlay(now, t) {      // t: the room's own time
   const W = view.size.w, H = view.size.h, list = display.people; list.length = 0; hiding = false; const sonar = battle.state.phase === 'play' ? battle.state.sonar : null; world.survey(t, sonar, walls.DEEP); drops.survey(); display.gift = !!drops.aimed(ahead.set(0, 0, -1).applyQuaternion(view.look)); for (const k of ['twice', 'hot']) { const on = drops.on[k] > 0; if (on !== badges[k]) { badges[k] = on; $(k).classList.toggle('on', on); } }
   for (const p of eyes.people) {
     if (p.hp <= 0 && p.downUntil < now) p.hp = 100; if (!eyes.visible(p, now) || !eyes.shown(p, now, spot)) continue;
@@ -441,11 +465,11 @@ function frame(now) {
   }
   film.collect(); pace(real, now); resize(); film.takePicture(video, now); view.step(now, dt, AHEAD); stepRoom(dt);
   zoom += ((aiming ? arm().zoom : 1) - zoom) * (1 - Math.exp(-dt * 14)); shake *= Math.exp(-dt * 8); hurt *= Math.exp(-dt * 3.2); revived *= Math.exp(-dt * 2.6); const s = calm ? 0 : shake * 3; shakeX += ((Math.random() - .5) * s - shakeX) * .7; shakeY += ((Math.random() - .5) * s - shakeY) * .7; film.aim(zoom * MARGIN, shakeX, shakeY);
-  eyes.ask(now, hiding); if (walls.shape.on) walls.step(); walls.ask(now, film.survey, eyes.inPicture(now), battle.state.phase === 'scan', detail > 1); foes.before(); world.step(dt, t, events); foes.after(); if (walls.shape.on) breach.step(dt, t); if (playing) run(dt); if (!playing) return; sfx.step(world.foes, dt);
+  const passed = pass(dt); eyes.ask(now, hiding); if (walls.shape.on) walls.step(); walls.ask(now, film.survey, eyes.inPicture(now), battle.state.phase === 'scan', detail > 1); foes.before(); world.step(passed, roomTime, events); foes.after(); if (walls.shape.on) breach.step(passed, roomTime); if (playing) run(passed); if (!playing) return; sfx.step(world.foes, dt); sfx.fires(fire.burning);
   const w = arm(); if (g.reloadAt && now - g.reloadAt >= w.reload) { g.reloadAt = 0; g.dry = false; g.ammo[g.arm] = w.mag; ammo(); guns(); }
   handle(dt); { const s = arm().spins, on = s && turning(); if (s) g.spin = Math.max(0, Math.min(1, g.spin + dt / (on ? s[0] : -s[1]))); sfx.barrels(g.spin, on && g.spin >= 1); const h = arm().heats; g.heat = Math.max(0, Math.min(1, g.heat + dt / (h && on && g.spin >= 1 ? h[0] : -(h?.[1] ?? .9)))); } if (firing && ready_(now)) shoot(now);
   if ((g.want || !g.ammo[g.arm]) && now - g.shotAt >= Math.min(w.gap, 450)) reload();      // a pump gun is pumped first
-  g.spread *= Math.exp(-dt * 9); text($('status'), status()); overlay(now, t); const a = arm(), r = g.reloadAt ? Math.max(.001, (now - g.reloadAt) / a.reload) : 0; if (r) gun.showAmmo(r > .62 ? a.mag : 0, a.mag, r < .62 ? r / .62 : 0);
+  g.spread *= Math.exp(-dt * 9); text($('status'), status()); overlay(now, roomTime); const a = arm(), r = g.reloadAt ? Math.max(.001, (now - g.reloadAt) / a.reload) : 0; if (r) gun.showAmmo(r > .62 ? a.mag : 0, a.mag, r < .62 ? r / .62 : 0);
   gun.draw(t, dt, { reload: r, turn: view.turning, aiming: aiming ? 1 : 0, dry: g.dry || !g.ammo[g.arm], stow: g.stow, full: g.ammo[g.arm] / a.mag, spin: g.spin, heat: g.heat });
   const target = eyes.people.find(p => p.id === film.cutout.id); if (film.cutout.on && now - film.cutout.at > Math.max(500, eyes.pace() * 5)) film.cutout.on = false; if (now - film.own.seen > Math.max(500, eyes.pace() * 5)) film.own.on = false;
   film.mood.hurt = hurt; film.mood.low = Math.max(0, 1 - g.health / 45) * .9; film.mood.flash = calm ? 0 : Math.min(1, world.blastGlow() + battle.state.flash * .3 + revived * .5);

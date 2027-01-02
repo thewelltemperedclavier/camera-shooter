@@ -134,10 +134,11 @@ const up = pass(`uniform sampler2D t; uniform vec2 p; uniform float k; vec3 g(fl
 void main() { vec3 c = g(0., 0.) * 4. + (g(-1., 0.) + g(1., 0.) + g(0., -1.) + g(0., 1.)) * 2. + g(-1., -1.) + g(1., -1.) + g(-1., 1.) + g(1., 1.); gl_FragColor = vec4(c / 16. * k, 1.); }`, { t: { value: null }, p: { value: new V2() }, k: { value: 1 } }, { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor });
 // From light to the colours of the screen. far: how far out on the screen, 0 in the middle to about 1 in the corners. The glass of the buttons
 // shows the room through this too (hud.js).
-export const GRADE = CURVE + `uniform sampler2D t, b; uniform float uAspect, uTime, uHurt, uLow, uBloom, uFlash, uFilm;
+export const GRADE = CURVE + `uniform sampler2D t, b; uniform float uAspect, uTime, uHurt, uLow, uBloom, uFlash, uFilm, uSlow;
 float outward(vec2 uv) { vec2 e = (uv - .5) * vec2(min(1., uAspect * 1.5), 1.); return dot(e, e) * 2.2; }
 vec3 graded(vec3 c, float far) {
   c *= 1. + uFlash * .12; c *= 1. - .5 * uFilm * smoothstep(.12, 1.15, far);
+  if (uSlow > 0.) { float g = dot(c, vec3(.2126, .7152, .0722)); c = mix(c, g * vec3(.72, 1.02, 1.34), uSlow * (.38 + .34 * smoothstep(.05, .9, far))); c *= 1. + uSlow * (.14 - .5 * smoothstep(.1, 1.1, far)); }      // time goes slowly: colder, and darker towards the edges
   float beat = uLow * (.72 + .28 * pow(.5 + .5 * sin(uTime * 7.2), 3.)); c = mix(c, vec3(dot(c, vec3(.2126, .7152, .0722))) * vec3(1.04, .97, .95), uLow * .62);
   c = mix(c, c * vec3(1.1, .16, .1) + vec3(.09, .003, .0), clamp((uHurt + beat * .8) * smoothstep(.08, .8, far), 0., .9));
   c = pow(max(toFilm(c), 0.), vec3(.4545)); float l = dot(c, vec3(.299, .587, .114));
@@ -156,7 +157,7 @@ function splatPicture() {
 }
 // k: how much of it. 0 wipes it off.
 export function goo(k = 1) { if (!k) { gooAge = 99; gooK = 0; last.uGoo.value.x = 0; return; } const u = last.uGoo.value; if (!u.x) { u.z = Math.random() < .5 ? -1 : 1; u.w = Math.random(); } gooK = Math.min(1.15, k + u.x * .3); gooAge = 0; }
-export const last = { uGoo: { value: new V4(0, 0, 1, 0) }, uSplat: { value: splatPicture() }, t: { value: null }, b: { value: null }, uAspect: shown.uAspect, uTime: shown.uTime, uWave: { value: waves.map(() => new V4(.5, .5, 0, 0)) }, uHole: { value: bends.map(() => new V4()) }, uHurt: { value: 0 }, uLow: { value: 0 }, uBloom: { value: 1 }, uFlash: { value: 0 }, uFilm: { value: 1 } };
+export const last = { uGoo: { value: new V4(0, 0, 1, 0) }, uSplat: { value: splatPicture() }, t: { value: null }, b: { value: null }, uAspect: shown.uAspect, uTime: shown.uTime, uWave: { value: waves.map(() => new V4(.5, .5, 0, 0)) }, uHole: { value: bends.map(() => new V4()) }, uHurt: { value: 0 }, uLow: { value: 0 }, uBloom: { value: 1 }, uFlash: { value: 0 }, uFilm: { value: 1 }, uSlow: { value: 0 } };
 const finish = pass(GRADE + `uniform vec4 uWave[3], uHole[2], uGoo; uniform sampler2D uSplat;
 float rnd(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main() {
@@ -168,7 +169,7 @@ void main() {
   if (uGoo.x > 0.) {      // it runs faster in some places than in others, and where it is thin it goes first
     vec2 g = vec2(vUv.x * uGoo.z + uGoo.w, vUv.y); float r = .5 + .5 * sin(g.x * 37.7) * sin(g.x * 12.57 + 1.3); g.y += uGoo.y * (.15 + r * r) + .004 * sin(g.x * 90. + g.y * 30.); vec2 o = vec2(.0062, .0125); float h = texture2D(uSplat, g).r, far = length((vUv - .5) * vec2(1., .8));
     vec2 d = vec2(texture2D(uSplat, g + vec2(o.x, 0.)).r - texture2D(uSplat, g - vec2(o.x, 0.)).r, texture2D(uSplat, g + vec2(0., o.y)).r - texture2D(uSplat, g - vec2(0., o.y)).r); d.x *= uGoo.z; h *= .62 + .75 * smoothstep(.05, .42, far); float cut = 1. - uGoo.x; goo = smoothstep(cut * .9 + .05, cut * .9 + .22, h); wet = normalize(vec3(-d * 2.4, 1.)); uv += d * goo * .055; }
-  vec2 e = uv - .5; float edge = outward(uv), split = (.0011 + uHurt * .012) * edge * 2. + bend * .35;
+  vec2 e = uv - .5; float edge = outward(uv), split = (.0011 + uHurt * .012 + uSlow * .0065) * edge * 2. + bend * .35;
   vec3 c = split > .0006 ? vec3(texture2D(t, uv + e * split).r, texture2D(t, uv).g, texture2D(t, uv - e * split).b) : texture2D(t, uv).rgb;
   if (goo > 0.) { float rim = 1. - wet.z, s = max(0., dot(wet, normalize(vec3(-.45, .62, .64)))); c = mix(c, c * vec3(.56, .80, .05) * (1. - .45 * goo) + vec3(.052, .092, .0015) * (1. + 1.4 * goo), goo * .9) * (1. - .6 * goo * smoothstep(.06, .5, rim)); c += vec3(.72, 1., .42) * (pow(s, 46.) * 1.1 + pow(s, 9.) * .05) * goo; }
   c = graded(c + texture2D(b, uv).rgb * uBloom, edge); float l = dot(c, vec3(.299, .587, .114));
@@ -183,7 +184,7 @@ export function size(w, h, level) {
   for (let i = 0; i < level.glow && Math.min(a, b) > 6; i++) { steps.push(target(a, b, { type })); a >>= 1; b >>= 1; }
   shown.uAspect.value = w / h;
 }
-export const mood = { hurt: 0, low: 0, film: 1, flash: 0, dark: 0, pitch: 0, night: 0, torch: 0, scan: -1 };
+export const mood = { hurt: 0, low: 0, film: 1, flash: 0, slow: 0, tempo: 1, dark: 0, pitch: 0, night: 0, torch: 0, scan: -1 };
 
 const p = new V3(); let videoTexture = null, copyCanvas = null;
 // Is there anything in this picture at all?
@@ -289,7 +290,7 @@ const torch = new V3();
 const sights = []; export const sighted = fn => sights.push(fn);
 // quiet: draws everything but shows nothing, so the graphics chip has it ready.
 export function present(live, now, dt, { hidden = false, fallen = 0, rehearse = false, quiet = false } = {}) {
-  shown.uTime.value = now / 1000 % 1000; live = !!(live && videoTexture); if (live) seeRoom(videoTexture, cam, TURNS[cam.turn], now);
+  dt *= mood.tempo; shown.uTime.value = now / 1000 % 1000; live = !!(live && videoTexture); if (live) seeRoom(videoTexture, cam, TURNS[cam.turn], now);
   picture.visible = live; backdrop.visible = !live; shown.uLampN.value = lampN; const e = lens.projectionMatrix.elements; if (shape.on) { solid.uGlowN.value = glowN; solid.uShadeN.value = shadeN; solid.uDepthOf.value.set(e[10], e[14]); solid.uMean.value = room.mean; solid.uDark.value = mood.dark; solid.uPitch.value = mood.pitch; solid.uNight.value = mood.night; haze.uFog.value.w = now / 1000 % 5000; torch.set(0, 0, -1).applyQuaternion(lens.quaternion); solid.uTorch.value.set(torch.x, torch.y, torch.z, mood.torch); solid.uScan.value = mood.scan; }
   picture.material = shape.on ? solidLook : flatLook; person.material = shape.on ? solidPerson : flatPerson; selfMesh.material = shape.on ? solidSelf : flatSelf; glowN = shadeN = 0; selfMesh.visible = live && own.on; if (selfMesh.visible) placeSelf(e);
   hitAge += dt; cut.uHit.value.z = hitAge / .55; cut.uDown.value += (fallen - cut.uDown.value) * (1 - Math.exp(-dt * 9)); person.visible = !!(live && cutout.on && (hidden || hitAge < .55 || cut.uDown.value > .02)); if (rehearse) picture.visible = person.visible = selfMesh.visible = true;
@@ -302,6 +303,6 @@ export function present(live, now, dt, { hidden = false, fallen = 0, rehearse = 
   for (const fn of sights) fn(rehearse); renderer.setRenderTarget(frame); renderer.setClearColor(0, 1); renderer.clear(); renderer.render(stage, lens);
   let from = frame.texture, m = pick; for (const s of steps) { m.uniforms.t.value = from; m.uniforms.p.value.set(1 / (s.width * 2), 1 / (s.height * 2)); run(m, s); from = s.texture; m = down; }
   for (let i = steps.length - 1; i > 0; i--) { up.uniforms.t.value = steps[i].texture; up.uniforms.p.value.set(1 / steps[i].width, 1 / steps[i].height); up.uniforms.k.value = .92; run(up, steps[i - 1]); }
-  last.t.value = frame.texture; last.b.value = steps[0].texture; last.uBloom.value = .42; last.uHurt.value = mood.hurt; last.uLow.value = mood.low; last.uFilm.value = mood.film; last.uFlash.value = mood.flash; if (!quiet) run(finish, null); lampN = 0; touch.uniforms.t.value = frame.texture;
+  last.t.value = frame.texture; last.b.value = steps[0].texture; last.uBloom.value = .42; last.uHurt.value = mood.hurt; last.uLow.value = mood.low; last.uFilm.value = mood.film; last.uFlash.value = mood.flash; last.uSlow.value = mood.slow; if (!quiet) run(finish, null); lampN = 0; touch.uniforms.t.value = frame.texture;
   if (rehearse) goo(0); if (rehearse) for (const w of waves) w.age = 9;      // what was only tried out must not bend the first pictures of the game
 }

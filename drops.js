@@ -30,8 +30,8 @@ let still = false; export const hold = v => { still = v; };      // while nobody
 
 // ---- which one comes when
 let due = [], stopped = 0, bag = [], was = '', taken = false; try { taken = !!localStorage.getItem('breach-took'); } catch { /* private mode */ }
-// A round begins. size: how many come in it. The very first one is there for whoever has never taken any.
-export function round(n, size) { stopped = 0; const some = (a, b) => Math.max(1, Math.round(size * rand(a, b))); due = n < 2 ? taken ? [] : [size] : size > MANY ? [some(.15, .45), some(.6, .9)] : [some(.25, .85)]; }
+// A round begins. size: how many come in it. more: how many more than usual are left behind (upgrades.js). The very first one is there for whoever has never taken any.
+export function round(n, size, more = 0) { stopped = 0; const some = (a, b) => Math.max(1, Math.round(size * rand(a, b))); due = n < 2 ? taken ? [] : [size] : size > MANY ? [some(.15, .45), some(.6, .9)] : [some(.25, .85)]; for (let i = 0; i < more; i++) due.push(some(.1, .95)); due.sort((a, b) => a - b); }
 // One of them has been stopped. s: how much health the player has (0 to 1), how many are left, and whether a window has lost boards.
 export function fell(f, s) { stopped++; if (f.strong) { leave('coin', f.pos, f.iced > 0 || f.broken); return; } if (!due.length || stopped < due[0] && s.left) return; due.shift(); leave(choose(s), f.pos, f.broken); }
 function choose(s) {

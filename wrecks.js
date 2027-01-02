@@ -30,8 +30,9 @@ function put(m, at, heat = -1, chill = null) { const i = m.n; if (i >= m.most) r
 const shine = (m, at, k) => { if (m.n < m.most) { m.instanceColor.setXYZ(m.n, k.r, k.g, k.b); put(m, at); } };
 // The fans of some arms. turn: how far round each is; blur: whether they spin so fast that only a disc is seen.
 function fans(mask, at, turn, blur, heat, chill) { for (let i = 0; i < 4; i++) if (mask >> i + 1 & 1) { const [x, y, z] = ducts[i]; put(kit.rotor, R.makeRotationY(turn * (i % 3 ? 1 : -1) * (1 + i * .07)).setPosition(x, y, z).premultiply(at), heat, chill); if (blur) put(kit.disc, R.makeTranslation(x, y + .012, z).premultiply(at)); } }
-// A drone in the air. Each picture starts with begin() and ends with end().
-export function show(d) { const m = d.mesh; if (!m.visible || !sees(m.position, size)) return; const at = m.matrixWorld, f = d.chill.value; for (const p of kit.parts) put(p, at, -1, f); fans(WHOLE, at, m.turn, !(d.iced > 0), -1, f); shine(kit.eye, at, m.eye.c.value); shine(kit.glow, at, m.glow.c.value); }
+// A drone in the air. Each picture starts with begin() and ends with end(). heat: FRIEND for one on the player's side, which is painted differently (scene.js).
+export const FRIEND = -2;
+export function show(d, heat = -1) { const m = d.mesh; if (!m.visible || !sees(m.position, size)) return; const at = m.matrixWorld, f = d.chill.value; for (const p of kit.parts) put(p, at, heat, f); fans(WHOLE, at, m.turn, !(d.iced > 0), heat, f); shine(kit.eye, at, m.eye.c.value); shine(kit.glow, at, m.glow.c.value); }
 // The same for the fans of other machines (machines.js). at: a matrix with the middle of one and how it lies; R: how large it is.
 const whirls = Array.from({ length: 12 }, () => new THREE.Matrix4()); let whirlN = 0;
 export function whirl(at, R) { if (whirlN < whirls.length) whirls[whirlN++].copy(at).scale(s.setScalar(R / .245)); }

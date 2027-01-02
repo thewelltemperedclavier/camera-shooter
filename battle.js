@@ -32,7 +32,7 @@ const ROUNDS = { pause: 3.2, longest: 30, brutes: 90 };       // the same for ro
 
 // over: it is decided, and only its last moments are still shown. wave, size, left: which wave or round it is, how many come in it, and how
 // many of them are still to be stopped. hard: it is the last wave, or one with a brute. force: how hard they hit. rest: the sun is up
-export const state = { phase: 'off', level: null, time: 0, part: 0, boss: null, bossDown: false, hard: false, force: 1, rest: false, over: false, dark: 0, night: 0, flash: 0, wave: 0, size: 0, left: 0, around: new Uint8Array(24), loaded: false, torch: 1, lamp: 1, sonar: null };      // torch: how bright the flashlight is, of what it can be. lamp: how much better than the first one it is, see upgrades.js. sonar: seconds since the radar last looked, in the dark, or null
+export const state = { more: 0, wing: false, phase: 'off', level: null, time: 0, part: 0, boss: null, bossDown: false, hard: false, force: 1, rest: false, over: false, dark: 0, night: 0, flash: 0, wave: 0, size: 0, left: 0, around: new Uint8Array(24), loaded: false, torch: 1, lamp: 1, sonar: null };      // more: how many more things than usual the dead leave behind in a round. wing: the player has a drone of their own (wingman.js). torch: how bright the flashlight is, of what it can be. lamp: how much better than the first one it is, see upgrades.js. sonar: seconds since the radar last looked, in the dark, or null
 let start = 0, plan = [], next = 0, events = null, tell = () => {}, scanFor = 0, enoughFor = 0, looks = 0, pulse = -1, quiet = 0, wantDark = 0, flicker = 0, overIn = 0, loading = null;
 const view = () => -world.yaw(), wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -43,7 +43,7 @@ export function load(extra, onProgress) {
 }
 // Brings the pictures of a level's enemies to the graphics chip, and takes those of the others off it. To be waited for before begin().
 const SETS = { scout: 'drone', dart: 'foes', crawler: 'foes', splitter: 'splitter', cloaker: 'cloaker', alpha: 'cloaker', spitter: 'spitter', warden: 'warden', bulwark: 'machines', bomber: 'machines' };      // all others: 'dead'
-export const fetch = L => need(L.plan ? ['drone', 'foes'] : L.rounds ? ['dead', 'spitter', 'warden', 'drops'] : [...new Set(L.waves.flatMap(w => [w.come, ...(w.calls ?? [])]).flatMap(Object.keys).map(k => SETS[k] ?? 'dead'))]);
+export const fetch = L => need([...state.wing ? ['drone'] : [], ...L.plan ? ['drone', 'foes'] : L.rounds ? ['dead', 'spitter', 'warden', 'drops'] : new Set(L.waves.flatMap(w => [w.come, ...(w.calls ?? [])]).flatMap(Object.keys).map(k => SETS[k] ?? 'dead'))]);
 // level: from levels.js. keep: the same room as the last round, so its measurements still hold
 export function begin(level, e, say, keep) {
   clear(); state.level = level; plan = level.plan?.(can) ?? []; events = e; tell = say; cloaker.listen({ ...e, call: called }); spitter.listen(e); warden.listen(e); walls.shape.on = true; keep = keep && walls.shape.looks > 2; if (!keep) { walls.forget(); face(); start = field.front; } next = 0; Object.assign(state, { phase: 'scan', time: 0, part: 0, boss: null, bossDown: false, hard: false, force: 1, rest: false, over: false, wave: 0, size: 0, left: 0 }); scanFor = enoughFor = 0; looks = walls.shape.looks; pulse = -1; quiet = 0; overIn = 0;
@@ -110,7 +110,7 @@ const SPECIAL = { spitter: { gait: 'wade', hp: spitter.RULES.hp, big: 1.06 }, wa
 const LATE = { run: .8, furnace: .35, spitter: .3, warden: .25, splitter: .2, bulwark: .1, bomber: .7, brute: 1.5, cloaker: .5, alpha: .3 }, crowdOf = come => { const l = []; for (const [kind, n] of Object.entries(come)) for (let i = 0; i < n; i++) l.push({ kind, when: (LATE[kind] ?? 0) + rand(0, 1.1) }); return l.sort((a, b) => a.when - b.when); };
 function nextWave() {
   const L = state.level, w = now = L.rounds?.(++state.wave) ?? L.waves[state.wave++]; crowd = crowdOf(w.come); state.size = state.left = crowd.length; state.force = w.force ?? 1; state.hard = L.rounds ? !!w.brute : state.wave === L.waves.length; waveFor = 0; pause = L.rounds ? ROUNDS.pause : WAVES.pause; comeIn = .3; done = false;
-  if (!gates.gates.length || w.hole === true || w.hole === 'few' && gates.gates.length < 2) { const windows = gates.gates.length; if (hole()) comeIn = windows ? .6 : .2; } Object.assign(dead.rules, { apart: w.apart ?? 1, most: w.most ?? 2, pace: w.pace ?? 1 }); if (L.rounds) drops.round(state.wave, state.size); if (state.wave > 1 && !L.dark && Math.random() < .6) lightning(.55); events.wave(state.wave, state.hard, w.word);
+  if (!gates.gates.length || w.hole === true || w.hole === 'few' && gates.gates.length < 2) { const windows = gates.gates.length; if (hole()) comeIn = windows ? .6 : .2; } Object.assign(dead.rules, { apart: w.apart ?? 1, most: w.most ?? 2, pace: w.pace ?? 1 }); if (L.rounds) drops.round(state.wave, state.size, state.more); if (state.wave > 1 && !L.dark && Math.random() < .6) lightning(.55); events.wave(state.wave, state.hard, w.word);
 }
 // Which way the next one comes: where few are waiting, and rather where the player looks.
 function gate() { let best = null, low = 99; for (const g of gates.gates) { const v = g.queue.length * 1.1 + Math.abs(wrap(Math.atan2(g.x, -g.z) - view())) * .35 + rand(0, 1.3); if (v < low) { low = v; best = g; } } return best; }
