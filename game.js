@@ -255,7 +255,7 @@ function pierce(now, a) {
 function zap(now, a) {
   const u = under(now), far = u.far, { open, mine, body } = u, list = body ? [] : world.reachOut(u.out && { ...u.out }, a.near, a.jumps, a.leap); let best = 0; world.lightning(from, list, open ? 14 : far);
   if (body) best = wound(now, u, a.body, a.head); else if (!list.length) { if (!open && !mine && !eyes.downAt(now)) sfx.more.singe(world.singe(far), world.landed); return; }
-  for (const [i, out] of list.entries()) { const k = a.fades ** i, f = out.foe; best = Math.max(best, wound(now, { out, far: out.dist }, a.body * k, a.head * k, null, true)); if (f?.alive) world.shock(f, k); if (i < 3) sfx.more.zapped(out.at, i); } tell(best);
+  for (const [i, out] of list.entries()) { const k = a.fades ** i, f = out.foe; best = Math.max(best, wound(now, { out, far: out.dist }, a.body * k, a.head * k, null, true)); if (f?.alive) world.shock(f, k); else f?.shaken?.(k); if (i < 3) sfx.more.zapped(out.at, i); } tell(best);
 }
 // The freeze gun: everything it hits gets colder, until it is frozen solid. The next hit breaks that, whoever it comes from.
 function freeze(now, a) {

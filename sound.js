@@ -92,7 +92,7 @@ export function dry() { if (!ac || ac.currentTime - clickAt < .15) return; click
 export const mark = kind => { play(kind === 'kill' ? 'kill' : kind === 'head' ? 'head' : 'tick', { rate: rand(.97, 1.03) }); };
 // A shot that hit something real, by what it is made of (see matter.js).
 const HITS = { wood: ['wood', 5], boards: ['wood', 5], soft: ['soft', 4], cloth: ['rip', 3], glass: ['glass', 4], screen: ['glass', 4], floor: ['tile', 4], stone: ['tile', 4], leaves: ['leaves', 3], metal: ['metal', 5], ice: ['icehit', 4] };
-export const wall = (at, made) => { if (made === 'alive') return; const h = HITS[made], [name, n] = h && clips[h[0] + 0] ? h : ['wall', 5]; play(any(name, n), { at, rate: rand(.92, 1.08) }); if (made === 'screen') play(any('zap', 2), { at, wait: .012, rate: rand(.92, 1.1) }); };
+export const wall = (at, made) => { if (made === 'alive') return; if (made === 'flesh') { more.flesh(at); return; } const h = HITS[made], [name, n] = h && clips[h[0] + 0] ? h : ['wall', 5]; play(any(name, n), { at, rate: rand(.92, 1.08) }); if (made === 'screen') play(any('zap', 2), { at, wait: .012, rate: rand(.92, 1.1) }); };
 export const metal = (at, weak = false) => { play(any('metal', 5), { at, rate: weak ? rand(1.25, 1.45) : rand(.93, 1.07), gain: weak ? .7 : 1 }); };
 
 // ---- the drones

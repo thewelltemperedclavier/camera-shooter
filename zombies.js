@@ -5,10 +5,13 @@ import * as THREE from './vendor/three.module.js';
 import { stage, painted, picture, model, light, calm } from './scene.js';
 import { Foe, others, force, explode, scorch } from './world.js';
 import { ground, way, height, thing, wall, floorAt } from './floor.js';
+import { shove } from './bodies.js';
 import { puff, spark, flare, rand } from './effects.js';
 import { shade, glow, haze, HAZE_GLSL } from './film.js';
 import { field, arc } from './view.js';
 import * as cold from './cold.js';
+import { mul, turned, euler, R, Q } from './turns.js';
+import { Doll } from './ragdoll.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), PI = Math.PI, clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v)), smooth = v => { v = clamp(v); return v * v * (3 - 2 * v); }, wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 
@@ -18,6 +21,7 @@ const REACH = 1.12, CRAWL_REACH = 1.3, CLOSE = .92;          // how close they c
 export const rules = { most: 2, apart: 1.5, pace: 1 };      // how many can be striking at the same time, seconds between two strikes, and how much faster than usual they are. The player can't step back, so battle.js sets this wave by wave
 const PARTS = { head: 1, neck: 1, torso: 1, armL: .55, armR: .55, legL: .6, legR: .6, blast: 1 };      // what a hit there takes off them, next to one in the body
 const LIMB = { arm: 42, leg: 50 }, TOUGH = 6;                // this much, and it comes off; that many times as much for a strong one
+const HURL = 6, BLAST = 5.4, HEAVY = .45, DOWN = 1.7;        // how fast shots can throw one that falls, and a blast, in metres a second; how much of that is left for a strong one; and a push that brings one down that is still on its feet
 // The furnace has a fire in its belly. When it is stopped it swells and bursts, and takes everyone near it along; when it gets to the
 // player it does that by itself. Frozen and shattered, it doesn't. swells, hisses: seconds until it bursts, after it is stopped and when it
 // has got to the player. wide: how far that reaches. harms: how close the player has to be to feel all of it, and to feel any of it.
@@ -54,11 +58,6 @@ function blend(a, b, w, mask = null) {      // a becomes a mix of both
 }
 const ARMS = [0, 0, .25, .5, .4, .2, 1, 1, 1, 1, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0];      // how much each moved bone follows when only the arms do something
 
-// ---- turning things with quaternions kept in lists: x, y, z, w
-function mul(a, i, b, j, o, k) { const ax = a[i], ay = a[i + 1], az = a[i + 2], aw = a[i + 3], bx = b[j], by = b[j + 1], bz = b[j + 2], bw = b[j + 3]; o[k] = aw * bx + ax * bw + ay * bz - az * by; o[k + 1] = aw * by - ax * bz + ay * bw + az * bx; o[k + 2] = aw * bz + ax * by - ay * bx + az * bw; o[k + 3] = aw * bw - ax * bx - ay * by - az * bz; }
-const R = [0, 0, 0]; function turned(q, i, x, y, z) { const a = q[i], b = q[i + 1], c = q[i + 2], w = q[i + 3], u = 2 * (b * z - c * y), v = 2 * (c * x - a * z), t = 2 * (a * y - b * x); R[0] = x + w * u + b * t - c * v; R[1] = y + w * v + c * u - a * t; R[2] = z + w * t + a * v - b * u; return R; }
-const Q = new Float32Array(4); function euler(x, y, z) { const a = Math.sin(x / 2), b = Math.cos(x / 2), c = Math.sin(y / 2), d = Math.cos(y / 2), e = Math.sin(z / 2), f = Math.cos(z / 2); Q[0] = a * d * f - b * c * e; Q[1] = b * c * f + a * d * e; Q[2] = b * d * e - a * c * f; Q[3] = b * d * f + a * c * e; return Q; }
-
 // ---- where they can be hit: from one bone to another (or a mark), how thick, and what it is called
 const HITS = () => [[B.head, 'top', .108, 'head'], [B.neck, B.head, .08, 'neck'], [B.chest, B.neck, .175, 'torso'], [B.hips, B.chest, .165, 'torso'], [B.armL, B.foreL, .062, 'armL'], [B.foreL, 'tipL', .055, 'armL'], [B.armR, B.foreR, .062, 'armR'], [B.foreR, 'tipR', .055, 'armR'], [B.thighL, B.shinL, .09, 'legL'], [B.shinL, B.footL, .068, 'legL'], [B.thighR, B.shinR, .09, 'legR'], [B.shinR, B.footR, .068, 'legR']];
 const SPOTS = [0, 1, 2, 2, 2, 3, 3, 3, 4, 5, 6, 7, 8, 9, 10, 11];      // which of those ice grows on, and how often
@@ -94,7 +93,7 @@ export const all = [], p = V(), q = V(), s = V(), toward = [0, 0], axis = V(), t
 let clock = 0, struckAt = -9; const striking = () => { let n = 0; for (const z of all) if (z.alive && z.act === 'swipe' && !(z.iced > 0)) n++; return n; };
 let tell = {};      // what the rest of the game wants to hear about: see `events` in game.js
 export class Zombie extends Foe {
-  kind = 'zombie'; name = 'Zombie'; main = 'torso'; skin = .02; grain = 8; tone = [.10, .105, .085]; act = 'off'; layers = []; l = new Float32Array(92); w = new Float32Array(92); at = new Float32Array(69); rows = new Float32Array(276); lost = {}; limb = {}; tip = { L: V(), R: V() }; top = V();
+  kind = 'zombie'; name = 'Zombie'; main = 'torso'; skin = .02; grain = 8; tone = [.10, .105, .085]; act = 'off'; layers = []; l = new Float32Array(92); w = new Float32Array(92); at = new Float32Array(69); rows = new Float32Array(276); lost = {}; limb = {}; tip = { L: V(), R: V() }; top = V(); before = new Float32Array(69); past = [0, 0, 0, 0, 1]; shoved = V(); doll = new Doll(); limp = false;
   u = { uBones: { value: this.rows }, uWound: { value: Array.from({ length: 5 }, () => new THREE.Vector4()) }, uWounds: { value: 0 }, uGone: { value: 0 }, uSore: { value: 0 }, uTint: { value: new THREE.Color(1, 1, 1) }, uMoon: night.uMoon, uVeil: { value: 0 }, uEmber: { value: 0 }, uBelly: { value: new THREE.Vector3() }, uCold: this.chill, ...haze };
   make() {
     if (this.mesh) return; HIT ??= HITS(); const { uBones, ...rest } = this.u; const m = painted({ base: looks[0].color, normal: looks[0].bumps }, { metalness: 0, alphaTest: .5, side: THREE.DoubleSide, cloth: .45, skin: { uBones }, look: { ...LOOK, uniforms: rest } });
@@ -104,16 +103,14 @@ export class Zombie extends Foe {
   // embers showing through its skin }
   start(o) {
     cold.warm(this); const look = this.look = this.pick(o); this.mesh.geometry = look.geometry; const m = this.mesh.material; m.map = look.color; m.normalMap = look.bumps; this.gait = GAITS[o.gait ?? 'shamble'];
-    Object.assign(this, { alive: true, doomed: 0, hp: o.hp ?? 130, full: o.hp ?? 130, x: o.x, z: o.z, turn: o.turn ?? 0, y: o.y ?? 0, size_: grow() * rand(.96, 1.05) * (o.big ?? 1), strong: !!o.strong, act: 'walk', t: 0, went: 0, hot: false, part: null, vy: 0, vx: 0, vz: 0, tip_: 0, since: 0, s: 0, lean: rand(-.09, .12), tilt: rand(-.3, .3), jaw: .2, jawTo: .2, moan: rand(1, 4), kick: V(), kickV: V(), slow: 0, sore: 0, swung: 0, gate: null, pace: rand(.88, 1.14) * rules.pace, arms: this.gait.arms * rand(.5, 1.3), armsAt: rand(0, 1.7), seed: rand(0, 100), foot: 0 });
-    const more = o.strong ? TOUGH : 1; this.limb = { armL: LIMB.arm * more, armR: LIMB.arm * more, legL: LIMB.leg * more, legR: LIMB.leg * more }; this.name = o.strong ? 'Brute' : 'Zombie'; this.u.uEmber.value = o.strong ? 1 : 0; this.lost = {}; this.u.uWounds.value = 0; this.u.uGone.value = this.u.uSore.value = this.u.uVeil.value = 0; this.floor = this.lift = this.stride = this.reach = this.heed = this.off = undefined; this.low = this.outside = this.thud = this.burns = false; this.lies = 0; this.u.uTint.value.setRGB(rand(.86, 1.08), rand(.88, 1.05), rand(.86, 1.04)); if (o.strong) this.u.uTint.value.multiplyScalar(.62); this.wounds = 0; this.fire = !!o.fire; this.swollen = this.heat = this.smoke = 0; this.u.uBelly.value.set((look.rest[B.hips * 3 + 1] + look.rest[B.chest * 3 + 1]) / 2 + .01, 0, 0); if (this.fire) { this.name = 'Furnace'; this.heat = 1; this.pace *= FIRE.pace; this.lean = rand(-.15, -.07); this.u.uTint.value.multiplyScalar(.78); } this.layers.length = 0; this.play(this.gait.clip, { at: rand(0, 2), fade: 0 }); this.mesh.visible = true; return this;
+    Object.assign(this, { alive: true, doomed: 0, hp: o.hp ?? 130, full: o.hp ?? 130, x: o.x, z: o.z, turn: o.turn ?? 0, y: o.y ?? 0, size_: grow() * rand(.96, 1.05) * (o.big ?? 1), strong: !!o.strong, act: 'walk', t: 0, went: 0, hot: false, part: null, vy: 0, vx: 0, vz: 0, tip_: 0, since: 0, s: 0, lean: rand(-.09, .12), tilt: rand(-.3, .3), jaw: .2, jawTo: .2, moan: rand(1, 4), kick: V(), kickV: V(), slow: 0, sore: 0, swung: 0, gate: null, limp: false, knocked: false, pace: rand(.88, 1.14) * rules.pace, arms: this.gait.arms * rand(.5, 1.3), armsAt: rand(0, 1.7), seed: rand(0, 100), foot: 0 });
+    const more = o.strong ? TOUGH : 1; this.limb = { armL: LIMB.arm * more, armR: LIMB.arm * more, legL: LIMB.leg * more, legR: LIMB.leg * more }; this.name = o.strong ? 'Brute' : 'Zombie'; this.u.uEmber.value = o.strong ? 1 : 0; this.lost = {}; this.u.uWounds.value = 0; this.u.uGone.value = this.u.uSore.value = this.u.uVeil.value = 0; this.floor = this.lift = this.stride = this.reach = this.heed = this.off = undefined; this.low = this.outside = this.thud = this.burns = false; this.lies = 0; this.u.uTint.value.setRGB(rand(.86, 1.08), rand(.88, 1.05), rand(.86, 1.04)); if (o.strong) this.u.uTint.value.multiplyScalar(.62); this.wounds = 0; this.shoved.set(0, 0, 0); this.past[4] = 0; this.fire = !!o.fire; this.swollen = this.heat = this.smoke = 0; this.u.uBelly.value.set((look.rest[B.hips * 3 + 1] + look.rest[B.chest * 3 + 1]) / 2 + .01, 0, 0); if (this.fire) { this.name = 'Furnace'; this.heat = 1; this.pace *= FIRE.pace; this.lean = rand(-.15, -.07); this.u.uTint.value.multiplyScalar(.78); } this.layers.length = 0; this.play(this.gait.clip, { at: rand(0, 2), fade: 0 }); this.mesh.visible = true; return this;
   }
   pick(o) { return looks[o.look ?? Math.floor(rand(0, looks.length))]; }
   // Goes over to another movement within `fade` seconds. back: played from its end to its start.
   play(name, { fade = .28, speed = 1, back = false, at = 0 } = {}) { const c = clips[name]; this.layers.push(this.now = { c, t: back ? c.T - at : at, speed, w: this.layers.length && fade ? 0 : 1, in: fade ? 1 / fade : 99, back }); if (this.layers.length > 3) this.layers.shift(); return this.now; }
   get over() { const n = this.now; return !n.c.loop && (n.back ? n.t <= 0 : n.t >= n.c.T); }
   get far() { return Math.hypot(this.x, this.z); }
-  // How much room there is behind it, away from the player, up to `most` metres: as far as the wall, or something that stands there.
-  behind(most) { const l = this.far || .01, x = this.x / l, z = this.z / l, end = wall(Math.atan2(x, -z)) - .12 - l; for (let d = .3; d < most; d += .2) if (d > end || thing(this.x + x * d, this.z + z * d) > .25) return d - .3; return most; }
 
   // ---- the bones
   move(dt) {
@@ -121,7 +118,7 @@ export class Zombie extends Foe {
     while (this.layers.length > 1 && this.layers[1].w >= 1) this.layers.shift();
   }
   bones(dt) {
-    const { l, w, at, rows, look, kick } = this, rest = look.rest; sample(this.layers[0].c, this.layers[0].t, P0); for (let i = 1; i < this.layers.length; i++) blend(P0, sample(this.layers[i].c, this.layers[i].t, P1), smooth(this.layers[i].w));
+    if (this.limp) { this.doll.pose(this); this.shape(); return; } const { l, w, at, look, kick } = this, rest = look.rest; sample(this.layers[0].c, this.layers[0].t, P0); for (let i = 1; i < this.layers.length; i++) blend(P0, sample(this.layers[i].c, this.layers[i].t, P1), smooth(this.layers[i].w));
     const reach_ = this.reach ?? 0; if (reach_ > .01) blend(P0, sample(clips.reach, this.armsAt += dt, P2), reach_, ARMS);
     l.fill(0); for (let b = 0; b < 23; b++) l[b * 4 + 3] = 1; for (let n = 0; n < 20; n++) { const b = MOVED[n] * 4; l[b] = P0.q[n * 4]; l[b + 1] = P0.q[n * 4 + 1]; l[b + 2] = P0.q[n * 4 + 2]; l[b + 3] = P0.q[n * 4 + 3]; }
     // hits push it about, each has its own bent back, and the jaw hangs
@@ -136,7 +133,10 @@ export class Zombie extends Foe {
     // the soles of the feet are on the ground, however long the legs are
     let low = 9; const foot = (b, x, y, z) => { const j = b * 3; turned(w, b * 4, x, y, z); low = Math.min(low, at[j + 1] + R[1]); }, stands = this.layers.at(-1).c.name, sole = b => { const y = -rest[b * 3 + 1] + .008; foot(b, 0, y, -.05); foot(b, 0, y, .15); }; if (!this.lost.legL) sole(B.footL); if (!this.lost.legR) sole(B.footR); foot(B.handL, 0, -.03, 0); foot(B.handR, 0, -.03, 0); foot(B.shinL, 0, 0, .05); foot(B.shinR, 0, 0, .05); foot(B.head, 0, .1, .1); foot(B.hips, 0, -.05, -.08); foot(B.chest, 0, 0, .1);
     const want = UPRIGHT[stands] && !this.tip_ && low < .3 ? -low : low < 0 ? -low : 0; this.lift = this.lift === undefined ? want : this.lift + (want - this.lift) * (1 - Math.exp(-dt * 18)); for (let b = 0; b < 23; b++) at[b * 3 + 1] += this.lift;
-    for (let b = 0; b < 23; b++) {      // three rows of a matrix for each bone. What came off is drawn together into the joint it hung from
+    this.shape();
+  }
+  shape() {
+    const { w, at, rows, look } = this, { rest } = look; for (let b = 0; b < 23; b++) {      // three rows of a matrix for each bone. What came off is drawn together into the joint it hung from
       const i = b * 4, j = b * 3, r = b * 12, off = this.off?.[b] ?? -1, x = w[i], y = w[i + 1], z = w[i + 2], v = w[i + 3], X = rest[j], Y = rest[j + 1], Z = rest[j + 2]; let a0 = 1 - 2 * (y * y + z * z), a1 = 2 * (x * y - z * v), a2 = 2 * (x * z + y * v), b0 = 2 * (x * y + z * v), b1 = 1 - 2 * (x * x + z * z), b2 = 2 * (y * z - x * v), c0 = 2 * (x * z - y * v), c1 = 2 * (y * z + x * v), c2 = 1 - 2 * (x * x + y * y), px = at[j], py = at[j + 1], pz = at[j + 2];
       if (off >= 0) { const k = off * 3; px = at[k]; py = at[k + 1]; pz = at[k + 2]; a0 = a1 = a2 = b0 = b1 = b2 = c0 = c1 = c2 = 0; }
       rows[r] = a0; rows[r + 1] = a1; rows[r + 2] = a2; rows[r + 3] = px - a0 * X - a1 * Y - a2 * Z; rows[r + 4] = b0; rows[r + 5] = b1; rows[r + 6] = b2; rows[r + 7] = py - b0 * X - b1 * Y - b2 * Z; rows[r + 8] = c0; rows[r + 9] = c1; rows[r + 10] = c2; rows[r + 11] = pz - c0 * X - c1 * Y - c2 * Z; }
@@ -150,7 +150,7 @@ export class Zombie extends Foe {
   draw(dt) {
     const U = ground.unit, m = this.mesh, real = this.outside ? ground.y : floorAt(this.x, this.z), y = real ?? this.floor ?? ground.y; if (this.act === 'climb') this.y = Math.max(-.2, this.hips - this.at[1] * this.size_); this.floor = this.floor === undefined || Math.abs(this.floor - y) > U ? y : this.floor + (y - this.floor) * (1 - Math.exp(-dt * 6));
     m.position.set(this.x * U, this.floor + this.y * U, this.z * U); m.rotation.y = this.turn; m.scale.setScalar(this.size_ * U); m.updateMatrixWorld(); const j = B.chest * 3; this.out(this.pos.set(this.at[j], this.at[j + 1], this.at[j + 2])); this.r = .42 * U; this.size = .45 * U;
-    if (!this.outside && (this.alive || this.u.uGone.value < .5)) { p.set(this.at[0], 0, this.at[2]); this.out(p); p.y = m.position.y + .3 * U; shade(p, .27 * U * this.size_ * (this.heft ?? 1)); }
+    if (!this.outside && (this.alive || this.u.uGone.value < .5)) { p.set(this.at[0], this.limp ? this.at[1] : 0, this.at[2]); this.out(p); p.y += (this.limp ? .12 : .3) * U; shade(p, .27 * U * this.size_ * (this.heft ?? 1)); }
     if (this.fire && this.act !== 'dying') this.blaze(dt, U); if (this.alive && !this.lost.head && !(this.iced > 0)) this.eyes(U);
   }
   // The fire in it: it flickers, lights the room, smokes, and can be seen in its mouth. swollen: 0 to 1, about to burst.
@@ -186,7 +186,7 @@ export class Zombie extends Foe {
     for (let i = 0; i < (quiet ? 3 : 8); i++) spark({ pos: at, v: V(rand(-1, 1), rand(-.4, 1.3), rand(-1, 1)).multiplyScalar(U * .38).addScaledVector(dir ?? p.copy(at).normalize(), (i & 1 ? 1 : -.6) * U * .3), life: rand(.35, .8), fall: 4 * U / 2.6, drag: .8, long: .012, wide: rand(.003, .008) * U, color: i % 4 ? [.05, .035, .03] : [2.6, .8, .12] });
   }
   hurt(damage, at, where) {
-    if (!this.alive) return false; const U = ground.unit, blown = where === 'blast', part = blown ? 'torso' : where ?? this.part ?? 'torso'; let took = damage * (PARTS[part] ?? 1); this.hp -= took; this.sore = 1; if (this.moan > .7) this.moan = Math.min(this.moan, rand(.1, .7));
+    if (!this.alive) return false; const blown = where === 'blast', part = blown ? 'torso' : where ?? this.part ?? 'torso'; if (!blown && this.blow) { this.shoved.addScaledVector(this.blow.dir, Math.min(4, .6 + damage * .1)); if (this.shoved.length() > HURL) this.shoved.setLength(HURL); } let took = damage * (PARTS[part] ?? 1); this.hp -= took; this.sore = 1; if (this.moan > .7) this.moan = Math.min(this.moan, rand(.1, .7));
     // where it was hit, on the body at rest: burnt there from now on
     if (!blown && at) { const b = OF[part](), j = b * 3; this.into(s.copy(at)); const x = s.x - this.at[j], y = s.y - this.at[j + 1], z = s.z - this.at[j + 2], r = this.look.rest; tmp[0] = -this.w[b * 4]; tmp[1] = -this.w[b * 4 + 1]; tmp[2] = -this.w[b * 4 + 2]; tmp[3] = this.w[b * 4 + 3]; turned(tmp, 0, x, y, z); this.u.uWound.value[this.wounds++ % 5].set(r[j] + R[0], r[j + 1] + R[1], r[j + 2] + R[2], (rand(.075, .11) + Math.min(.08, damage * .0006)) * (part === 'head' ? .62 : 1)); this.u.uWounds.value = Math.min(5, this.wounds); }
     else if (blown) { for (let i = 0; i < 3; i++) this.u.uWound.value[this.wounds++ % 5].set(rand(-.18, .18), rand(.7, 1.5), rand(0, .16), rand(.16, .28)); this.u.uWounds.value = Math.min(5, this.wounds); }
@@ -205,15 +205,19 @@ export class Zombie extends Foe {
   }
   // On hands and knees from now on.
   drop() { if (this.low) return; this.low = true; this.hp = Math.max(this.hp, 30); this.act = 'fall'; this.t = 0; this.stride = .55; this.play('down', { fade: .16, speed: 2.1, at: .15 }); }
-  gone() { super.gone(); this.act = 'off'; this.gate = null; this.off = null; this.low = this.outside = false; this.lift = this.floor = this.stride = this.reach = this.heed = undefined; }
+  gone() { super.gone(); this.doll.open(false); this.limp = false; this.act = 'off'; this.gate = null; this.off = null; this.low = this.outside = false; this.lift = this.floor = this.stride = this.reach = this.heed = undefined; }
   die(big = 1) {
-    if (this.act === 'dying' || this.act === 'off') return; const was = this.act; this.alive = this.hot = false; this.tip_ = 0; if (was === 'climb') this.vy = .4; this.heed = 0; this.t = 0; this.act = 'dying'; this.wait = rand(.5, .9); if (this.gate) this.gate.left?.(this); tell.dead?.(this.pos, this);
-    if (this.fire) { this.act = 'swell'; this.early = was === 'fuse'; this.from = this.swollen; tell.swell?.(this.pos, this); return; }
-    const S = this.size_, room = this.outside ? 9 : this.behind(3 * S), free = room > 1.35 * S, blown = big > 1.2;      // free: it can fall on its back without ending up in a wall
-    if (blown) { const a = Math.atan2(this.x, this.z), v = free ? Math.min(2.2, .4 + room - 1.35 * S) : Math.min(1, room); this.vx += Math.sin(a) * v; this.vz += Math.cos(a) * v; this.vy = free ? 2.1 : 1; }
-    if (blown && free) { this.play('back', { fade: .08, speed: 1.25 }); this.limp = 'back'; }
-    else if (this.low || was === 'climb' || was === 'up' || was === 'cross') { this.play('rise', { fade: .4, speed: .001, at: .02 }); this.limp = 'flat'; }
-    else if (free && Math.random() < .62 || this.outside) { this.play('back', { fade: .12, speed: rand(.95, 1.15) }); this.limp = 'back'; } else { this.stride = .7; this.play('rise', { fade: .22, speed: 2.5, back: true, at: .7 }); this.limp = 'front'; }
+    if (this.act === 'dying' || this.act === 'off') return; const was = this.act, { gate, doll } = this, U = ground.unit, b = this.blow, heavy = this.strong ? HEAVY : 1; this.alive = this.hot = false; this.heed = 0; this.t = 0; this.act = 'dying'; this.wait = rand(.5, .9); if (gate) gate.left?.(this); tell.dead?.(this.pos, this);
+    if (this.fire) { this.act = 'swell'; this.early = was === 'fuse'; this.from = this.swollen; this.tip_ = 0; tell.swell?.(this.pos, this); return; }
+    // From here on it is a body that falls (ragdoll.js), pushed by what stopped it, and never on top of the player.
+    this.lain = 0; this.limp = true; this.thud = this.burns = false; doll.start(this, gate, b ? b.part === 'blast' ? 'blast' : this.part : ''); if (b?.part === 'blast') doll.blown(b.at.x / U, (b.at.y - this.floor) / U, b.at.z / U, BLAST * heavy); else { const k = this.shoved.length() * heavy * (big > 1.2 ? 1.5 : 1); if (k > .1) { s.copy(b?.at ?? this.pos); q.copy(this.shoved).normalize(); doll.push(s.x / U, (s.y - this.floor) / U, s.z / U, q.x, q.y + .12, q.z, k, this.part === 'head' ? .35 : this.part?.startsWith('leg') ? .2 : .7); } }
+    if (!this.outside && this.far < 2.1) doll.away(1.5); doll.open(b?.part !== 'blast'); this.numb = 0;      // the blast that stopped it doesn't push it twice
+  }
+  // Stopped by lightning.
+  shaken(k) { if (this.limp) this.doll.shake(.5 + .5 * k); }
+  // A blast close by, or somebody thrown against it: it reels, and falls on its hands when that was hard enough. way: length 1; k: how fast, in the game's metres a second
+  push(way, k) {
+    if (this.outside || !UPRIGHT[this.now?.c.name] && !this.low) return; const v = k / ground.unit * (this.strong ? HEAVY * .6 : 1), a = Math.sin(this.turn), c = Math.cos(this.turn); this.vx += way.x * v * .7; this.vz += way.z * v * .7; this.kickV.x += (a * way.x + c * way.z) * v * 5; this.kickV.z -= (c * way.x - a * way.z) * v * 4; this.slow = 1; if (v > DOWN && !this.strong && !this.low && (this.act === 'walk' || this.act === 'swipe')) { this.hot = false; this.knocked = true; this.act = 'fall'; this.t = 0; this.stride = .55; this.play('down', { fade: .14, speed: 2.3, at: .15 }); }
   }
 
   // ---- what it does
@@ -224,7 +228,8 @@ export class Zombie extends Foe {
   ahead(dt) {      // towards the player, round what stands in the way, or over it
     way(this.x, this.z, toward); return Math.atan2(toward[0], toward[1]); }
   live(dt, t) {
-    if (this.act === 'off') return; this.t += dt; const U = ground.unit, far = this.far, k = this.kick, v = this.kickV, damp = Math.exp(-dt * 7); v.addScaledVector(k, -90 * dt).multiplyScalar(damp); k.addScaledVector(v, dt); k.clampScalar(-.8, .8); this.sore = Math.max(0, this.sore - dt * 5); this.u.uSore.value = Math.max(0, this.u.uSore.value - dt * 1.3); this.slow = Math.max(0, this.slow - dt * 1.5);
+    if (this.act === 'off') return; this.t += dt; if (this.limp) { this.jaw += (this.jawTo - this.jaw) * (1 - Math.exp(-dt * 9)); this.u.uSore.value = Math.max(0, this.u.uSore.value - dt * 1.3); this.dying(dt); if (this.act !== 'off') { this.bones(dt); this.draw(dt); } return; }
+    const { past } = this; past[0] = this.x; past[1] = this.y; past[2] = this.z; past[3] = this.turn; past[4] = dt; this.before.set(this.at); this.shoved.multiplyScalar(Math.exp(-dt * 9)); const far = this.far, k = this.kick, v = this.kickV, damp = Math.exp(-dt * 7); v.addScaledVector(k, -90 * dt).multiplyScalar(damp); k.addScaledVector(v, dt); k.clampScalar(-.8, .8); this.sore = Math.max(0, this.sore - dt * 5); this.u.uSore.value = Math.max(0, this.u.uSore.value - dt * 1.3); this.slow = Math.max(0, this.slow - dt * 1.5);
     const rub = Math.exp(-dt * (this.y > .02 && this.act === 'dying' ? .6 : 5)); if (!this.outside && (this.vx || this.vz)) { const l = this.far || .01, v = (this.x * this.vx + this.z * this.vz) / l; if (v > 0 && l > wall(Math.atan2(this.x, -this.z)) - .3) { this.vx -= this.x / l * v; this.vz -= this.z / l * v; } } this.x += this.vx * dt; this.z += this.vz * dt; this.vx *= rub; this.vz *= rub; this.jaw += (this.jawTo - this.jaw) * (1 - Math.exp(-dt * 9)); this.moan -= dt; if (this.moan < 0 && this.alive) { this.moan = rand(2.4, 6); this.jawTo = rand(.35, .6); tell.moan?.(this.pos, this); } else if (this.jawTo > .3) this.jawTo -= dt * .3;
     this[this.act]?.(dt, t, far); if (this.act === 'off') return; this.move(dt); this.bones(dt); this.draw(dt);
   }
@@ -285,10 +290,13 @@ export class Zombie extends Foe {
   }
   // Puts it where it is now, without a step in time.
   here() { this.bones(0); this.draw(0); }
-  fall(dt) { if (this.over) { this.act = 'walk'; this.stride = undefined; this.play('crawl', { fade: .25 }); } }
+  fall() { if (!this.over) return; if (this.knocked) { this.knocked = false; this.stands(); return; } this.act = 'walk'; this.stride = undefined; this.play('crawl', { fade: .25 }); }
+  // It falls, lies there for a moment, and burns to ash.
   dying(dt) {
-    const U = ground.unit; if (this.y > 0 || this.vy > 0) { this.vy -= 7.5 * dt; this.y = Math.max(0, this.y + this.vy * dt); if (!this.y) this.vy = 0; } const g = this.u.uGone, start = (this.limp === 'back' ? .75 : this.limp === 'flat' ? .4 : 1.05) + this.wait; if (!this.thud && this.t > (this.limp === 'flat' ? .3 : .72)) { this.thud = true; tell.thud?.(this.pos, this); }
-    if (this.t > start) { g.value = Math.min(1, (this.t - start) / 1.7); const n = g.value; if (n < .85) { glow(q.copy(this.pos).setY(this.mesh.position.y + .25 * U), .2 * Math.sin(n * PI) * (.8 + Math.random() * .3), 1, .36, .08); for (let i = 0; i < (calm ? 1 : 2); i++) { const b = Math.floor(rand(0, 23)) * 3; if (this.off?.[b / 3] !== undefined) continue; this.out(p.set(this.at[b] + rand(-.1, .1), this.at[b + 1] + rand(-.08, .1), this.at[b + 2] + rand(-.1, .1))); spark({ pos: p, v: V(rand(-.1, .1), rand(.1, .4), rand(-.1, .1)).multiplyScalar(U), life: rand(.7, 1.6), fall: -.12 * U, drag: .7, long: .012, wide: rand(.0025, .006) * U, color: Math.random() < .55 ? [4.4, 1.25, .16] : [.06, .05, .045] }); if (Math.random() < .16) puff(p, rand(.12, .24) * U, { v: V(0, .22 * U, 0), life: rand(.8, 1.4), alpha: .34, ember: .35, tint: [.09, .08, .075], from: .4 }); } } if (n >= 1) { this.thud = false; this.gone(); } if (!this.burns) { this.burns = true; tell.burn?.(this.pos, this); } }
+    const U = ground.unit, { doll } = this, g = this.u.uGone; doll.step(dt, this.floor); doll.open(this.u.uGone.value < .3); if (doll.gate) { const d = doll.gate, u = (doll.p[0] - d.x) * d.nx + (doll.p[2] - d.z) * d.nz; this.outside = doll.side[0] < 0; this.u.uVeil.value = clamp((-u - .35) / 2.3) * .88; }
+    if (!this.thud && doll.landed) { this.thud = true; tell.thud?.(this.pos, this); const j = 3; for (let i = 0; i < (calm ? 1 : 3); i++) puff(p.set(doll.p[j] * U, this.floor + Math.max(.04, doll.p[j + 1] - .1) * U, doll.p[j + 2] * U), rand(.2, .34) * U, { v: V(rand(-.5, .5), rand(.05, .2), rand(-.5, .5)).multiplyScalar(U), life: rand(.7, 1.2), alpha: .3, tint: [.15, .135, .12], from: .4 }); shove(p, .5 * U, .7); }
+    if (!this.lain && (doll.calm || this.t > 1.9)) this.lain = this.t; const start = this.wait < 0 ? .9 + this.wait : this.lain ? this.lain + this.wait * .6 : 99;
+    if (this.t > start) { g.value = Math.min(1, (this.t - start) / 1.7); const n = g.value; if (n < .85) { glow(q.copy(this.pos), .2 * Math.sin(n * PI) * (.8 + Math.random() * .3), 1, .36, .08); for (let i = 0; i < (calm ? 1 : 2); i++) { const b = Math.floor(rand(0, 23)) * 3; if (this.off?.[b / 3] !== undefined) continue; this.out(p.set(this.at[b] + rand(-.1, .1), this.at[b + 1] + rand(-.08, .1), this.at[b + 2] + rand(-.1, .1))); spark({ pos: p, v: V(rand(-.1, .1), rand(.1, .4), rand(-.1, .1)).multiplyScalar(U), life: rand(.7, 1.6), fall: -.12 * U, drag: .7, long: .012, wide: rand(.0025, .006) * U, color: Math.random() < .55 ? [4.4, 1.25, .16] : [.06, .05, .045] }); if (Math.random() < .16) puff(p, rand(.12, .24) * U, { v: V(0, .22 * U, 0), life: rand(.8, 1.4), alpha: .34, ember: .35, tint: [.09, .08, .075], from: .4 }); } } if (n >= 1) { this.thud = false; this.gone(); } if (!this.burns) { this.burns = true; tell.burn?.(this.pos, this); } }
   }
 }
 for (let i = 0; i < SLOTS; i++) all.push(new Zombie(i)); others.push(step);
