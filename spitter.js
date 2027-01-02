@@ -29,7 +29,7 @@ GAITS.wade = { clip: 'shamble', speed: .47, arms: .1, quick: .92 };
 const ACID = [.46, 1, .06], INK = (k, a = 1) => [ACID[0] * k * a, ACID[1] * k * a, ACID[2] * k * a];
 
 // ---- what it looks like: the fourth channel of its colour says where it glows. uSac: where its throat is, and how far that has swollen. uAcid: how bright all of it is, and how much brighter the throat
-const SICK = { id: 8, matter: LOOK.matter, end: LOOK.end, vertex: LOOK.vertex + 'uniform vec4 uSac;\n',
+const SICK = { id: 8, matter: LOOK.matter, end: LOOK.end, late: LOOK.late, vertex: LOOK.vertex + 'uniform vec4 uSac;\n',
   form: 'if (uSac.w > 0.) { vec3 m = position - uSac.xyz, e = m / vec3(.088, .070, .095); float k = uSac.w * exp(-dot(e, e)) * smoothstep(-.06, .03, m.z); vec3 way = normalize(vec3(m.x, m.y * .7 - .012, max(.02, m.z + .05))); rest.xyz += way * k * .085; faces = normalize(normal + way * k * 1.7); } ',
   pars: LOOK.pars + '\nuniform vec4 uSac; uniform vec2 uAcid;\n', code: `
   { vec3 m = (vWall - uSac.xyz) / vec3(.15, .12, .17); float a = smoothstep(.56, 1., diffuseColor.a), s = exp(-dot(m, m)), n = zn(vWall * 17.); diffuseColor.rgb *= 1. - .35 * a * uAcid.y * s; totalEmissiveRadiance += vec3(.40, .92, .045) * a * (uAcid.x * (.55 + .6 * n) + uAcid.y * s * (1.1 + n)); }` + LOOK.code };
@@ -125,7 +125,7 @@ export class Spitter extends Zombie {
 const crew = Array.from({ length: SLOTS }, (_, i) => new Spitter(i)); all.push(...crew);
 
 export const load = () => loading ??= (async () => {
-  const [m, color, bumps] = await Promise.all([model('spitter.bin'), pictureOf('spitter', 'spitter_c', { color: true }), pictureOf('spitter', 'spitter_n'), loadDead()]), o = m.info.meshes[0];
+  const [m, color, bumps] = await Promise.all([model('spitter-2.bin'), pictureOf('spitter', 'spitter_c', { color: true }), pictureOf('spitter', 'spitter_n'), loadDead()]), o = m.info.meshes[0];
   own = { name: 'spitter', geometry: m.parts.spitter, color, bumps, rest: Float32Array.from(o.joints.flat()), mark: Object.fromEntries(Object.entries(o.mark).map(([k, v]) => [k, V(...v)])), ratio: o.joints[0][1] / clips.shamble.hip }; for (const z of crew) z.make();
 })().catch(e => { loading = null; throw e; });
 export const listen = events => { tell = events; };         // see `events` in game.js

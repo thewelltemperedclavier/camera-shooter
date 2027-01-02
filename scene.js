@@ -26,7 +26,12 @@ export const target = (w, h, more = {}) => new THREE.WebGLRenderTarget(w, h, { t
 // ---- the light of the room. A picture of everything round the player, filled in from the camera as the phone turns,
 // so metal reflects the real room. `soft` holds blurred copies of it: overall light, dull shine, duller shine.
 const around = target(512, 256, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, wrapS: THREE.RepeatWrapping });
-const soft = target(64, 96, { wrapS: THREE.RepeatWrapping });
+const SIDE = 40, soft = target(SIDE * 3, SIDE);
+// In `soft` a direction is a place on a square: the upper half of everything round the player is its middle, and the lower half is folded in
+// from the corners. That is much less work than the two angles. One point more at each edge belongs to the other side of a fold.
+export const SOFT_GLSL = `vec2 fold(vec3 d) { d /= abs(d.x) + abs(d.y) + abs(d.z); return d.y < 0. ? (1. - abs(d.zx)) * vec2(d.x < 0. ? -1. : 1., d.z < 0. ? -1. : 1.) : d.xz; }
+vec3 softAt(vec2 p, float tile) { return texture2D(uSoft, vec2((p.x * ${((SIDE - 2) / SIDE / 2).toFixed(5)} + .5 + tile) / 3., p.y * ${((SIDE - 2) / SIDE / 2).toFixed(5)} + .5)).rgb; }\n`;
+const UNFOLD = `vec3 unfold(vec2 p) { if (abs(p.x) > 1.) p = vec2(sign(p.x) * (2. - abs(p.x)), -p.y); if (abs(p.y) > 1.) p = vec2(-p.x, sign(p.y) * (2. - abs(p.y))); vec3 d = vec3(p.x, 1. - abs(p.x) - abs(p.y), p.y); if (d.y < 0.) d.xz = (1. - abs(d.zx)) * vec2(d.x < 0. ? -1. : 1., d.z < 0. ? -1. : 1.); return normalize(d); }\n`;
 const SKY = 'vec2 sky(vec3 d) { return vec2(atan(d.x, -d.z) * .15915494 + .5, asin(clamp(d.y, -1., 1.)) * .31830989 + .5); }\n';
 const DIR = 'vec3 dirAt(vec2 u) { float a = (u.x - .5) * 6.2831853, e = (u.y - .5) * 3.14159265; return vec3(sin(a) * cos(e), sin(e), -cos(a) * cos(e)); }\n';
 export const light = { uRoom: { value: around.texture }, uSoft: { value: soft.texture }, uLook: { value: new THREE.Matrix3() }, uGain: { value: 1 }, uTorchOn: { value: 0 }, uBeam: { value: 1 }, uShot: { value: 0 } };      // uTorchOn: how bright the flashlight is, for things out in the room. uBeam: how narrow its beam is, 1 without upgrades. uShot: the flash of the gun, for what throws light back
@@ -36,20 +41,19 @@ void main() {
   vec3 d = transpose(look) * dirAt(vUv); if (d.z > -.1) discard; vec2 p = .5 + d.xy / -d.z * f, e = smoothstep(vec2(0.), vec2(.14), p) * smoothstep(vec2(0.), vec2(.14), 1. - p); if (e.x * e.y <= 0.) discard;
   vec3 c = vec3(0.); for (int i = -1; i < 2; i++) for (int j = -1; j < 2; j++) { vec3 s = texture2D(t, m * (p - .5 + vec2(i, j) * vec2(.0045)) + .5).rgb; s = pow(s, vec3(2.2)); float l = dot(s, vec3(.2126, .7152, .0722)); c += s * (1. + 7. * smoothstep(.62, 1., l) * smoothstep(.62, 1., l)); }
   gl_FragColor = vec4(c / 9., e.x * e.y * k); }`, { t: { value: null }, look: { value: new THREE.Matrix3() }, m: { value: new THREE.Matrix2() }, f: { value: new THREE.Vector2() }, k: { value: .4 } }, { transparent: true });
-const soften = pass(DIR + SKY + `uniform sampler2D t;
+const soften = pass(UNFOLD + SKY + `uniform sampler2D t;
 void main() {
-  float tile = floor(vUv.y * 3.); vec3 n = dirAt(vec2(vUv.x, fract(vUv.y * 3.))), a = normalize(cross(n, abs(n.y) < .9 ? vec3(0., 1., 0.) : vec3(1., 0., 0.))), b = cross(n, a), c = vec3(0.); float w = 0., al = tile < .5 ? 0. : tile < 1.5 ? .16 : .49;
+  float tile = floor(vUv.x * 3.); vec3 n = unfold((vec2(fract(vUv.x * 3.), vUv.y) - .5) * ${(2 * SIDE / (SIDE - 2)).toFixed(5)}), a = normalize(cross(n, abs(n.y) < .9 ? vec3(0., 1., 0.) : vec3(1., 0., 0.))), b = cross(n, a), c = vec3(0.); float w = 0., al = tile < .5 ? 0. : tile < 1.5 ? .16 : .49;
   for (int i = 0; i < 40; i++) {
     float u = (float(i) + .5) / 40., p = float(i) * 2.3999632, z = tile < .5 ? sqrt(1. - u) : sqrt((1. - u) / (1. + (al * al - 1.) * u)), s = sqrt(1. - z * z); vec3 h = a * cos(p) * s + b * sin(p) * s + n * z;
     if (tile > .5) h = reflect(-n, h); float q = tile < .5 ? 1. : max(0., dot(h, n)); c += textureLod(t, sky(h), tile < .5 ? 4.6 : tile < 1.5 ? 3.2 : 4.4).rgb * q; w += q; }
   gl_FragColor = vec4(c / w, 1.); }`, { t: { value: around.texture } });
 const ROOM_GLSL = SKY + `uniform sampler2D uRoom, uSoft; uniform mat3 uLook; uniform float uGain, uTorchOn, uBeam;
-vec3 softAt(vec2 u, float tile) { return texture2D(uSoft, vec2(u.x, (clamp(u.y, .02, .98) + tile) / 3.)).rgb; }
-vec3 roomDiffuse(vec3 n) { return softAt(sky(uLook * n), 0.) * uGain; }
+${SOFT_GLSL}vec3 roomDiffuse(vec3 n) { return softAt(fold(uLook * n), 0.) * uGain; }
 vec3 roomShine(vec3 v, vec3 n, float r) {
-  vec2 u = sky(uLook * normalize(mix(reflect(-v, n), n, r * r * .6)));
-  if (r > .4) return mix(softAt(u, 1.), softAt(u, 2.), smoothstep(.4, .72, r)) * uGain;
-  return mix(textureLod(uRoom, u, max(0., 7.2 + 1.7 * log2(max(r, .04)))).rgb, softAt(u, 1.), smoothstep(.24, .4, r)) * uGain; }
+  vec3 d = uLook * mix(reflect(-v, n), n, r * r * .6); vec2 p = fold(d);
+  if (r > .4) return mix(softAt(p, 1.), softAt(p, 2.), smoothstep(.4, .72, r)) * uGain;
+  return mix(textureLod(uRoom, sky(normalize(d)), max(0., 7.2 + 1.7 * log2(max(r, .04)))).rgb, softAt(p, 1.), smoothstep(.24, .4, r)) * uGain; }
 `;
 const rooms = {};
 export function setRoom(name, gain = 1, tint, turn = 0) {
@@ -102,6 +106,7 @@ export async function model(name) {
     if (m.at.bi) { g.setAttribute('bones', new THREE.BufferAttribute(arr(Uint8Array, 'bi').slice(), 4)); g.setAttribute('shares', new THREE.BufferAttribute(arr(Uint8Array, 'bw').slice(), 4, true)); }
     if (m.at.mp) { g.setAttribute('position2', place('mp', m.mlo, m.mhi)); g.setAttribute('normal2', four(Int8Array, 'mn', 3)); }
     g.setIndex(new THREE.BufferAttribute(arr(n < 65536 ? Uint16Array : Uint32Array, 'i').slice(), 1)); if (m.ns) { g.setDrawRange(0, m.ni); g.userData.low = [m.ni, m.ns]; } parts[m.name] = g;
+    if (m.at.f) { const far = g.userData.far = new THREE.BufferGeometry(); for (const k in g.attributes) far.setAttribute(k, g.attributes[k]); far.setIndex(new THREE.BufferAttribute(arr(Uint16Array, 'f').slice(), 1)); }      // the same points with far fewer triangles, for further away: further.mjs
   }
   return { info, parts, list: (T, [at, n]) => new T(b, base + at, n) };
 }
@@ -113,6 +118,9 @@ export const NEAR_GLSL = 'uniform mat4 uGunLens; vec4 throughGunLens(vec4 p) { v
 const NOISE = `float h3(vec3 p) { p = fract(p * .3183099 + .1) * 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float n3(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f); return mix(mix(mix(h3(i), h3(i + vec3(1., 0., 0.)), f.x), mix(h3(i + vec3(0., 1., 0.)), h3(i + vec3(1., 1., 0.)), f.x), f.y), mix(mix(h3(i + vec3(0., 0., 1.)), h3(i + vec3(1., 0., 1.)), f.x), mix(h3(i + vec3(0., 1., 1.)), h3(i + 1.), f.x), f.y), f.z); }\n`;
 
+// three works out every light for every point, also those that are off, like the flash of a shot nearly all the time. Here they cost nothing then.
+const LIGHTS = THREE.ShaderChunk.lights_fragment_begin.replace(/getPointLightInfo\([\s\S]*?RE_Direct\([^;]*;/, x => 'if ( pointLight.color != vec3( 0.0 ) ) { ' + x + ' }').replace(/getDirectionalLightInfo\([\s\S]*?RE_Direct\([^;]*;/, x => 'if ( directionalLight.color != vec3( 0.0 ) ) { ' + x + ' }');
+
 // Painted material: colour, a picture with shade/roughness/metal in its three channels, and bumps, lit by the room.
 // `skin`: moves with bones, three rows for each in uBones, and its bump picture holds roughness in its third channel. `nearby`: part of the gun. `shade`: has contact shadows from the hands. `bend`: moves between two hand poses. `cloth`: soft edge light.
 // `heat`: burnt, with glowing edges; 'many' when each copy of a mesh has its own, below 0 for not burnt at all.
@@ -120,19 +128,19 @@ export function painted({ base = null, orm = null, normal = null }, { nearby = f
   const m = new THREE.MeshStandardMaterial({ map: base, roughnessMap: orm, metalnessMap: orm, aoMap: orm, normalMap: normal, roughness: 1, metalness: 1, ...more }); m.normalScale.setScalar(bumps);
   m.onBeforeCompile = s => {
     Object.assign(s.uniforms, light, nearby ? gunView : {}, shade ? { uShade: shade } : {}, bend ? { uBend: bend } : {}, heat && heat !== 'many' ? { uHeat: heat } : {}, skin, look?.uniforms);
-    s.vertexShader = (skin ? `attribute vec4 bones, shares; uniform vec4 uBones[${skin.uBones.value.length / 4}];\n` : '') + (look ? 'varying vec3 vWall;\n' + (look.vertex ?? '') : '') + (nearby ? NEAR_GLSL : '') + (shade ? 'attribute vec4 shade; varying vec2 vShade;\n' : '') + (bend ? 'attribute vec3 position2, normal2; uniform float uBend;\n' : '') + (heat ? 'varying vec3 vSpot;\n' : '') + (heat === 'many' ? 'attribute float heat; varying float vHeat;\n' : '') + s.vertexShader
+    s.vertexShader = (nearby ? '' : 'uniform sampler2D uSoft; uniform mat3 uLook; uniform float uGain; varying vec4 vBehind;\n' + SOFT_GLSL) + (skin ? `attribute vec4 bones, shares; uniform vec4 uBones[${skin.uBones.value.length / 4}];\n` : '') + (look ? 'varying vec3 vWall;\n' + (look.vertex ?? '') : '') + (nearby ? NEAR_GLSL : '') + (shade ? 'attribute vec4 shade; varying vec2 vShade;\n' : '') + (bend ? 'attribute vec3 position2, normal2; uniform float uBend;\n' : '') + (heat ? 'varying vec3 vSpot;\n' : '') + (heat === 'many' ? 'attribute float heat; varying float vHeat;\n' : '') + s.vertexShader
       .replace('#include <beginnormal_vertex>', bend ? 'vec3 objectNormal = normalize(mix(normal, normal2, uBend));' : skin ? 'ivec4 bone = ivec4(bones + .5) * 3; vec4 r0 = uBones[bone.x] * shares.x + uBones[bone.y] * shares.y + uBones[bone.z] * shares.z + uBones[bone.w] * shares.w, r1 = uBones[bone.x + 1] * shares.x + uBones[bone.y + 1] * shares.y + uBones[bone.z + 1] * shares.z + uBones[bone.w + 1] * shares.w, r2 = uBones[bone.x + 2] * shares.x + uBones[bone.y + 2] * shares.y + uBones[bone.z + 2] * shares.z + uBones[bone.w + 2] * shares.w; vec4 rest = vec4(position, 1.); vec3 faces = normal; ' + (look?.form ?? '') + 'vec3 objectNormal = vec3(dot(r0.xyz, faces), dot(r1.xyz, faces), dot(r2.xyz, faces));' : '#include <beginnormal_vertex>')
       .replace('#include <begin_vertex>', (bend ? 'vec3 transformed = mix(position, position2, uBend);' : skin ? 'vec3 transformed = vec3(dot(r0, rest), dot(r1, rest), dot(r2, rest));' : '#include <begin_vertex>') + (shade ? '\nvShade = shade.xy;' : '') + (heat ? '\nvSpot = position;' : '') + (heat === 'many' ? '\nvHeat = heat;' : '') + (look ? '\nvWall = ' + (look.at ?? 'position') + ';' : ''))
-      .replace('#include <project_vertex>', nearby ? 'vec4 mvPosition = modelViewMatrix * vec4(transformed, 1.); gl_Position = throughGunLens(mvPosition);' : '#include <project_vertex>');
-    s.fragmentShader = (look ? look.pars + '\n' : '') + (shade ? 'varying vec2 vShade; uniform vec2 uShade;\n' : '') + (heat ? 'varying vec3 vSpot; ' + (heat === 'many' ? 'varying float vHeat;\n#define uHeat vHeat\n' : 'uniform float uHeat;\n') + NOISE : '') + s.fragmentShader
-      .replace('#include <roughnessmap_fragment>', skin ? 'float roughnessFactor = texture2D(normalMap, vNormalMapUv).b;' : '#include <roughnessmap_fragment>').replace('#include <normal_fragment_maps>', skin ? 'vec3 mapN = texture2D(normalMap, vNormalMapUv).xyz * 2. - 1.; mapN.z = sqrt(max(.05, 1. - dot(mapN.xy, mapN.xy))); mapN.xy *= normalScale; normal = normalize(tbn * mapN);' : '#include <normal_fragment_maps>')
+      .replace('#include <project_vertex>', nearby ? 'vec4 mvPosition = modelViewMatrix * vec4(transformed, 1.); gl_Position = throughGunLens(mvPosition);' : '#include <project_vertex>\nvBehind = vec4(softAt(fold(uLook * mvPosition.xyz), 0.) * uGain, .3 * smoothstep(5., 32., length(mvPosition.xyz))); ' + (look?.late ?? ''));
+    s.fragmentShader = (nearby ? '' : 'varying vec4 vBehind;\n') + (look ? look.pars + '\n' : '') + (shade ? 'varying vec2 vShade; uniform vec2 uShade;\n' : '') + (heat ? 'varying vec3 vSpot; ' + (heat === 'many' ? 'varying float vHeat;\n#define uHeat vHeat\n' : 'uniform float uHeat;\n') + NOISE : '') + s.fragmentShader
+      .replace('#include <roughnessmap_fragment>', skin ? 'float roughnessFactor = texture2D(normalMap, vNormalMapUv).b;' : '#include <roughnessmap_fragment>').replace('#include <normal_fragment_maps>', skin ? 'vec3 mapN = texture2D(normalMap, vNormalMapUv).xyz * 2. - 1.; mapN.z = sqrt(max(.05, 1. - dot(mapN.xy, mapN.xy))); mapN.xy *= normalScale; normal = normalize(tbn * mapN); { vec3 to = normalize(vViewPosition); normal = normalize(normal + to * max(0., .06 - dot(normal, to))); }      /* what can be seen never faces away, also where a coarse shape says so */' : '#include <normal_fragment_maps>')
       .replace('#include <map_fragment>', '#include <map_fragment>' + (look ? look.code : '')).replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\n' + (look?.matter ?? '')).replace('#include <envmap_physical_pars_fragment>', ROOM_GLSL)
-      .replace('#include <lights_fragment_maps>', 'iblIrradiance += PI * roomDiffuse(geometryNormal); radiance += roomShine(geometryViewDir, geometryNormal, material.roughness);' + (nearby ? '' : ' if (uTorchOn > 0.) { float m = 1. - (1. + normalize(geometryPosition).z) * uBeam, d = dot(geometryPosition, geometryPosition); vec3 beam = vec3(1., .95, .86) * uTorchOn * (smoothstep(.915, .985, m) * .75 + smoothstep(.975, .998, m) * .7) / (.55 + d * .011); float f = max(0., dot(geometryNormal, geometryViewDir)); irradiance += PI * beam * f; radiance += beam * pow(f, 24.) * 3.; }'))
-      .replace('#include <opaque_fragment>', (nearby ? '' : 'outgoingLight = mix(outgoingLight, roomDiffuse(-geometryViewDir), .3 * smoothstep(5., 32., length(geometryPosition)));      /* further away: less contrast */') + (look?.end ?? '') + '\n#include <opaque_fragment>' + (nearby ? '\ngl_FragColor.a = 0.;' : ''))      // the last pass has to know what is the gun (film.js)
+      .replace('#include <lights_fragment_begin>', LIGHTS).replace('#include <lights_fragment_maps>', 'iblIrradiance += PI * roomDiffuse(geometryNormal); radiance += roomShine(geometryViewDir, geometryNormal, material.roughness);' + (nearby ? '' : ' if (uTorchOn > 0.) { float m = 1. - (1. + normalize(geometryPosition).z) * uBeam, d = dot(geometryPosition, geometryPosition); vec3 beam = vec3(1., .95, .86) * uTorchOn * (smoothstep(.915, .985, m) * .75 + smoothstep(.975, .998, m) * .7) / (.55 + d * .011); float f = max(0., dot(geometryNormal, geometryViewDir)); irradiance += PI * beam * f; radiance += beam * pow(f, 24.) * 3.; }'))
+      .replace('#include <opaque_fragment>', (nearby ? '' : 'outgoingLight = mix(outgoingLight, vBehind.rgb, vBehind.a);      /* further away: less contrast */') + (look?.end ?? '') + '\n#include <opaque_fragment>' + (nearby ? '\ngl_FragColor.a = 0.;' : ''))      // the last pass has to know what is the gun (film.js)
 
-      .replace('#include <aomap_fragment>', `float occ = ${orm ? 'texture2D(aoMap, vAoMapUv).r' : '1.'}; ${shade ? 'float touch = mix(1., vShade.x, uShade.x) * mix(1., vShade.y, uShade.y); occ *= touch;' : ''}
+      .replace('#include <aomap_fragment>', `${orm || shade ? `float occ = ${orm ? 'texture2D(aoMap, vAoMapUv).r' : '1.'}; ${shade ? 'float touch = mix(1., vShade.x, uShade.x) * mix(1., vShade.y, uShade.y); occ *= touch;' : ''}
         float nv = saturate(dot(geometryNormal, geometryViewDir)); reflectedLight.indirectDiffuse *= occ; reflectedLight.indirectSpecular *= saturate(pow(nv + occ, exp2(-16. * material.roughness - 1.)) - 1. + occ) * mix(.55, 1., occ);
-        reflectedLight.directDiffuse *= mix(1., occ, .55); reflectedLight.directSpecular *= mix(.25, 1., occ);
+        reflectedLight.directDiffuse *= mix(1., occ, .55); reflectedLight.directSpecular *= mix(.25, 1., occ);` : 'float occ = 1., nv = saturate(dot(geometryNormal, geometryViewDir));'}
         ${cloth ? `reflectedLight.indirectDiffuse += roomDiffuse(normalize(geometryNormal + geometryViewDir * .2)) * material.diffuseColor * pow(1. - nv, 2.5) * ${cloth.toFixed(2)} * occ;` : ''}
         ${heat ? `if (uHeat > -.5) { float cr = n3(vSpot * 16.) * .6 + n3(vSpot * 41.) * .4, tear = exp(-pow((length(vSpot.xz) - .27) / .17, 2.)), ember = smoothstep(.62, .2, cr + (1. - uHeat) * .75 - tear * .34) * min(1., uHeat * 1.6); reflectedLight.indirectDiffuse *= mix(1., .16 + .5 * cr, min(1., .35 + uHeat)); reflectedLight.directDiffuse *= mix(1., .2 + .5 * cr, min(1., .35 + uHeat)); totalEmissiveRadiance += vec3(5.5, 1.0, .09) * ember * ember; }` : ''}`);
   };

@@ -27,7 +27,7 @@ GAITS.creep = { clip: 'creep', speed: 1.05, arms: 0, idle: 'ready', quick: 1.25 
 
 // ---- what it looks like. In sight: painted armour with lit parts. Out of sight: the room behind it, bent. One goes over into the other from the feet upwards.
 const EDGE = 'uniform float uCloak;\nfloat edgeAt(vec3 p) { return zn(p * 6.) * .22 + zn(p * 19.) * .16 + clamp(p.y / 2., 0., 1.) * .62 - uCloak * 1.12 + .06; }      // above 0: in sight\n';
-const SUIT = { id: 6, pars: LOOK.pars + EDGE + 'uniform float uEyes;\n', end: LOOK.end, matter: 'metalnessFactor = metal_; ' + LOOK.matter, code: `
+const SUIT = { id: 6, pars: LOOK.pars + EDGE + 'uniform float uEyes;\n', end: LOOK.end, vertex: LOOK.vertex, late: LOOK.late, matter: 'metalnessFactor = metal_; ' + LOOK.matter, code: `
   float lit_ = smoothstep(.55, .95, diffuseColor.a), metal_ = min(1., diffuseColor.a / .46) * (1. - lit_); diffuseColor.a = 1.; diffuseColor.rgb *= 1. - lit_ * .8; totalEmissiveRadiance += (vec3(1., .23, .035) + vec3(.35, .3, .2) * lit_ * lit_) * lit_ * uEyes;
   if (uCloak > 0.) { float e = edgeAt(vWall); if (e < 0.) discard; totalEmissiveRadiance += vec3(.7, 2.1, 2.8) * exp(-e * 42.) + vec3(.05, .16, .22) * exp(-e * 9.); }` + LOOK.code };
 const NOISE = LOOK.pars.slice(LOOK.pars.indexOf('float zh('));
@@ -53,6 +53,7 @@ const LONG = 12, streakLook = new THREE.ShaderMaterial({ transparent: true, dept
 
 let own = null, loading = null, tell = {}; const q = V(), p = V();
 export class Cloaker extends Zombie {
+  sides = THREE.FrontSide;
   kind = 'cloaker'; sort = 'cloaker'; name = 'Cloaker'; tone = [.05, .055, .06]; bulk = 1.16; cloak = 0; edge0 = V(); edge1 = V();
   constructor(i) { super(i); this.wide = { value: .3 }; Object.assign(this.u, { uCloak: { value: 0 }, uEyes: { value: 1 }, uStir: { value: 0 }, uSeed: { value: i * .37 } }); }
   make() {
@@ -95,6 +96,7 @@ export class Cloaker extends Zombie {
     const U = ground.unit; this.stir = 1; if (!quiet) flare({ pos: at, size: .15 * U, kind: 1, life: .07, turn: rand(0, 3), color: [3.4, 2.4, 1.4] }); const n = quiet ? 3 : 9; for (let i = 0; i < n; i++) spark({ pos: at, v: V(rand(-1, 1), rand(-.3, 1.2), rand(-1, 1)).multiplyScalar(U * rand(.4, 1.1)).addScaledVector(dir ?? p.copy(at).normalize(), -.5 * U), life: rand(.15, .45), fall: 4 * U / 2.6, drag: .8, long: .016, wide: rand(.002, .005) * U, color: this.cloak > .3 && i % 2 ? [.9, 2.8, 3.8] : [5.2, 2.5, .7] });
   }
   // A blast close by: that shows where it is, and throws it off.
+  sight(...a) { super.sight(...a); this.ghost.geometry = this.mesh.geometry; this.ghost.layers.mask = this.mesh.layers.mask; }
   drawn(at, k, axis, dt) { this.shown = Math.max(this.shown, .4); this.stir = 1; super.drawn(at, k * .8, axis, dt); if (!this.strong && k > .35 && ['walk', 'poise', 'wind'].includes(this.act)) { this.act = 'reel'; this.t = 0; this.hot = false; this.play('ready', { fade: .1 }); } }
   push(way, k) { this.shown = Math.max(this.shown, RULES.hit * (this.strong ? .5 : 1)); this.stir = 1; super.push(way, k * .7); if (!this.strong && k > 1.4 * ground.unit && ['walk', 'poise', 'wind'].includes(this.act)) { this.act = 'reel'; this.t = 0; this.hot = false; this.play('ready', { fade: .1 }); } }
   lose() {}      // nothing comes off
@@ -145,7 +147,7 @@ export class Cloaker extends Zombie {
 const mine = Array.from({ length: SLOTS }, (_, i) => new Cloaker(i)); all.push(...mine);
 
 export const load = () => loading ??= (async () => {
-  const [m, color, bumps] = await Promise.all([model('cloaker.bin'), pictureOf('cloaker', 'cloaker_c', { color: true }), pictureOf('cloaker', 'cloaker_n'), loadDead()]), { info } = m, o = info.meshes[0], ratio = o.joints[0][1] / clips.shamble.hip;
+  const [m, color, bumps] = await Promise.all([model('cloaker-2.bin'), pictureOf('cloaker', 'cloaker_c', { color: true }), pictureOf('cloaker', 'cloaker_n'), loadDead()]), { info } = m, o = info.meshes[0], ratio = o.joints[0][1] / clips.shamble.hip;
   // its movements, measured in its own size: made the size of the others, since `ratio` makes them larger again
   const turns = Float32Array.from(m.list(Int16Array, info.turns), v => v / 32767), hips = Float32Array.from(m.list(Int16Array, info.hips), v => v / 4000 / ratio); for (const [k, c] of Object.entries(info.clips)) { const total = c.total.map(v => v / ratio); clips[k] = { ...c, total, name: k, q: turns.subarray(c.at * 80, (c.at + c.n) * 80), h: hips.subarray(c.at * 3, (c.at + c.n) * 3), pace: Math.hypot(...total) / c.T }; }
   own = { name: 'cloaker', geometry: m.parts.cloaker, color, bumps, rest: Float32Array.from(o.joints.flat()), mark: Object.fromEntries(Object.entries(o.mark).map(([k, v]) => [k, V(...v)])), ratio }; for (const z of mine) z.make();

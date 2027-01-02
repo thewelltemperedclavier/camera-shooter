@@ -285,6 +285,8 @@ export const spot = new THREE.Color(.6, .56, .5);             // about the colou
 const LIGHT = Float32Array.from({ length: 256 }, (_, i) => (i / 255) ** 2.2);
 
 const torch = new V3();
+// Called just before every picture, when it is settled which way the phone points. `all`: everything has to be drawn, seen or not.
+const sights = []; export const sighted = fn => sights.push(fn);
 // quiet: draws everything but shows nothing, so the graphics chip has it ready.
 export function present(live, now, dt, { hidden = false, fallen = 0, rehearse = false, quiet = false } = {}) {
   shown.uTime.value = now / 1000 % 1000; live = !!(live && videoTexture); if (live) seeRoom(videoTexture, cam, TURNS[cam.turn], now);
@@ -297,7 +299,7 @@ export function present(live, now, dt, { hidden = false, fallen = 0, rehearse = 
   bends.forEach((o, i) => { const u = last.uHole.value[i]; u.z = 0; if (!o.w) return; p.set(o.x, o.y, o.z); onScreen(p, p); if (p.z > .2) u.set(p.x, p.y, o.w / p.z / view.y / 2, 0); });
 
   if (gooK) { gooAge += dt; const k = gooAge / 3.1; if (k >= 1) goo(0); else { last.uGoo.value.x = gooK * Math.min(1, gooAge / .05) * (1 - Math.max(0, (k - .3) / .7) ** 1.5); last.uGoo.value.y = .30 * (1 - Math.exp(-gooAge * .9)); } } if (rehearse) last.uGoo.value.x = .5;
-  renderer.setRenderTarget(frame); renderer.setClearColor(0, 1); renderer.clear(); renderer.render(stage, lens);
+  for (const fn of sights) fn(rehearse); renderer.setRenderTarget(frame); renderer.setClearColor(0, 1); renderer.clear(); renderer.render(stage, lens);
   let from = frame.texture, m = pick; for (const s of steps) { m.uniforms.t.value = from; m.uniforms.p.value.set(1 / (s.width * 2), 1 / (s.height * 2)); run(m, s); from = s.texture; m = down; }
   for (let i = steps.length - 1; i > 0; i--) { up.uniforms.t.value = steps[i].texture; up.uniforms.p.value.set(1 / steps[i].width, 1 / steps[i].height); up.uniforms.k.value = .92; run(up, steps[i - 1]); }
   last.t.value = frame.texture; last.b.value = steps[0].texture; last.uBloom.value = .42; last.uHurt.value = mood.hurt; last.uLow.value = mood.low; last.uFilm.value = mood.film; last.uFlash.value = mood.flash; if (!quiet) run(finish, null); lampN = 0; touch.uniforms.t.value = frame.texture;

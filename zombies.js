@@ -2,12 +2,12 @@
 // places are in real metres here, x to the right and z behind the player, until they are drawn. Where they come in is made by gates.js,
 // and when and how many come is up to battle.js.
 import * as THREE from './vendor/three.module.js';
-import { stage, painted, pictureOf, model, light, calm } from './scene.js';
+import { stage, lens, painted, pictureOf, model, light, calm } from './scene.js';
 import { Foe, others, force, explode, scorch } from './world.js';
 import { ground, way, height, thing, wall, floorAt } from './floor.js';
 import { shove } from './bodies.js';
 import { puff, spark, flare, rand } from './effects.js';
-import { shade, glow, haze, HAZE_GLSL } from './film.js';
+import { shade, glow, haze, HAZE_GLSL, sighted } from './film.js';
 import { field, arc } from './view.js';
 import * as cold from './cold.js';
 import { mul, turned, euler, R, Q } from './turns.js';
@@ -33,7 +33,7 @@ export const GAITS = { shamble: { clip: 'shamble', speed: .56, arms: .55 }, reac
 // ---- bodies, bones and movements
 const LOOKS = ['suit', 'worker', 'drifter', 'gown'], looks = []; let clips = {}, UP = [], MOVED = [], LEGS = [], B = {}, loading = null;
 export const load = () => loading ??= (async () => {
-  const [m, ...pics] = await Promise.all([model('zombies.bin'), ...LOOKS.flatMap(n => [pictureOf('dead', `zom_${n}_c`, { color: true }), pictureOf('dead', `zom_${n}_n`)])]), { info } = m;
+  const [m, ...pics] = await Promise.all([model('zombies-2.bin'), ...LOOKS.flatMap(n => [pictureOf('dead', `zom_${n}_c`, { color: true }), pictureOf('dead', `zom_${n}_n`)])]), { info } = m;
   UP = info.up; info.bones.forEach((n, i) => { B[n.replace('.', '')] = i; }); MOVED = info.moved.map(n => info.bones.indexOf(n)); LEGS = ['thigh.L', 'shin.L', 'thigh.R', 'shin.R'].map(n => info.bones.indexOf(n));
   const turns = Float32Array.from(m.list(Int16Array, info.turns), v => v / 32767), hips = Float32Array.from(m.list(Int16Array, info.hips), v => v / 4000);
   for (const [k, c] of Object.entries(info.clips)) clips[k] = { ...c, name: k, q: turns.subarray(c.at * 80, (c.at + c.n) * 80), h: hips.subarray(c.at * 3, (c.at + c.n) * 3), pace: Math.hypot(...c.total) / c.T, hip: info.meshes[2].joints[0][1] };
@@ -66,8 +66,8 @@ let HIT = null; const OF = { head: () => B.head, neck: () => B.neck, torso: () =
 // ---- how they look: painted cloth and skin, burnt where they were hit, and at the end they burn away to ash
 export const night = { uMoon: { value: 0 } };               // how strong the cold light is that comes round their edges
 // uBelly: for those with a fire in them. How high up it is, how far the belly has swollen, and how hot it is.
-export const LOOK = { id: 2, matter: cold.FROST.matter, vertex: 'uniform vec3 uBelly;\n', form: 'if (uBelly.y > 0.) { vec3 m = position - vec3(0., uBelly.x, .03), e = m / vec3(.25, .25, .24); float k = .13 * uBelly.y * exp(-dot(e, e) * .8) * smoothstep(-.16, .10, m.z + .05); vec3 way = normalize(vec3(m.x, m.y * .7, max(.05, m.z + .12))); rest.xyz += way * k; faces = normalize(normal + way * k * 2.4); } ',
-  pars: HAZE_GLSL + cold.FROST.pars + `varying vec3 vWall; uniform vec3 uBelly; uniform vec4 uWound[5]; uniform float uGone, uSore, uMoon, uVeil, uEmber; uniform int uWounds; uniform vec3 uTint;
+export const LOOK = { id: 2, matter: cold.FROST.matter, vertex: 'uniform vec3 uBelly; varying float vMist;\n' + HAZE_GLSL, late: 'vMist = misty(uLook * mvPosition.xyz, length(mvPosition.xyz)); ', form: 'if (uBelly.y > 0.) { vec3 m = position - vec3(0., uBelly.x, .03), e = m / vec3(.25, .25, .24); float k = .13 * uBelly.y * exp(-dot(e, e) * .8) * smoothstep(-.16, .10, m.z + .05); vec3 way = normalize(vec3(m.x, m.y * .7, max(.05, m.z + .12))); rest.xyz += way * k; faces = normalize(normal + way * k * 2.4); } ',
+  pars: cold.FROST.pars + `uniform vec3 uFogColor; varying float vMist; varying vec3 vWall; uniform vec3 uBelly; uniform vec4 uWound[5]; uniform float uGone, uSore, uMoon, uVeil, uEmber; uniform int uWounds; uniform vec3 uTint;
 float zh(vec3 p) { p = fract(p * .3183099 + .1) * 17.; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float zn(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f); return mix(mix(mix(zh(i), zh(i + vec3(1., 0., 0.)), f.x), mix(zh(i + vec3(0., 1., 0.)), zh(i + vec3(1., 1., 0.)), f.x), f.y), mix(mix(zh(i + vec3(0., 0., 1.)), zh(i + vec3(1., 0., 1.)), f.x), mix(zh(i + vec3(0., 1., 1.)), zh(i + 1.), f.x), f.y), f.z); }`,
   code: `
@@ -85,15 +85,16 @@ float zn(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f); r
     if (uGone > 0.) { float e = g + clamp(vWall.y * .16, 0., .3) - uGone * 1.42; if (e < 0.) discard; diffuseColor.rgb *= mix(.05, 1., smoothstep(0., .42, e) * (1. - uGone * .7)); totalEmissiveRadiance += vec3(5.2, 1.15, .1) * pow(1. - smoothstep(0., .075, e), 1.5) + vec3(1.1, .16, .01) * smoothstep(.3, .0, e) * .35; }
   }` + cold.FROST.code,
   end: cold.FROST.end + `
-  { float edge = 1. - saturate(dot(geometryNormal, geometryViewDir)); vec3 up = uLook * geometryNormal; outgoingLight += vec3(.34, .52, .86) * uMoon * edge * edge * edge * (.35 + .65 * saturate(up.y * .7 + .4)) * (.10 + diffuseColor.rgb); float far = length(geometryPosition); vec3 there = uLook * geometryPosition; float torch = uTorchOn * smoothstep(.915, .985, 1. - (1. + normalize(geometryPosition).z) * uBeam);
-    outgoingLight = mix(outgoingLight, vec3(.055, .08, .11) * mix(.1, 1., uMoon), uVeil); outgoingLight = mix(outgoingLight, uFogColor + vec3(.05) * torch, misty(there, far)); }` };
+  { float edge = 1. - saturate(dot(geometryNormal, geometryViewDir)); vec3 up = uLook * geometryNormal; outgoingLight += vec3(.34, .52, .86) * uMoon * edge * edge * edge * (.35 + .65 * saturate(up.y * .7 + .4)) * (.10 + diffuseColor.rgb); float torch = uTorchOn * smoothstep(.915, .985, 1. - (1. + normalize(geometryPosition).z) * uBeam);
+    outgoingLight = mix(outgoingLight, vec3(.055, .08, .11) * mix(.1, 1., uMoon), uVeil); outgoingLight = mix(outgoingLight, uFogColor + vec3(.05) * torch, vMist); }` };
 
 // ---- one of them
 export const all = [], p = V(), q = V(), s = V(), toward = [0, 0], axis = V(), tmp = new Float32Array(4), UPRIGHT = { shamble: 1, reach: 1, drag: 1, bang: 1, swipe: 1 }, STANDS = { walk: 1, swipe: 1, stand: 1, wind: 1, spew: 1, choke: 1 };
 let clock = 0, struckAt = -9; const striking = () => { let n = 0; for (const z of all) if (z.alive && z.act === 'swipe' && !(z.iced > 0)) n++; return n; };
 let tell = {};      // what the rest of the game wants to hear about: see `events` in game.js
+const DETAIL = .99;      // how much of half the picture's height one metre of somebody covers, until they are drawn with everything they have: that is a good three metres away
 export class Zombie extends Foe {
-  kind = 'zombie'; sort = 'zombie'; name = 'Zombie'; gaze = [1.35, .36, .03]; main = 'torso'; skin = .02; grain = 8; tone = [.10, .105, .085]; act = 'off'; layers = []; l = new Float32Array(92); w = new Float32Array(92); at = new Float32Array(69); rows = new Float32Array(276); lost = {}; limb = {}; tip = { L: V(), R: V() }; top = V(); before = new Float32Array(69); past = [0, 0, 0, 0, 1]; shoved = V(); doll = new Doll(); limp = false;
+  kind = 'zombie'; sort = 'zombie'; name = 'Zombie'; gaze = [1.35, .36, .03]; main = 'torso'; skin = .02; grain = 8; tone = [.10, .105, .085]; act = 'off'; layers = []; l = new Float32Array(92); w = new Float32Array(92); at = new Float32Array(69); rows = new Float32Array(276); lost = {}; limb = {}; tip = { L: V(), R: V() }; top = V(); before = new Float32Array(69); past = [0, 0, 0, 0, 1]; shoved = V(); doll = new Doll(); limp = false; sides = THREE.DoubleSide;
   u = { uBones: { value: this.rows }, uWound: { value: Array.from({ length: 5 }, () => new THREE.Vector4()) }, uWounds: { value: 0 }, uGone: { value: 0 }, uSore: { value: 0 }, uTint: { value: new THREE.Color(1, 1, 1) }, uMoon: night.uMoon, uVeil: { value: 0 }, uEmber: { value: 0 }, uBelly: { value: new THREE.Vector3() }, uCold: this.chill, ...haze };
   make() {
     if (this.mesh) return; HIT ??= HITS(); const { uBones, ...rest } = this.u; const m = painted({ base: looks[0].color, normal: looks[0].bumps }, { metalness: 0, alphaTest: .5, side: THREE.DoubleSide, cloth: .45, skin: { uBones }, look: { ...LOOK, uniforms: rest } });
@@ -153,6 +154,12 @@ export class Zombie extends Foe {
     m.position.set(this.x * U, this.floor + this.y * U, this.z * U); m.rotation.y = this.turn; m.scale.setScalar(this.size_ * U); m.updateMatrixWorld(); const j = B.chest * 3; this.out(this.pos.set(this.at[j], this.at[j + 1], this.at[j + 2])); this.r = .42 * U; this.size = .45 * U;
     if (!this.outside && (this.alive || this.u.uGone.value < .5)) { p.set(this.at[0], this.limp ? this.at[1] : 0, this.at[2]); this.out(p); p.y += (this.limp ? .12 : .3) * U; shade(p, .27 * U * this.size_ * (this.heft ?? 1)); }
     if (this.fire && this.act !== 'dying') this.blaze(dt, U); if (this.alive && !this.lost.head && !(this.iced > 0)) this.eyes(U);
+  }
+  // For the picture that is about to be drawn: not at all when it is out of sight, and further away with far fewer triangles and without their backs.
+  sight(always, wide, tall) {
+    const m = this.mesh, g = this.look.geometry, f = g.userData.far, U = ground.unit, R = 1.35 * this.size_ * U; s.copy(this.pos).applyMatrix4(lens.matrixWorldInverse); const away = Math.max(0, -s.z);
+    m.layers.mask = always || (-s.z > -R && Math.abs(s.x) < away * wide + R * Math.hypot(1, wide) && Math.abs(s.y) < away * tall + R * Math.hypot(1, tall)) ? 1 : 0;
+    if (!f) return; const near = this.size_ * U / tall > away * (m.geometry === f ? DETAIL * 1.14 : DETAIL); m.geometry = near ? g : f; m.material.side = near ? this.sides : THREE.FrontSide;      // three keeps the same program for both
   }
   // The fire in it: it flickers, lights the room, smokes, and can be seen in its mouth. swollen: 0 to 1, about to burst.
   blaze(dt, U) {
@@ -316,7 +323,7 @@ export class Zombie extends Foe {
     if (this.t > start) { g.value = Math.min(1, (this.t - start) / 1.7); const n = g.value; if (n < .85) { glow(q.copy(this.pos), .2 * Math.sin(n * PI) * (.8 + Math.random() * .3), 1, .36, .08); for (let i = 0; i < (calm ? 1 : 2); i++) { const b = Math.floor(rand(0, 23)) * 3; if (this.off?.[b / 3] !== undefined) continue; this.out(p.set(this.at[b] + rand(-.1, .1), this.at[b + 1] + rand(-.08, .1), this.at[b + 2] + rand(-.1, .1))); spark({ pos: p, v: V(rand(-.1, .1), rand(.1, .4), rand(-.1, .1)).multiplyScalar(U), life: rand(.7, 1.6), fall: -.12 * U, drag: .7, long: .012, wide: rand(.0025, .006) * U, color: Math.random() < .55 ? [4.4, 1.25, .16] : [.06, .05, .045] }); if (Math.random() < .16) puff(p, rand(.12, .24) * U, { v: V(0, .22 * U, 0), life: rand(.8, 1.4), alpha: .34, ember: .35, tint: [.09, .08, .075], from: .4 }); } } if (n >= 1) { this.thud = false; this.gone(); } if (!this.burns) { this.burns = true; tell.burn?.(this.pos, this); } }
   }
 }
-for (let i = 0; i < SLOTS; i++) all.push(new Zombie(i)); others.push(step);
+for (let i = 0; i < SLOTS; i++) all.push(new Zombie(i)); others.push(step); sighted(always => { const e = lens.projectionMatrix.elements; for (const z of all) if (z.mesh?.visible) z.sight(always, 1 / e[0], 1 / e[5]); });
 // The sun is up: whoever is still about burns to ash.
 export function sunrise() { for (const z of all) if (z.alive) { z.fire = false; z.die(1); z.wait = rand(-.7, -.2); } }
 export const free = (sort = 'zombie') => all.find(z => z.act === 'off' && z.sort === sort);

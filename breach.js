@@ -34,7 +34,7 @@ void main() {
   vec3 N = normalize(cross(dFdx(vPlace), dFdy(vPlace))), V = normalize(-vPlace); if (dot(N, V) < 0.) N = -N;
   float row = floor(vAt.y / .15), x = vAt.x / .44 + .5 * mod(row, 2.), m = min(min(fract(vAt.y / .15), 1. - fract(vAt.y / .15)) * .15, min(fract(x), 1. - fract(x)) * .44), id = h2(vec2(floor(x), row)), grain = n2(vAt.xy * 34. + vAt.z * 51.) * .6 + n2(vAt.xy * 90. + vAt.z * 130.) * .4;
   vec3 brick = mix(vec3(.30, .095, .055), vec3(.46, .20, .12), id) * (.55 + .7 * grain), mortar = vec3(.36, .33, .29) * (.6 + .6 * grain), plaster = vec3(.62, .59, .53) * (.7 + .45 * grain), c = mix(mortar, brick, smoothstep(.008, .016, m)); c = mix(plaster, c, step(.045, -vAt.z));
-  float deep = clamp(-vAt.z / .34, 0., 1.); vec3 room = softAt(sky(N), 0.) * uGain * mix(1.1, .35, deep), out_ = uFire * (.25 + 2.3 * deep) * (.55 + .45 * N.y + .3 * abs(N.x));
+  float deep = clamp(-vAt.z / .34, 0., 1.); vec3 room = softAt(fold(N), 0.) * uGain * mix(1.1, .35, deep), out_ = uFire * (.25 + 2.3 * deep) * (.55 + .45 * N.y + .3 * abs(N.x));
   gl_FragColor = vec4(c * (room + out_), 1.); }` }), RIM = rimLook(fire), COLD = rimLook(cold);
 function rimOf(q) {
   const A = 168, rows = [[0, 0], [.042, 0], [.046, 1], [.17, 1], [.175, 2], [.34, 2]], pos = new Float32Array((A + 1) * rows.length * 3), idx = [], hash = (x, y) => { const v = Math.sin(x * 41.3 + y * 289.1 + q.seed) * 43758.5453; return v - Math.floor(v); };

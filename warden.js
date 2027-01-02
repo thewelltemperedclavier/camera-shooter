@@ -113,7 +113,7 @@ export class Warden extends Zombie {
 const crew = Array.from({ length: SLOTS }, (_, i) => new Warden(i)); all.push(...crew); others.push(dt => { for (const z of crew) if (z.act !== 'off') z.strewn(dt); });
 
 export const load = () => loading ??= (async () => {
-  const [m, color, bumps] = await Promise.all([model('warden.bin'), pictureOf('warden', 'warden_c', { color: true }), pictureOf('warden', 'warden_n'), loadDead()]), o = m.info.meshes[0];
+  const [m, color, bumps] = await Promise.all([model('warden-2.bin'), pictureOf('warden', 'warden_c', { color: true }), pictureOf('warden', 'warden_n'), loadDead()]), o = m.info.meshes[0];
   own = { name: 'warden', geometry: m.parts.warden, color, bumps, rest: Float32Array.from(o.joints.flat()), mark: Object.fromEntries(Object.entries(o.mark).map(([k, v]) => [k, V(...v)])), ratio: o.joints[0][1] / clips.shamble.hip, pieces: m.info.pieces }; for (const z of crew) z.make();
 })().catch(e => { loading = null; throw e; });
 export const listen = events => { tell = events; };         // see `events` in game.js

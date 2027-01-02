@@ -4,7 +4,9 @@ A first-person shooter played through your phone's camera, held sideways. The ca
 
 What you hit breaks the way it is made: plaster chips off a wall, stuffing swells out of a couch, wood splinters, a window or a TV gets a web of cracks, and each has its own sound.
 
-There are six guns, and you can change between them at any time: a rifle, a shotgun, a rail gun that shoots through everything in line, a launcher whose grenades bounce off your walls, an arc gun whose lightning jumps from one enemy to the next, and a freeze gun: what it freezes drops out of the air or stands like a statue, and the next hit breaks it into ice.
+There are nine guns. You carry six of them, pick which on the start screen, and can change between those at any time: a rifle, a shotgun, a rail gun that shoots through everything in line, a launcher whose grenades bounce off your walls, an arc gun whose lightning jumps from one enemy to the next, a freeze gun (what it freezes drops out of the air or stands like a statue, and the next hit breaks it into ice), a minigun that gets faster the longer you fire, a gravity gun whose shot is a small black hole, and a blade gun whose saw blades bounce off your walls.
+
+What is shot down falls for real: drones lose an arm, spin down and crash on your floor and furniture, zombies fall the way they were hit, over a couch or a table, and a blast throws everything about.
 
 On the start screen you also choose whether enemies stay in front of you, within 140°, or come from all round (360°).
 
@@ -13,7 +15,7 @@ First the game measures the shape of the room from the camera picture while you 
 1. **First Contact:** machines break in through the walls: drones, diving darts, crawlers that run over the real walls and furniture, and a gunship at the end.
 2. **Blackout:** the power fails and stays off. You have the flashlight on your gun, a radar that only looks round every few seconds, and your ears. Machines and zombies come together, with two new ones: the cloaker, a tall hunter in armor that bends your room like glass until it attacks, and the splitter, an armored ball that rolls over your floor, opens and leaps, and becomes three small ones when you shoot it apart. Freeze it first and it doesn't. A leader comes last, and calls for help.
 
-Beside the levels there is a mode of its own, **Infestation:** night falls, your real windows are boarded up, and zombies tear the boards off and climb in. Round after round of them, each a little harder than the last, until you go down: what counts is the high score. Every fifth round brings a brute, and after it the sun comes up: a short rest with your health and ammunition back, new boards on the windows, and time to buy an upgrade. Where there is no window they come through a hole in the wall. They walk on your real floor, round your furniture or over it. Now and then one leaves something hanging in the air where it fell, and you shoot it to take it: full health, double points, a while in which every hit kills, an airstrike, a deep freeze for everyone in the room, new boards on the windows, or coins. From the sixth round on, some carry a fire in their belly. Stop one of those in a crowd and it takes the others with it, but don't let it burst next to you.
+Beside the levels there is a mode of its own, **Infestation:** night falls, your real windows are boarded up, and zombies tear the boards off and climb in. Round after round of them, each a little harder than the last, until you go down: what counts is the high score. Every fifth round brings a brute, and after it the sun comes up: a short rest with your health and ammunition back, new boards on the windows, and time to buy an upgrade. Where there is no window they come through a hole in the wall. They walk on your real floor, round your furniture or over it. Later rounds bring some that are worse: one that stops some way off and spits acid, one with a fire in its belly that takes its neighbours along when it bursts, and the Warden, in riot armor that has to be shot off piece by piece. Now and then one leaves something hanging in the air where it fell, and you shoot it to take it: full health, double points, a while in which every hit kills, an airstrike, a deep freeze for everyone in the room, new boards on the windows, or coins. From the sixth round on, some carry a fire in their belly. Stop one of those in a crowd and it takes the others with it, but don't let it burst next to you.
 
 Every round pays coins: one for every 25 points, and more for clearing a level for the first time and for each new medal. Coins buy eight upgrades with three steps each, on the start screen, between two levels or at sunrise: more health, quicker healing, getting up once more when you are down, a better flashlight, more damage, bigger magazines, faster reloading and an earlier airstrike. Coins, upgrades and best scores stay on your phone.
 
@@ -23,7 +25,7 @@ Plain JavaScript with no build step: open `index.html` from any web server. The 
 - `view.js`: how the phone is held and where it points, keeping the game sideways, going dark for the moment the phone flips the page (it only does that with its portrait lock off), and lining the camera picture up with the phone's movement
 - `film.js`: the camera picture inside the 3D scene, people cut out of it so drones can go behind them, and the final film look
 - `scene.js`: the shared renderer, the light of the room (built from the camera as the phone turns), loading and painted materials
-- `arms.js`: the six guns, what each one does, and the color of its display and buttons
+- `arms.js`: the nine guns, what each one does, and the color of its display and buttons. `rack.js`: which six of them the player carries
 - `gun.js`: the guns and hands as you see them: aiming, recoil, reloading and changing
 - `upgrades.js`: coins, what they are paid for, and what each upgrade does and costs. `shop.js`: the screen where they are bought
 - `cover.js`: the main screen: its painted layers put together live, with flickering fire, drifting smoke and sparks
@@ -31,20 +33,22 @@ Plain JavaScript with no build step: open `index.html` from any web server. The 
 - `levels.js`: the levels, in the order they are played, and the modes of their own beside them (now the endless zombies)
 - `battle.js`: plays a level: the scan of the room, sending in who comes when, the waves and the endless rounds, the rest at sunrise, and the light
 - `world.js`: what the machines share, their shots, what your shots meet, grenades and the airstrike
+- `hole.js`: the black hole that the gravity gun makes. `blades.js`: the saw blades of the blade gun
+- `bodies.js`: loose things that fall, tumble and come to rest in the real room: bricks, boards, ice, parts of machines. `ragdoll.js`: bodies that fall. `wrecks.js`: draws the drones, and what is left of them when they crash. `turns.js`: the arithmetic for turning bones
 - `foes.js`: how the machines move and fight: drones that hide behind real things, darts, crawlers, the gunship and its rockets
 - `crawl.js`: how a crawler walks on the measured surfaces, over edges and round corners, with each foot on something
 - `breach.js`: walls that crack and burst, the bricks, and the city behind them
 - `shape.js`, `surveyor.js`: the shape of the room, and what everything in it is made of. `surveyor.js` works both out in the background, `shape.js` keeps the shape for the drawing and answers the rules' questions about it.
 - `matter.js`: what a shot in any direction would hit: a wall, a couch, a curtain, wood, glass, a TV, metal, tiles or a plant
 - `floor.js`: a map of the real floor, what stands on it, and the way round that to the player. `zombies.js`: the zombies that walk on it. `gates.js`: finds the real windows, boards them up, and digs holes where there are none. `drops.js`: what the zombies leave behind, which one comes when, and where it hangs
-- `cloaker.js`: the hunter that can't be seen until it attacks, and its leader. `splitter.js`: the armored ball that becomes three. `spitter.js`: the zombie that stops some way off and spits
+- `cloaker.js`: the hunter that can't be seen until it attacks, and its leader. `splitter.js`: the armored ball that becomes three. `spitter.js`: the zombie that stops some way off and spits. `warden.js`: the one in riot armor, and how each piece of it comes off
 - `marks.js`: what that leaves: the marks, the chips, splinters and stuffing that fly off, and soot from grenades
 - `effects.js`: fire, smoke, sparks, tracers and lightning
 - `cold.js`: what cold and lightning do to an enemy: frost that grows over it, freezing solid, twitching, and breaking into lumps of ice
 - `hud.js`: everything on the display that moves: crosshair, frames, arrows, button rings, health and radar
 - `people.js`: follows the people in view and checks shots against their outlines
 - `watcher.js`: finds people and traces outlines in the background, so the drawing never waits for it. `body.js`: tells which of that is the player's own body, so that shots, holes and enemies ignore your legs. `slow-eyes.js` is the fallback for browsers where that can't run. `engine.js` starts the engine that `watcher.js` and `surveyor.js` share.
-- `sound.js`: plays the sounds, each from its place in the room. They are in nine files, each with a list saying where every sound starts: `art/sounds.mp3`, `art/sounds2.mp3` for the walls and the machines that come through them, `art/hits.mp3` for bullets on different things, `art/sounds3.mp3` for the night with the zombies, `art/sounds4.mp3` for lightning and ice, `art/sounds5.mp3` for the blackout, `art/sounds6.mp3` for coins and upgrades, `art/sounds7.mp3` for a round survived and a new high score, and `art/sounds8.mp3` for what zombies leave behind and for the ones with a fire in their belly.
+- `sound.js`: plays the sounds, each from its place in the room. They are in eleven files, each with a list saying where every sound starts: `art/sounds.mp3`, `art/sounds2.mp3` for the walls and the machines that come through them, `art/hits.mp3` for bullets on different things, `art/sounds3.mp3` for the night with the zombies, `art/sounds4.mp3` for lightning and ice, `art/sounds5.mp3` for the blackout, `art/sounds6.mp3` for coins and upgrades, `art/sounds7.mp3` for a round survived and a new high score, `art/sounds8.mp3` for what zombies leave behind and for the ones with a fire in their belly, `art/sounds9.mp3` for the three newest guns, and `art/sounds10.mp3` for the spitter and the Warden.
 - `art/`: finished models and pictures. `art-source/` has the scripts that made them.
 
 ## Made with

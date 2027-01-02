@@ -3,7 +3,7 @@
 // colour of the wall, a piece of cracked glass shows what is behind it a little shifted. The light on it is the room's own.
 // The pictures are made by art-source/bullet_marks.py.
 import * as THREE from './vendor/three.module.js';
-import { pass, run, target, picture, renderer, light, calm } from './scene.js';
+import { pass, run, target, picture, renderer, light, calm, SOFT_GLSL } from './scene.js';
 import { shown, solid, PICTURE, FLAT, SOLID, CURVE, onScreen, view, spot as wallColor } from './film.js';
 import { shape, reach } from './shape.js';
 import { madeOf } from './matter.js';
@@ -30,7 +30,7 @@ export async function loadMarks() {
 
 const VERTEX = CURVE + `
 uniform mat3 uPic; uniform sampler2D uVideo, uSoft; uniform float uGain; uniform vec3 uAir; varying vec2 vUv; varying vec3 vPic, vRay, vTile, vFace, vSide, vHigh, vHere, vInside; varying vec4 vForm, vPush; varying vec3 vMore;
-vec3 falls(vec3 n) { n = normalize(n); vec2 u = vec2(atan(n.x, -n.z) * .15915494 + .5, asin(clamp(n.y, -1., 1.)) * .31830989 + .5); return texture2D(uSoft, vec2(u.x, clamp(u.y, .02, .98) / 3.)).rgb * uGain; }
+${SOFT_GLSL}vec3 falls(vec3 n) { return softAt(fold(n), 0.) * uGain; }
 vec2 inPicture(vec3 p) { vec3 k = uPic * (projectionMatrix * modelViewMatrix * vec4(p, 1.)).xyw; return k.xy / k.z; }
 float grey(vec3 c) { return dot(c, vec3(.333)); }
 void main() {
