@@ -49,7 +49,7 @@ Plain JavaScript with no build step: open `index.html` from any web server. The 
 - `people.js`: follows the people in view and checks shots against their outlines
 - `watcher.js`: finds people and traces outlines in the background, so the drawing never waits for it. `body.js`: tells which of that is the player's own body, so that shots, holes and enemies ignore your legs. `slow-eyes.js` is the fallback for browsers where that can't run. `engine.js` starts the engine that `watcher.js` and `surveyor.js` share.
 - `sound.js`: plays the sounds, each from its place in the room. They are in eleven files, each with a list saying where every sound starts: `art/sounds.mp3`, `art/sounds2.mp3` for the walls and the machines that come through them, `art/hits.mp3` for bullets on different things, `art/sounds3.mp3` for the night with the zombies, `art/sounds4.mp3` for lightning and ice, `art/sounds5.mp3` for the blackout, `art/sounds6.mp3` for coins and upgrades, `art/sounds7.mp3` for a round survived and a new high score, `art/sounds8.mp3` for what zombies leave behind and for the ones with a fire in their belly, `art/sounds9.mp3` for the three newest guns, and `art/sounds10.mp3` for the spitter and the Warden.
-- `art/`: finished models and pictures. `art-source/` has the scripts that made them.
+- `art/`: finished models and pictures. `art-source/` has the scripts that made them. Two of those make what is there cheaper to draw: `art-source/lighter.mjs` takes triangles out of guns and machines where nobody sees it, and `art-source/further.mjs` gives the zombies a second shape, with a third of the triangles, for when they are more than about three meters away.
 
 ## Made with
 
