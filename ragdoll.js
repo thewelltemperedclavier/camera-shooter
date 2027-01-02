@@ -66,7 +66,7 @@ export class Doll {
   // z: whose body it is. gate: the one it is at, if any. part: what was hit last; what is not hit holds on for longer
   start(z, gate, part = 'torso') {
     const { at, w, before, past, look, size_: S, lost } = z, m = this.look = built(look), s = Math.sin(z.turn), c = Math.cos(z.turn), s0 = Math.sin(past[3]), c0 = Math.cos(past[3]), dt = past[4] > 0 ? Math.max(past[4], 1 / 120) : 1e9, { p, v, d, side } = this;
-    Object.assign(this, { S, t: 0, still: 0, landed: 0, down: 0, asleep: false, calm: false, gate: null }); this.w0.set(w); this.met.clear(); const hold = part === 'head' ? .35 : part === 'blast' ? .5 : part === 'torso' ? .6 : 1, leg = rand(...LEGS) * hold; this.until = [part === 'legL' ? .05 : leg, part === 'legR' ? .05 : leg * rand(.7, 1.05), rand(...ARMS) * hold, rand(...BACK) * hold]; this.gone.fill(0); this.rub.fill(0); this.wd.fill(-99);
+    Object.assign(this, { S, t: 0, still: 0, landed: 0, lies: false, down: 0, asleep: false, calm: false, gate: null }); this.w0.set(w); this.met.clear(); const hold = part === 'head' ? .35 : part === 'blast' ? .5 : part === 'torso' ? .6 : 1, leg = rand(...LEGS) * hold; this.until = [part === 'legL' ? .05 : leg, part === 'legR' ? .05 : leg * rand(.7, 1.05), rand(...ARMS) * hold, rand(...BACK) * hold]; this.gone.fill(0); this.rub.fill(0); this.wd.fill(-99);
     if (lost.head) this.gone[HEAD] = 1; for (const [k, i] of [['armL', HAND], ['armR', HAND + 4], ['legL', FOOT], ['legR', FOOT + 4]]) if (lost[k]) this.gone[i] = this.gone[i + 1] = 1;
     for (let i = 0, j = 0; i < N; i++, j += 3) {
       const b = BONE[i] * 3; turned(w, BONE[i] * 4, m.off[j], m.off[j + 1], m.off[j + 2]); const x = d[j] = at[b] + R[0], y = d[j + 1] = at[b + 1] + R[1], k = d[j + 2] = at[b + 2] + R[2], X = before[b] + R[0], Y = before[b + 1] + R[1], K = before[b + 2] + R[2];
@@ -98,21 +98,24 @@ export class Doll {
   }
   // What is round it is looked up once, and then it moves in small steps: that keeps the bones together without giving them a push.
   move(dt) {
-    const { p, o, v, rub, scrape } = this, h = dt / STEPS; this.t += dt; this.down = this.landed ? this.down + dt : 0; const air = Math.exp(-h * (AIR + Math.min(7, Math.max(0, this.down - .15) * CALMS))), held = Math.exp(-h * 4); this.feel(dt); this.slump(dt); let most = 0;
+    const { p, o, v, rub, scrape } = this, h = dt / STEPS; this.t += dt; this.down = this.lies ? this.down + dt : 0; const air = Math.exp(-h * (AIR + Math.min(7, Math.max(0, this.down - .15) * CALMS))), held = Math.exp(-h * 4); this.feel(dt); this.slump(dt); let most = 0;
     for (let n = 0; n < STEPS; n++) {
-      for (let j = 0; j < N * 3; j += 3) { v[j + 1] -= FALLS * h; for (let k = j; k < j + 3; k++) { o[k] = p[k]; p[k] += (v[k] *= air) * h; } } rub.fill(0); scrape.fill(0); this.holds(h); this.meets(h);
+      const had = this.lies ? this.force(1) : Infinity; for (let j = 0; j < N * 3; j += 3) { v[j + 1] -= FALLS * h; for (let k = j; k < j + 3; k++) { o[k] = p[k]; p[k] += (v[k] *= air) * h; } } rub.fill(0); scrape.fill(0); this.holds(h); this.meets(h);
       for (let i = 0, j = 0; i < N; i++, j += 3) {
         let x = p[j] - o[j], y = p[j + 1] - o[j + 1], z = p[j + 2] - o[j + 2];
-        if (rub[i] > 0) { if (i < 4 && -v[j + 1] > .7) this.landed = Math.max(this.landed, -v[j + 1]); const l = Math.hypot(x, z), k = l > 1e-7 ? Math.max(0, 1 - HOLD[i] * (this.down > .2 ? .7 : 1) * rub[i] / l) : 0; x *= k; z *= k; }
+        if (rub[i] > 0) { if (i < 4) { this.lies = true; if (-v[j + 1] > .7) this.landed = Math.max(this.landed, -v[j + 1]); } const l = Math.hypot(x, z), k = l > 1e-7 ? Math.max(0, 1 - HOLD[i] * (this.down > .2 ? .7 : 1) * rub[i] / l) : 0; x *= k; z *= k; }
         if (scrape[i] > 0) { const l = Math.hypot(x, y, z), k = l > 1e-7 ? Math.max(0, 1 - SCRAPE * scrape[i] / l) : 0; x *= k; y *= k; z *= k; }
         p[j] = o[j] + x; p[j + 1] = o[j + 1] + y; p[j + 2] = o[j + 2] + z; v[j] = x / h; v[j + 1] = y / h; v[j + 2] = z / h; if (v[j + 1] > 0 && this.down > .6) v[j + 1] *= .85; if (rub[i] > 0) { if (v[j + 1] > 0) v[j + 1] *= .2; v[j] *= held; v[j + 2] *= held; }
-        const l = Math.hypot(v[j], v[j + 1], v[j + 2]); if (l > TOP) { const k = TOP / l; v[j] *= k; v[j + 1] *= k; v[j + 2] *= k; } if (n === STEPS - 1 && !this.gone[i] && i % 4 !== 3 && l > most) most = l; } }
-    this.calm = this.landed > 0 && most < .5; this.still = most < SLOW ? this.still + dt : 0; if (this.still > .2 || this.t > LAST) { this.asleep = true; v.fill(0); }
+        const l = Math.hypot(v[j], v[j + 1], v[j + 2]); if (l > TOP) { const k = TOP / l; v[j] *= k; v[j + 1] *= k; v[j + 2] *= k; } if (n === STEPS - 1 && !this.gone[i] && i % 4 !== 3 && l > most) most = l; }
+      if (had < Infinity) { const moves = this.force(0), high = this.force(1) - moves; if (moves + high > had) { const k = Math.sqrt(Math.max(0, had - high) / (moves || 1)); for (let j = 0; j < N * 3; j++) v[j] *= k; } } }
+    this.calm = this.lies && most < .5; this.still = most < SLOW ? this.still + dt : 0; if (this.still > .2 || this.t > LAST) { this.asleep = true; v.fill(0); }
   }
+  // How much there is in it: of its movement alone, or with how high up it is. Once it has come down this only ever gets less, so that nobody is lifted by what holds the body together.
+  force(all) { const { p, v } = this; let sum = 0; for (let i = 0, j = 0; i < N; i++, j += 3) sum += ((v[j] * v[j] + v[j + 1] * v[j + 1] + v[j + 2] * v[j + 2]) / 2 + all * FALLS * p[j + 1]) / LIGHT[i]; return sum; }
   // Nobody stays sitting there: a back that is still upright sinks over, away from the player.
   slump(dt) {
     const { p, v, S } = this, C = CHEST * 3, up_ = p[1] - this.seat; if (this.t < .3 || this.down > 1.5) return;
-    if (this.landed && up_ > .24 * S && up_ < .6 * S && p[C + 1] < p[1] + .1 * S) { const x = p[0] - p[C], z = p[2] - p[C + 2], m = Math.hypot(x, z) || 1, way = (p[HEAD * 3] - p[0]) * z - (p[HEAD * 3 + 2] - p[2]) * x + (this.S > 1 ? .01 : -.01) < 0 ? -1 : 1, k = 5 * dt * way; for (const i of [HIPS, LEG, LEG + 4, KNEE, KNEE + 4]) { v[i * 3] += z / m * k; v[i * 3 + 2] -= x / m * k; } }
+    if (this.lies && up_ > .24 * S && up_ < .6 * S && p[C + 1] < p[1] + .1 * S) { const x = p[0] - p[C], z = p[2] - p[C + 2], m = Math.hypot(x, z) || 1, way = (p[HEAD * 3] - p[0]) * z - (p[HEAD * 3 + 2] - p[2]) * x + (this.S > 1 ? .01 : -.01) < 0 ? -1 : 1, k = 5 * dt * way; for (const i of [HIPS, LEG, LEG + 4, KNEE, KNEE + 4]) { v[i * 3] += z / m * k; v[i * 3 + 2] -= x / m * k; } }
     if (up_ > .42 * S || this.seat > .2) return; const x = p[C] - p[0], y = p[C + 1] - p[1], z = p[C + 2] - p[2], up = y / (Math.hypot(x, y, z) || 1); if (up < .25) return;
     const l = Math.hypot(p[0], p[2]) || 1, k = 4 * up * dt, at = this.wd[CHEST] > -98 ? CHEST : this.wd[0] > -98 ? 0 : -1; const k0 = Math.max(0, up - .8) * 3; let X = p[0] / l * k0 + x * 4, Z = p[2] / l * k0 + z * 4; if (at >= 0) { const a = this.wx[at], b = this.wz[at], into = X * a + Z * b; if (into < 0) { X -= a * into; Z -= b * into; if (Math.hypot(X, Z) < .3) { const way = X * b - Z * a < 0 ? -1 : 1; X += b * way; Z -= a * way; } } } const m = Math.hypot(X, Z) || 1; for (const i of [CHEST, NECK, HEAD, ARM, ARM + 4]) { v[i * 3] += X / m * k; v[i * 3 + 2] += Z / m * k; }
   }
