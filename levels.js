@@ -1,6 +1,8 @@
-// The levels, in the order they are played. To add one, add an entry at the end: the buttons on the start screen, "Go to level 2" on the
-// result, the medals and the best scores all follow from this list. battle.js plays them.
+// The levels, in the order they are played, and the modes of their own beside them. To add one, add an entry at the end: the buttons on the
+// start screen, "Next" on the result, the medals and the best scores all follow from this list. battle.js plays them. The coins already paid
+// for clearing one are kept by its place in this list, so don't move one or take one out.
 //
+// side: a mode of its own, which is no step on the way through the levels. It has a tile with a picture, art/mode_<side>.webp.
 // name, and note: what the start screen says about it.
 // best: under which name the phone keeps the high score. It stays the same for good, even if the level moves to another place in the list.
 // was: the name before the level became another one. Whoever cleared it then has cleared it.
@@ -69,7 +71,7 @@ export const LEVELS = [
     quiet: ({ scouts, darts }) => Math.random() < .55 ? scouts(2) : darts(3),
   },
   {
-    name: 'Infestation', note: 'Round after round of zombies', best: 'breach-best-endless', was: 'breach-best-infestation', foes: 'Zombies', ready: 'Room mapped. Night is falling', first: 'your first sunrise',
+    name: 'Infestation', note: 'Endless zombies', side: 'zombies', best: 'breach-best-endless', was: 'breach-best-infestation', foes: 'Zombies', ready: 'Room mapped. Night is falling', first: 'your first sunrise',
     medals: [10000, 35000, 90000], night: 5, dawn: 1000, each: 100, rounds: round,
   },
   {

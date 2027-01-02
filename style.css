@@ -36,12 +36,19 @@ h1{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:ins
 .big{min-height:56px;padding:0 28px;background:var(--signal);color:#1a0b02;font-size:26px;font-weight:700;clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px)}
 .big:active{background-color:#ff8142}
 .big:focus-visible{outline-offset:-6px;outline-color:#1a0b02}
-#field{display:flex;align-items:center;gap:5px;text-shadow:0 1px 3px #000}#field span{margin-right:auto;white-space:nowrap}#field button{min-height:40px;padding:0 12px;white-space:nowrap;color:#fff;background:#0a0d0cb8;font-size:18px;font-weight:600;clip-path:polygon(9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%,0 9px)}#field button[aria-pressed=true]{background:#efece0e6;color:#1a1d18;text-shadow:none}#field button:focus-visible{outline-offset:-4px}
+#field{display:flex;align-items:center;gap:5px;text-shadow:0 1px 3px #000}#field span{margin-right:auto;white-space:nowrap}#field button{min-height:40px;padding:0 clamp(8px,1.37*var(--vw),12px);white-space:nowrap;color:#fff;background:#0a0d0cb8;font-size:18px;font-weight:600;clip-path:polygon(9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%,0 9px)}#field button[aria-pressed=true]{background:#efece0e6;color:#1a1d18;text-shadow:none}#field button:focus-visible{outline-offset:-4px}
 /* one tip at a time, on the dark wall at the top right */
 #tip{position:absolute;right:calc(16px + var(--r));top:calc(14px + var(--t));width:212px;display:flex;gap:9px;padding:9px 13px 10px 10px;font-size:16px;line-height:1.180;font-weight:600;background:#0a0d0cd1;clip-path:polygon(9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%,0 9px)}#tip[hidden]{display:none}
 #tip svg{flex:none;width:24px;height:24px;margin-top:1px;fill:none;stroke:var(--amber);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 #mygun{position:absolute;right:calc(16px + var(--r));bottom:calc(11px + var(--b));width:176px;height:58px;padding:0 0 0 13px;text-align:left;color:var(--paint);background:#0a0d0cd1;clip-path:polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px)}#mygun[hidden]{display:none}#mygun:active{background:#2a312ee0}#mygun:focus-visible{outline-offset:-5px}
 #mygun b{display:block;font-size:22px;line-height:1;font-weight:700}#mygun small{display:block;font-size:15px;line-height:1.150;font-weight:600;color:var(--amber)}#mygun .gunpic{position:absolute;right:8px;top:50%;width:88px;transform:translateY(-50%)}
+/* a mode of its own, beside the levels: a picture with its name on it, and the high score once there is one */
+#modes{position:absolute;right:calc(16px + var(--r));bottom:calc(139px + var(--b));width:176px;display:flex;flex-direction:column;gap:6px}
+.mode{--cut:12px;display:flex;flex-direction:column;justify-content:flex-end;height:132px;padding:0 13px 9px;text-align:left;color:var(--paint);background:linear-gradient(#0a0d0c00 38%,#0a0d0ccc 74%,#0a0d0cf2),var(--pic) 50% 0/cover #0a0d0c;text-shadow:0 1px 3px #000;clip-path:polygon(var(--cut) 0,100% 0,100% calc(100% - var(--cut)),calc(100% - var(--cut)) 100%,0 100%,0 var(--cut));transition:filter .3s}
+#tip:not([hidden])~#modes .mode{height:clamp(78px,calc(100*var(--vh) - 262px),132px)}      /* room for the tip above it */
+.mode:disabled{filter:brightness(.6)}.mode:active{filter:brightness(1.35);transition:none}.mode:focus-visible{outline-offset:-5px}
+.mode b{display:block;font-size:26px;line-height:1;font-weight:700}.mode small{font-size:17px;line-height:1.150;font-weight:600}.mode.scored span small{display:none}
+.mode em{display:flex;align-items:baseline;gap:5px;font-style:normal;font-size:19px;line-height:1.100;font-weight:700;color:var(--amber);font-variant-numeric:tabular-nums}.mode em small{color:var(--paint)}.mode em.won::before{content:"";align-self:center;width:10px;height:10px;border-radius:50%;background:var(--c)}
 #kit{position:absolute;right:calc(16px + var(--r));bottom:calc(75px + var(--b));width:176px;height:58px;padding:0 0 0 13px;text-align:left;color:var(--paint);background:#0a0d0cd1;clip-path:polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px)}#kit[hidden]{display:none}#kit:active{background:#2a312ee0}#kit:focus-visible{outline-offset:-5px}
 #kit b{display:block;font-size:22px;line-height:1;font-weight:700}#kit small{display:flex;align-items:center;gap:5px;font-size:17px;line-height:1.150;font-weight:700;color:var(--amber);font-variant-numeric:tabular-nums}#kit .gear{position:absolute;right:12px;top:4px;width:50px}
 /* the coin, and the pictures of the upgrades: a strip of eight, one below the other. --u: which one */
@@ -55,7 +62,7 @@ h1{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:ins
 .gunpic{aspect-ratio:2.4;background-image:url(art/btn_guns.webp)}.guns .gunpic{position:absolute;left:6%;top:50%;width:88%;transform:translateY(-50%)}
 .guns button[aria-pressed=true]{background:#efece0e6;color:#1a1d18}
 .guns button:focus-visible{outline-offset:-4px}
-.arming #menu,.arming #tip,.arming #mygun,.arming #kit{display:none}
+.arming #menu,.arming #tip,.arming #mygun,.arming #kit,.arming #modes{display:none}
 #armory{position:absolute;left:max(7.14*var(--vw),14px + var(--l));bottom:calc(18px + var(--b));width:min(330px,42*var(--vw));display:flex;flex-direction:column;gap:14px}#armory[hidden]{display:none}
 #armory p{line-height:1.150;text-shadow:0 1px 2px #0008}#gunname{display:block;font-size:44px;line-height:1;font-weight:700}#gunnote{font-size:19px}
 #armory .guns{display:grid;grid-template-columns:repeat(2,1fr)}#armory .guns button{height:62px;background:#0a0d0cb8}#armory .guns button[aria-pressed=true]{background:linear-gradient(0deg,#ef6a26cc,#ef6a2640)}#armory .gunpic{left:9%;width:82%}

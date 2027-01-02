@@ -68,10 +68,12 @@ const best = { get: n => +kept.get(LEVELS[n - 1].best) || 0, round: n => +kept.g
 const won = { get(n) { const { best, was } = LEVELS[n - 1]; return !!(kept.get(best + '-won') || was && kept.get(was + '-won')); }, set(n) { kept.set(LEVELS[n - 1].best + '-won', '1'); } };
 const num = n => n.toLocaleString('en-US');
 const medalOf = (n, v) => MEDALS.filter((m, i) => v >= LEVELS[n - 1].medals[i]).pop();
-// The list of levels: each with its high score and medal. The first one not won yet stands out.
+// The levels one after the other, without the modes beside them. place: which step level n is, from 0, or -1. after: the level after it, or 0
+const steps = LEVELS.map((l, i) => i + 1).filter(n => !LEVELS[n - 1].side), place = n => steps.indexOf(n), after = n => place(n) < 0 ? 0 : steps[place(n) + 1] ?? 0;
+// The buttons of all of them, each with its high score and medal. The first level not won yet stands out.
 function showBest() {
-  let now = LEVELS.findIndex((l, i) => !won.get(i + 1)); if (now < 0) now = LEVELS.length - 1;
-  for (const [i, b] of plays.entries()) { const v = best.get(i + 1), r = v ? best.round(i + 1) : 0, m = medalOf(i + 1, v), e = b.lastElementChild; b.classList.toggle('now', i === now); e.textContent = v ? num(v) : ''; if (r) { const s = document.createElement('small'); s.textContent = 'round ' + r; e.append(s); } e.classList.toggle('won', !!m); if (m) e.style.setProperty('--c', m[1]); b.setAttribute('aria-label', `Level ${i + 1}, ${LEVELS[i].name}. ${LEVELS[i].note}.${v ? ` High score ${num(v)}${r ? ` in round ${r}` : ''}${m ? `, ${m[0].toLowerCase()} medal` : ''}.` : ''}`); }
+  const now = (steps.find(n => !won.get(n)) ?? steps.at(-1)) - 1;
+  for (const [i, b] of plays.entries()) { const v = best.get(i + 1), r = v ? best.round(i + 1) : 0, m = medalOf(i + 1, v), e = b.lastElementChild; b.classList.toggle('now', i === now); e.textContent = v ? num(v) : ''; if (r) { const s = document.createElement('small'); s.textContent = 'round ' + r; e.append(s); } e.classList.toggle('won', !!m); if (m) e.style.setProperty('--c', m[1]); if (LEVELS[i].side) b.classList.toggle('scored', !!v); b.setAttribute('aria-label', `${LEVELS[i].side ? '' : `Level ${place(i + 1) + 1}, `}${LEVELS[i].name}. ${LEVELS[i].note}.${v ? ` High score ${num(v)}${r ? ` in round ${r}` : ''}${m ? `, ${m[0].toLowerCase()} medal` : ''}.` : ''}`); }
 }
 
 // ---- coins and upgrades
@@ -100,7 +102,7 @@ const phone = /iPhone|iPod/.test(navigator.userAgent), hand = matchMedia('(point
 // One tip at a time. The page only lies on its side when the phone's portrait lock is off, and then the phone flips it as the player moves.
 function tip() { const w = ownPage && phone && !view.installed ? 'To play full screen, tap Share, then Add to Home Screen, and open it from there.' : hand && (view.flips.count || !view.size.upright) ? 'Turn on portrait lock on your phone, so the picture can’t flip while you play.' : ''; $('tip').hidden = !w; text($('tip').lastElementChild, w); }
 const show = name => { document.body.classList.remove('menu', 'play', 'over'); document.body.classList.add(name); };
-const plays = LEVELS.map((l, i) => { const b = document.createElement('button'); b.className = 'level'; b.disabled = true; b.innerHTML = `<i>${i + 1}</i><span><b>${l.name}</b><small>${l.note}</small></span><em></em>`; $('levels').append(b); b.addEventListener('click', () => start(i + 1)); return b; }); showBest(); tellHome();      // a button for each level
+const plays = LEVELS.map((l, i) => { const b = document.createElement('button'); b.className = l.side ? 'mode' : 'level'; b.dataset.n = i + 1; b.disabled = true; b.innerHTML = `${l.side ? '' : `<i>${place(i + 1) + 1}</i>`}<span><b>${l.name}</b><small>${l.note}</small></span><em></em>`; if (l.side) b.style.setProperty('--pic', `url(art/mode_${l.side}.webp)`); $(l.side ? 'modes' : 'levels').append(b); b.addEventListener('click', () => start(i + 1)); return b; }); showBest(); tellHome();      // a button for each of them
 
 async function start(level = 1) {
   sfx.unlock(); for (const b of plays) b.disabled = true;
@@ -150,7 +152,7 @@ function finish(alive, ended = '') {
   const t0 = performance.now(), long = calm ? 1 : Math.min(1400, 500 + g.score * .25), final = g.score;      // the score runs up, and medals light as it passes them
   const count = () => { const k = Math.min(1, (performance.now() - t0) / long), v = Math.round(final * (1 - (1 - k) ** 3)); $('final').textContent = num(v); $('fillbar').style.transform = `scaleX(${Math.min(1, v / top)})`; for (const [e, at] of marks) e.classList.toggle('won', v >= at); if (!document.body.classList.contains('over')) return; if (k < 1) requestAnimationFrame(count); else if (g.coins) { coins.classList.add('in'); sfx.coins(g.coins); } };
   $('stats').replaceChildren(...[L.rounds ? ['Round', at] : ['People', g.kills - g.drones], ['Headshots', g.heads], [L.foes, g.drones], ['Accuracy', (g.shots ? Math.min(100, Math.round(g.hits / g.shots * 100)) : 0) + '%'], ['Best streak', '×' + g.bestChain], L.rounds ? ['Time', clock(g.t)] : ['Survival', alive ? '+' + num(L.survive) : '0']].map(([k, v]) => { const d = document.createElement('div'), a = document.createElement('dt'), b = document.createElement('dd'); a.textContent = k; b.textContent = v; d.append(a, b); return d; }));
-  const onward = (alive || L.rounds && won.get(n)) && n < LEVELS.length; $('next').hidden = !onward; if (onward) $('next').textContent = 'Next: ' + LEVELS[n].name; $('next').classList.toggle('big', alive); $('again').classList.toggle('big', !alive || !onward);
+  const onward = alive && after(n); $('next').hidden = !onward; if (onward) $('next').textContent = 'Next: ' + LEVELS[onward - 1].name; $('next').classList.toggle('big', alive); $('again').classList.toggle('big', !alive || !onward);
   const wait = ['again', 'next', 'upgrades', 'home'].map($); for (const b of wait) b.disabled = true; setTimeout(() => { for (const b of wait) b.disabled = false; }, 700);    // so a finger still on Fire doesn't skip the result
   $('ran').textContent = ran.time > 5 ? `Ran at ${Math.round(ran.count / ran.time)} pictures a second.${low ? ' Your phone is holding it to 30, which Low Power Mode does. Turn that off for smooth play.' : ''}${view.flips.count > g.flips ? ' Your phone flipped the picture because its portrait lock is off.' : ''}${view.size.gap ? ` Your phone leaves ${view.size.gap} of ${view.size.w + view.size.gap} points empty at one end.` : ''}` : '';
   show('over'); let last = null, end = -99; const wide = $('track').clientWidth; for (const [e, v] of marks) { const x = v / top * wide, w = e.dataset.n.length * 8.4, start = x < w; e.classList.toggle('start', start); if (e.className.includes('high')) continue; if (last && (start ? x : x - w) < end + 7) last.classList.add('mute'); last = e; end = start ? x + w : x; }      // where two names would overlap, the better medal keeps its name
@@ -374,7 +376,7 @@ function rehearse() {
 const still = () => { lens.quaternion.identity(); lens.updateMatrixWorld(); };
 
 // ---- main loop
-const status = () => !g.going ? `Loading level ${g.level}, ${got}%` : battle.state.phase === 'scan' ? !view.hasMotion ? 'Motion access is off, so they only come from in front' : view.field.half ? 'Turn slowly left and right to scan the room' : 'Turn around slowly to scan your room' : battle.state.boss?.alive ? battle.state.boss.name : loadText;
+const status = () => !g.going ? `Loading ${LEVELS[g.level - 1].name}, ${got}%` : battle.state.phase === 'scan' ? !view.hasMotion ? 'Motion access is off, so they only come from in front' : view.field.half ? 'Turn slowly left and right to scan the room' : 'Turn around slowly to scan your room' : battle.state.boss?.alive ? battle.state.boss.name : loadText;
 const MARGIN = 1.08, AHEAD = .05;      // the view is a little narrower than the camera's, and may run this far (radians) ahead of its last picture
 function frame(now) {
   requestAnimationFrame(frame); if (half && playing && (odd = !odd)) return; const real = now - last, dt = Math.min(.05, real / 1000), t = now / 1000; last = now;
@@ -400,7 +402,7 @@ canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); if (playi
 // ---- controls
 const trigger = on => { firing = on; $('fire').classList.toggle('down', on); };
 function aim(on) { aiming = on && !(g && (g.reloadAt || g.next !== g.arm)); $('aim').classList.toggle('down', aiming); }
-const onto = n => { sfx.unlock(); stream ? begin(n, true) : start(n); }; $('again').addEventListener('click', () => onto(g.level)); $('next').addEventListener('click', () => { const n = g.level + 1, go = () => onto(n); canBuy() ? toShop({ title: 'Pick an upgrade', done: 'Start ' + LEVELS[n - 1].name, then: go }) : go(); });
+const onto = n => { sfx.unlock(); stream ? begin(n, true) : start(n); }; $('again').addEventListener('click', () => onto(g.level)); $('next').addEventListener('click', () => { const n = after(g.level), go = () => onto(n); canBuy() ? toShop({ title: 'Pick an upgrade', done: 'Start ' + LEVELS[n - 1].name, then: go }) : go(); });
 $('home').addEventListener('click', () => stop());
 $('quit').addEventListener('click', () => { sfx.unlock(); sfx.dry(); pause(true); }); $('resume').addEventListener('click', () => pause(false)); $('end').addEventListener('click', () => { if (!paused) return; if (g.t) finish(false, 'You stopped'); else stop(); });
 const press = (id, fn) => $(id).addEventListener('pointerdown', e => { e.preventDefault(); if (playing && !paused) fn(e); });
