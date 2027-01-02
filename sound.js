@@ -180,7 +180,7 @@ export const more = {
   // the guns' specials: fire goes over to somebody, a small grenade goes off, the rail gun's shot comes off a wall
   ignites: at => at2('ignites', at, { near: 7 }), cracks: at => at2('cracks', at, { near: 7, fade: .5 }), pings: at => at2('pings', at, { near: 8 }),
   // the player's own drone: it comes, and shoots
-  joins(at) { const v = play('hums', { at, follow: true, loop: true, near: 3, gain: .001, from: rand(0, 1) }); if (v) v.gain = .5; at2('joins', at, { follow: true, near: 5, rate: 1 }); }, helps: at => at2('helps', at, { near: 6 }),
+  joins(at) { const v = play('hums', { at, follow: true, loop: true, near: 3, gain: .001, from: rand(0, 1) }); if (v) v.gain = .28; at2('joins', at, { follow: true, near: 5, rate: 1 }); }, helps: at => at2('helps', at, { near: 6 }),
   // what hunts in the dark. Its clicks and steps are loud enough to find it by
   click: (at, z) => at2('click', at, { near: 7, gain: z.hidden ? 1 : .6, rate: (z.strong ? .78 : 1) * rand(.93, 1.07) }), step: (at, z) => { const run = z.act === 'dash'; at2('mstep', at, { near: 6, gain: run ? .9 : z.act === 'walk' && z.shown > 0 ? .8 : .55, rate: (z.strong ? .8 : 1) * rand(.93, 1.07) }); },
   cloak: (at, on, z) => at2(on ? 'cloakon' : 'cloakoff', at, { near: 6, gain: on ? .8 : 1, rate: (z.strong ? .84 : 1) * rand(.95, 1.05) }), wind: (at, z) => at2('windup', at, { follow: true, near: 9, fade: .5, gain: 1.15, rate: z.strong ? 1.1 : 1 }), dash: (at, z) => at2('dash', at, { follow: true, near: 7, rate: z.strong ? .85 : 1 }),
