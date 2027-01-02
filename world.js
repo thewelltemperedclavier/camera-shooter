@@ -2,7 +2,7 @@
 // Positions are in metres round the phone. Turning the phone turns the view.
 import * as THREE from './vendor/three.module.js';
 import { stage, lens, painted, picture, model, light, calm } from './scene.js';
-import { frosty, fireball, puff, flare, spark, sparks, tracer, beam, arc, clearEffects, stepEffects, rand, keepOff } from './effects.js';
+import { frosty, fireball, puff, flare, spark, sparks, tracer, beam, arc, clearEffects, stepEffects, rand } from './effects.js';
 import * as cold from './cold.js';
 import { lamp, glow, shade, wave, onScreen, view, spot as wallColor } from './film.js';
 import { look } from './view.js';
@@ -10,6 +10,8 @@ import { shape, bounce, facing, clear, reach } from './shape.js';
 import { madeOf } from './matter.js';
 import { mark, burst, blacken, rime, stepMarks, clearMarks, marksBehind } from './marks.js';
 import { through as opening } from './breach.js';
+import { shove, poke, unit, bounces } from './bodies.js';
+import * as wrecks from './wrecks.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
@@ -28,6 +30,8 @@ export class Foe {
   }
   // Takes damage. Returns true when that destroys it.
   hurt(damage) { this.hp -= damage; this.sore = 1; if (this.hp > 0) return false; this.die(1); return true; }
+  // It stops working: the machine it took its orders from is no more.
+  quit() { this.die(1); }
   gone() { this.alive = false; if (this.mesh) this.mesh.visible = false; cold.warm(this); }
   // A random place on its body.
   point(out) { const q = this.body ? this.body[Math.floor(Math.random() * this.body.length)] : this.mesh?.children[0]; if (!q?.geometry) return out.copy(this.pos); const a = q.geometry.attributes.position; return out.fromBufferAttribute(a, Math.floor(Math.random() * a.count)).applyMatrix4(q.matrixWorld); }
@@ -39,33 +43,27 @@ export class Foe {
 function crumble(f, dir = null) { cold.shatter(f, dir); f.crumbles?.(); const at = f.pos.clone(); f.gone(); f.broken = true; for (const o of foes) if (o !== f && o.alive && !o.doomed && o.pos.distanceTo(at) < cold.RULES.near * (f.size + o.size)) cold.chill(o, cold.RULES.spreads); }
 // Damage from a shot or a blast. Returns true when that is the end of it. force: while `kills` is on, any hit does, and large ones take a lot more.
 export const force = { kills: false }, LARGE = 3;
-const harm = (f, damage, at, part, dir = null) => { if (f.iced > 0) { crumble(f, dir); return true; } if (force.kills) damage = f.strong || f.kind === 'heavy' ? damage * LARGE : Math.max(damage, f.full * 3); return f.hurt(damage * (1 + f.cold * cold.RULES.brittle), at, part); };
+// While it is dealt with, `blow` says where it was hit and which way that went.
+const harm = (f, damage, at, part, dir = null) => { if (f.iced > 0) { crumble(f, dir); return true; } if (force.kills) damage = f.strong || f.kind === 'heavy' ? damage * LARGE : Math.max(damage, f.full * 3); f.blow = { at: at.clone(), dir: dir ? dir.clone() : f.pos.clone().normalize(), part }; const dead = f.hurt(damage * (1 + f.cold * cold.RULES.brittle), at, part); f.blow = null; return dead; };
+// The shock of something that goes off: whoever is near and still there is thrown back, and so is all that lies about. speed: in real metres a second.
+export function jolt(at, wide, speed) { shove(at, wide, speed); for (const f of foes) { if (!f.alive || f.doomed || !f.push || f.iced > 0) continue; q.copy(f.pos).sub(at); const l = q.length(), far = wide + f.r; if (l < far && l > .05) f.push(q.divideScalar(l), (1 - l / far) * speed * unit()); } }
 
-// ---- the drone: painted hull, four fans, a sensor eye and lit emitters. Its pieces fly apart when it is destroyed.
-const MAX = 6, DRONE_R = .62, SIZE = 1.18, PARTS = ['body', 'arm0', 'arm1', 'arm2', 'arm3'];
-class Scout extends Foe { half = V(.95, .4, .78); skin = 0; die(big) { kill(this, big); } frozen(down, dt) { super.frozen(down, dt); const m = this.mesh; m.eye.c.value.setRGB(.05, .16, .24); m.glow.c.value.setRGB(.02, .07, .11); shade(m.position, .62); } hurt(damage) { this.kickX += rand(-.5, .5); this.kickZ += rand(-.6, .6); return super.hurt(damage); } }
-export const drones = Array.from({ length: MAX }, () => new Scout());
-const discMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uTime: { value: 0 } }, vertexShader: 'varying vec2 v; void main() { v = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-  fragmentShader: 'varying vec2 v; uniform float uTime; void main() { float r = length(v), a = atan(v.y, v.x); if (r > 1.) discard; float b = pow(.5 + .5 * cos(a * 5. + uTime * 47. + r * 1.3), 5.) * .5 + .32; gl_FragColor = vec4(vec3(.02, .022, .025) + .05 * smoothstep(.8, 1., r), b * smoothstep(.12, .3, r) * .62); }' });
-const glowShader = u => new THREE.ShaderMaterial({ uniforms: u, vertexShader: 'varying vec3 vN, vP; void main() { vec4 p = modelViewMatrix * vec4(position, 1.); vP = p.xyz; vN = normalMatrix * normal; gl_Position = projectionMatrix * p; }', fragmentShader: 'varying vec3 vN, vP; uniform vec3 c; void main() { float f = max(0., dot(normalize(vN), normalize(-vP))); gl_FragColor = vec4(c * (.35 + .9 * f * f), 1.); }' });
-const pieces = []; let pieceAt = 0, ducts = [];
-export async function load() {
-  const [m, base, orm, normal] = await Promise.all([model('drone.bin'), picture('drone_base', { color: true }), picture('drone_orm'), picture('drone_normal')]), g = m.parts; ducts = m.info.ducts;
-  const disc = new THREE.CircleGeometry(.245, 40).rotateX(-Math.PI / 2);
-  for (const d of drones) {
-    const hullMat = painted({ base, orm, normal }, cold.frosted(d.chill));      // each its own, for its own frost
-    const q = d.mesh = new THREE.Group(); q.scale.setScalar(SIZE); q.visible = false; stage.add(q); q.eye = { c: { value: new THREE.Color(1, .1, .02) } }; q.glow = { c: { value: new THREE.Color(1, .2, .03) } };
-    for (const n of PARTS) q.add(new THREE.Mesh(g[n], hullMat)); q.add(new THREE.Mesh(g.eye, glowShader(q.eye)), new THREE.Mesh(g.glow, glowShader(q.glow)));
-    d.body = q.children.slice(0, PARTS.length); q.rotors = ducts.map((p, i) => { const r = new THREE.Mesh(g.rotor, hullMat), k = new THREE.Mesh(disc, discMat); r.position.set(...p); k.position.set(p[0], p[1] + .012, p[2]); k.renderOrder = 2; q.add(r, k); return r; });
-  }
-  // one set of loose pieces per drone that can be falling at once
-  for (let i = 0; i < 4; i++) for (const n of PARTS) { g[n].computeBoundingBox(); const c = g[n].boundingBox.getCenter(V()), heat = { value: 0 }, w = new THREE.Group(), q = new THREE.Mesh(g[n], painted({ base, orm, normal }, { heat })); q.position.copy(c).negate(); w.add(q); w.visible = false; w.scale.setScalar(SIZE); Object.assign(w, { heat, home: c, v: V(), spin: V(), part: n, big: SIZE }); stage.add(w); pieces.push(w); }
+// ---- the drone: painted hull, four fans, a sensor eye and lit emitters. wrecks.js draws it, and has what is left of it.
+const MAX = 6, SIZE = 1.18, back4 = new THREE.Quaternion(), arm_ = V();
+class Scout extends Foe { half = V(.95, .4, .78); skin = 0; die(big) { kill(this, big); } quit() { this.hp = 0; this.blow = { at: this.pos.clone().add(r3(.6)), dir: V(0, -1, 0), part: '' }; kill(this, .99); this.blow = null; } frozen(down, dt) { super.frozen(down, dt); const m = this.mesh; m.eye.c.value.setRGB(.05, .16, .24); m.glow.c.value.setRGB(.02, .07, .11); shade(m.position, .62); }
+  // A push where it was hit tips it over, and it has to find its balance again.
+  tip = V(); tipV = V(); tilt(way, k, at = null) { if (at) arm_.copy(at).sub(this.pos); else arm_.set(0, .4, 0); this.tipV.addScaledVector(arm_.cross(way).applyQuaternion(back4.copy(this.mesh.quaternion).invert()), k); }
+  push(way, k) { this.mind?.v.addScaledVector(way, k); this.thrown = .5; this.tilt(way, k * 1.4); }
+  hurt(damage, at, part) { const b = this.blow, k = Math.min(2.5, damage / 25); if (b && part !== 'blast') { this.mind?.v.addScaledVector(b.dir, 1.1 * k); this.tilt(b.dir, 15 * k, b.at); } return super.hurt(damage); }
 }
-// Loose pieces for other machines. look: makes their material from { heat }.
-const spares = []; let spareAt = 0;
-export function addPieces(n, look, geometry) { for (let i = 0; i < n; i++) { const heat = { value: 0 }, w = new THREE.Group(), q = new THREE.Mesh(geometry, look({ heat })); w.add(q); w.visible = false; Object.assign(w, { heat, v: V(), spin: V(), part: '', big: 1 }); stage.add(w); pieces.push(w); spares.push(w); } }
-// Throws a part of something away from it, glowing and smoking. m: where that part was.
-export function fling(geometry, m, v, spin, life) { const w = spares[spareAt++ % spares.length], q = w.children[0]; if (!geometry.boundingBox) geometry.computeBoundingBox(); geometry.boundingBox.getCenter(p); q.geometry = geometry; q.position.copy(p).negate(); m.decompose(w.position, w.quaternion, s); w.big = s.x; w.position.copy(p.applyMatrix4(m)); w.v.copy(v); w.spin.copy(spin); w.left = w.life = life; w.smoke = 0; w.visible = true; }
+export const drones = Array.from({ length: MAX }, () => new Scout());
+const discMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uTime: { value: 0 } }, vertexShader: 'varying vec2 v; void main() { v = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.); }',
+  fragmentShader: 'varying vec2 v; uniform float uTime; void main() { float r = length(v), a = atan(v.y, v.x); if (r > 1.) discard; float b = pow(.5 + .5 * cos(a * 5. + uTime * 47. + r * 1.3), 5.) * .5 + .32; gl_FragColor = vec4(vec3(.02, .022, .025) + .05 * smoothstep(.8, 1., r), b * smoothstep(.12, .3, r) * .62); }' });
+export async function load() {
+  const [m, base, orm, normal] = await Promise.all([model('drone-2.bin'), picture('drone_base', { color: true }), picture('drone_orm'), picture('drone_normal')]), g = m.parts; wrecks.load(g, { base, orm, normal }, m.info.ducts, new THREE.CircleGeometry(.245, 40).rotateX(-Math.PI / 2), discMat, SIZE);
+  // Each has a place and a turn of its own to be drawn with, and the colours of its eye and its lights.
+  for (const d of drones) { const q = d.mesh = new THREE.Object3D(), lit = (...c) => ({ c: { value: new THREE.Color(...c) } }); q.scale.setScalar(SIZE); q.visible = false; q.turn = 0; q.eye = lit(1, .1, .02); q.glow = lit(1, .2, .03); d.body = wrecks.PARTS.map(n => ({ geometry: g[n], matrixWorld: q.matrixWorld })); }
+}
 const boltGeo = new THREE.CapsuleGeometry(.028, .5, 6, 12).rotateX(Math.PI / 2), boltMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(16, 5.5, 2.2) });
 const bolts = Array.from({ length: 12 }, () => { const m = new THREE.Mesh(boltGeo, boltMat); m.visible = false; stage.add(m); return m; });
 const boomLight = new THREE.PointLight(0xff8a3a, 0, 40, 1.5), boltLight = new THREE.PointLight(0xff4a20, 0, 14, 1.8); stage.add(boomLight, boltLight); let boom = 0; const booms = [];
@@ -74,13 +72,13 @@ const ahead = V(); export const yaw = () => { ahead.set(0, 0, -1).applyQuaternio
 export const yawTo = p => Math.atan2(-p.x, -p.z);
 
 export function reset() {
-  for (const f of foes) { f.alive = f.hot = false; f.doomed = 0; f.gone(); } for (const b of bolts) b.visible = false; for (const p of pieces) p.visible = false; for (const n of nades) n.visible = false; booms.length = rays.length = flashes.length = 0; missiles.length = 0; boom = 0; clearEffects(); clearMarks(); cold.clear();
+  for (const f of foes) { f.alive = f.hot = false; f.doomed = 0; f.gone(); } for (const b of bolts) b.visible = false; wrecks.clear(); for (const n of nades) n.visible = false; booms.length = rays.length = flashes.length = 0; missiles.length = 0; boom = 0; clearEffects(); clearMarks(); cold.clear();
 }
 export const count = kind => foes.reduce((n, f) => n + (f.alive && !f.doomed && (!kind || f.kind === kind) ? 1 : 0), 0);
 // Takes a drone out of store. Where it comes from, how it flies and when it shoots is up to foes.js.
 export function spawn(fireEvery, hp) {
   const d = drones.find(q => !q.alive); if (!d) return null; cold.warm(d);
-  Object.assign(d, { alive: true, doomed: 0, hp, full: hp, phase: rand(0, 6), speed: rand(.7, 1.3), fireEvery, fireIn: 3, charge: 0, sore: 0, leak: 0, kickX: 0, kickZ: 0 }); d.mesh.visible = true; return d;
+  Object.assign(d, { alive: true, doomed: 0, hp, full: hp, phase: rand(0, 6), speed: rand(.7, 1.3), fireEvery, fireIn: 3, charge: 0, sore: 0, leak: 0, thrown: 0, falls: false }); d.tip.set(0, 0, 0); d.tipV.set(0, 0, 0); d.mesh.visible = true; return d;
 }
 
 // A shot at the player. eye: where it leaves the machine, for the flash.
@@ -91,12 +89,10 @@ export function bolt(pos, eye, speed = 8.5, what = 'bolt') {
 
 // ---- explosions
 export const r3 = s => V(rand(-s, s), rand(-s, s), rand(-s, s));
-export function explode(pos, big = 1, from = null, light = 1) {
+export function explode(pos, big = 1, light = 1) {
   booms.push({ pos: pos.clone(), t: 0, big, light }); if (booms.length > 3) booms.shift(); wave(pos, big);
   fireball(pos, 1.75 * big, { v: V(0, .25, 0) }); flare({ pos, size: 3 * big, life: .13, color: [2.6, 1.7, .85] }); flare({ pos, size: 4.6 * big, kind: 1, life: .2, color: [1.6, .8, .3] }); flare({ pos, size: .5 * big, grow: 6, kind: 2, life: .3, color: [.4, .2, .08], ease: 2 });
   sparks(pos, calm ? 14 : 46, 8.5 * big, { fall: 6.5, drag: 1.5, long: .035, wide: .009, color: [9, 3.6, .8], push: V(0, 1.2, 0) }); sparks(pos, 10, 3.2, { fall: 4, drag: .8, life: 1.3, wide: .013, long: .02, color: [6, 1.8, .3], push: V(0, 1.5, 0) });
-  if (!from) return; from.mesh.updateMatrixWorld();
-  for (const n of PARTS) { const w = pieces[pieceAt++ % pieces.length]; if (w.part !== n) continue; w.position.copy(w.home).applyMatrix4(from.mesh.matrixWorld); w.quaternion.copy(from.mesh.quaternion); const out = w.position.clone().sub(pos); if (out.lengthSq() < .01) out.copy(r3(.2)); w.v.copy(out.normalize().multiplyScalar(n === 'body' ? .7 : rand(2.4, 4.4))).add(V(rand(-.5, .5), rand(.9, 2.2), rand(-.5, .5))); w.spin.set(rand(-9, 9), rand(-7, 7), rand(-9, 9)).multiplyScalar(n === 'body' ? .35 : 1); w.left = w.life = rand(3.6, 5); w.smoke = 0; w.visible = true; }
 }
 // Something goes off right in front of the player: sparks and smoke, without a fireball in the face.
 export function smack(pos, big = 1) { flare({ pos, size: .8 * big, life: .15, color: [5, 1.9, .5] }); flare({ pos, size: 1.5 * big, kind: 1, life: .12, color: [3, 1.2, .35] }); sparks(pos, calm ? 8 : 26, 6, { life: rand(.3, .6), fall: 5, color: [8, 3.4, .8], wide: .006 }); for (let i = 0; i < 4; i++) puff(pos, rand(.4, .7) * big, { v: r3(.7), life: rand(.5, .9), alpha: .5, ember: 1.2, tint: [.2, .185, .17], from: .4 }); }
@@ -170,7 +166,7 @@ export function hit(target, damage, dir = null, quiet = false) {
 function popBolt(b) { b.visible = false; flare({ pos: b.position, size: 1.1, life: .2, color: [9, 2.6, .8] }); flare({ pos: b.position, size: .2, grow: 5, kind: 2, life: .25, color: [3, .9, .3] }); sparks(b.position, 16, 4.5, { color: [8, 2, .5] }); }
 // Everything a blast at `pos` reaches. Returns those it destroyed.
 export function blast(pos, wide, damage) {
-  const dead = []; dead.touched = 0; for (const b of bolts) if (b.visible && b.position.distanceTo(pos) < wide) { popBolt(b); dead.touched++; } for (const f of foes) { if (!f.alive || f.doomed) continue; const d = f.pos.distanceTo(pos) - f.r * .7; if (d >= wide) continue; dead.touched++; if (harm(f, damage * Math.min(1, 1.25 - Math.max(0, d) / wide), pos, 'blast', q.copy(f.pos).sub(pos).normalize())) dead.push(f); } return dead;
+  const dead = []; dead.touched = 0; for (const b of bolts) if (b.visible && b.position.distanceTo(pos) < wide) { popBolt(b); dead.touched++; } for (const f of foes) { if (!f.alive || f.doomed) continue; const d = f.pos.distanceTo(pos) - f.r * .7; if (d >= wide) continue; dead.touched++; if (harm(f, damage * Math.min(1, 1.25 - Math.max(0, d) / wide), pos, 'blast', q.copy(f.pos).sub(pos).normalize())) dead.push(f); } jolt(pos, wide * 1.35, 5.5); return dead;
 }
 // ---- grenades: they fly to where the crosshair was, bounce off the real room where its shape is known, and go off beside
 // whatever they reach, or when their time is up
@@ -187,13 +183,22 @@ function fly(n, dt, events) {
     for (const f of foes) if (f.alive && !f.doomed) { const d = at.distanceTo(f.pos) - f.r; if (d < .22 || (d < n.arm.wide * .5 * further() && q.copy(f.pos).sub(at).dot(n.v) < 0)) { goOff(n, events); return; } }      // touching it, or just past it
     if (!shape.on) { if (l > 9) { goOff(n, events); return; } continue; }
     if (opening(q.copy(at).divideScalar(l || 1))) { if (l > 36) { goOff(n, events); return; } continue; }
-    if (bounce(at, .07, n0)) { const into = n.v.dot(n0); if (into < 0) { n.v.addScaledVector(n0, -into * 1.48).multiplyScalar(.7); n.spin.set(rand(-16, 16), rand(-16, 16), rand(-9, 9)); if (into < -.9) { events.clank(at, -into); sparks(at, 4, 2.2, { life: .25, color: [7, 3.4, 1], push: n0.clone() }); } } }
+    if (bounce(at, .07, n0)) { const into = n.v.dot(n0); if (into < 0) { const made = madeOf(q.copy(at).normalize()), [gives, holds] = bounces(made); n.v.addScaledVector(n0, -into); n.v.multiplyScalar(1 - .5 * holds).addScaledVector(n0, -into * (gives + .12)); n.spin.set(rand(-16, 16), rand(-16, 16), rand(-9, 9)).multiplyScalar(made === 'soft' ? .2 : 1); if (into < -.9) { if (made === 'soft' || made === 'cloth') events.muffled?.(at); else events.clank(at, -into); sparks(at, 4, 2.2, { life: .25, color: [7, 3.4, 1], push: n0.clone() }); } } }
   }
   if (n.t > n.arm.fuse) { goOff(n, events); return; }
   n.rotateX(n.spin.x * dt); n.rotateY(n.spin.y * dt); n.rotateZ(n.spin.z * dt); n.blink += dt * (3 + n.t * 9); if (n.blink % 1 < .5) flare({ pos: n.position, size: .34, once: true, hold: true, color: [3.4, 1.1, .12] }); n.trail -= dt;
   if (n.trail < 0) { n.trail = .022; puff(n.position, .17, { v: V(0, .15, 0), life: rand(.5, .8), alpha: .36, ember: n.t < .12 ? 1.4 : 0, tint: [.5, .49, .47], from: .45 }); }
 }
-function kill(d, big = 1) { d.alive = false; d.mesh.position.copy(d.pos); d.mesh.visible = false; explode(d.pos, big, d); }
+// A drone that is done for. Mostly it loses an arm and falls, and goes off where it crashes; after a blast, or much more than it can take, it
+// goes off at once. Once in a while that happens anyway.
+const SUDDEN = .25, MUCH = 45; let say_ = {};
+function kill(d, big = 1) {
+  const b = d.blow, at = d.mesh.matrixWorld; d.mesh.updateMatrixWorld(); d.falls = !!b && b.part !== 'blast' && big <= 1 && d.hp > -MUCH && !force.kills && (big < 1 || Math.random() > SUDDEN); d.alive = d.mesh.visible = false;
+  if (!d.falls) { explode(d.pos, big); wrecks.apart(at, wrecks.WHOLE, b?.dir, d.mind?.v, big); jolt(d.pos, 1.1 * unit(), 2.5 * big); return; }
+  const o = wrecks.shotDown(at, b, d.mind?.v ?? V()); fireball(b.at, .62, { v: V(0, .2, 0) }); flare({ pos: b.at, size: 1.5, life: .11, color: [5, 2.6, .9] }); flare({ pos: b.at, size: 2.4, kind: 1, life: .14, color: [3, 1.3, .4] }); sparks(b.at, calm ? 10 : 26, 6.5, { fall: 7, drag: 1.4, life: rand(.4, .7), color: [9, 4.2, 1.1], push: b.dir.clone().multiplyScalar(1.5) }); say_.falling?.(o.p);
+}
+// Where one comes down: it goes off there, blackens what it hits, and throws about what is near.
+const crashed = { clank: (at, hard) => say_.clank?.(at, hard), crash(at, hard) { const l = at.length(); if (l < 1.8) at.setLength(1.8); explode(at, .8); if (hard > 0) scorch(at); jolt(at, 1.1 * unit(), 2.5); say_.crash?.(at, hard); } };
 // The airstrike: a missile comes down on every one of them. `landed` runs as each one hits, with the one it came for and whether a large one is done for.
 const missiles = [];
 export function airstrike(landed) {
@@ -205,7 +210,8 @@ export function airstrike(landed) {
 const n0 = V(); export let landed = 'plain';
 export function impact(onPerson, dist = 4.2, dir = null, small = 1, heat = 0) {
   setRay(dir); aimRay.at(dist, p); if (onPerson) { flare({ pos: p, size: .16 * dist, life: .12, kind: 1, turn: rand(0, 3), color: [7, 2.4, .5] }); flare({ pos: p, size: .018 * dist, grow: 4, kind: 2, life: .22, color: [4, 1.1, .15] }); sparks(p, 9, 3, { life: rand(.2, .45), fall: 3, color: [7, 2, .3], push: p.clone().normalize().multiplyScalar(-1.2) }); return p; }
-  const d = aimRay.direction, k = shape.on ? Math.sqrt(dist / 4.2) : 1; landed = madeOf(d); if (landed === 'alive') { flare({ pos: p, size: .5 * k, life: .25, color: [1.2, .9, .5] }); return p; }      // a cat or a dog: nothing happens to it
+  const d = aimRay.direction, k = shape.on ? Math.sqrt(dist / 4.2) : 1, loose = shape.on ? poke(d, dist, 1.5 + 1.1 * small, q) : null; if (loose) { landed = loose.made; p.copy(q); n0.copy(d).negate(); if (landed === 'metal') { sparks(p, calm ? 5 : 12, 4.5, { life: rand(.2, .45), fall: 6, color: [9, 4.6, 1.4], push: n0.clone().multiplyScalar(1.4) }); flare({ pos: p, size: .5, kind: 1, life: .08, turn: rand(0, 3), color: [6, 3.4, 1.4] }); } else if (landed === 'ice') splinter(p, n0.clone()); else burst(landed, p, n0, k, small * .7); return p; }
+  landed = madeOf(d); if (landed === 'alive') { flare({ pos: p, size: .5 * k, life: .25, color: [1.2, .9, .5] }); return p; }      // a cat or a dog: nothing happens to it
   // Stuffing swells out towards the player.
   if (shape.on) { facing(d, n0); if (landed === 'soft') n0.addScaledVector(d, -.9).normalize(); } else guess(landed, d); burst(landed, p, n0, k, small); if (landed !== 'leaves') mark(landed, p, n0, small, heat, madeOf.lying);
   return p;
@@ -223,8 +229,8 @@ export function scorch(at) {
 const eye = V();
 // One drone: it goes where its mind says, and shoots.
 function pilot(d, dt, t, events) {
-  const m = d.mesh, worn = 1 - d.hp / d.full; d.kickX *= Math.exp(-dt * 6); d.kickZ *= Math.exp(-dt * 6); d.sore = Math.max(0, d.sore - dt * 7); const calmDown = !d.brain(d, dt, t); m.position.copy(d.pos); m.position.y += Math.sin(t * 2.3 + d.phase) * .06; m.lookAt(0, -.1, 0); m.rotateX(.14 + Math.sin(t * 1.7 + d.phase) * .05 + d.kickX + d.lean.y); m.rotateZ(d.lean.x + d.kickZ + worn * Math.sin(t * 13 + d.phase) * .05); shade(m.position, .62);
-  m.rotors.forEach((r, i) => { r.rotation.y = (i % 3 ? 1 : -1) * t * (31 + i * 2.3); });
+  const m = d.mesh, worn = 1 - d.hp / d.full; const h = Math.min(dt, .04); d.thrown -= dt; d.tipV.addScaledVector(d.tip, -95 * h).multiplyScalar(Math.exp(-h * 7.5)); d.tip.addScaledVector(d.tipV, h); if (d.tip.lengthSq() > 1.7) { d.tip.setLength(1.3); d.tipV.multiplyScalar(.4); } d.sore = Math.max(0, d.sore - dt * 7); const calmDown = !d.brain(d, dt, t); m.position.copy(d.pos); m.position.y += Math.sin(t * 2.3 + d.phase) * .06; m.lookAt(0, -.1, 0); m.rotateX(.14 + Math.sin(t * 1.7 + d.phase) * .05 + d.tip.x + d.lean.y); m.rotateY(d.tip.y); m.rotateZ(d.lean.x + d.tip.z + worn * Math.sin(t * 13 + d.phase) * .05); shade(m.position, .62);
+  m.turn = t * 31;
   if (!calmDown && !d.doomed) d.fireIn -= dt; d.hot = !!d.charge;
   if (d.fireIn < 1 && !d.charge) { d.charge = 1; events.charge(d.pos); }      // the eye flares for a second: time to shoot it first
   const c = d.charge ? 1 - Math.max(0, d.fireIn) : 0, pulse = .75 + .25 * Math.sin(t * 5 + d.phase) + c * Math.random() * .4;
@@ -232,7 +238,7 @@ function pilot(d, dt, t, events) {
   m.updateMatrixWorld(); eye.set(0, -.035, .6).applyMatrix4(m.matrixWorld); flare({ pos: eye, size: .3 + c * c * .5, once: true, hold: true, color: [.7 + c * 1.5, .07 + c * .24, .01 + c * .04] }); if (c > .1) flare({ pos: eye, size: .6 + c * 1.3, kind: 1, once: true, hold: true, turn: t * .7, color: [2.2 * c, .42 * c, .08 * c] });
   if (worn > .3) { d.leak -= dt; if (d.leak < 0) { d.leak = worn > .6 ? .055 : .11; q.copy(m.position).add(r3(.12)); puff(q, rand(.3, .46), { v: V(rand(-.15, .15), rand(.3, .6), rand(-.1, .1)), life: rand(.7, 1.1), alpha: .55, ember: worn > .6 ? .8 : 0, tint: [.11, .105, .1], from: .4 }); if (worn > .6 && Math.random() < .4) sparks(q, 3, 2.4, { color: [6, 5, 4.4], life: .3 }); } }
   if (d.fireIn <= 0) {
-    d.fireIn = d.fireEvery * rand(.8, 1.2) + 1; d.charge = 0; d.kickX -= .3;
+    d.fireIn = d.fireEvery * rand(.8, 1.2) + 1; d.charge = 0; d.tipV.x -= 4.5;
     if (bolt(m.position, eye)) events.fire(d.pos);
   }
 }
@@ -248,7 +254,7 @@ function incomingShots(dt, events) {
 }
 // events, with where they happen: { charge(place), fire(place), near(place), struck(yaw) }
 export function step(dt, t, events) {
-  discMat.uniforms.uTime.value = t % 100;
+  say_ = events; discMat.uniforms.uTime.value = t % 100;
   cold.listen(events); for (const f of foes) if (f.alive && f.step) { const k = cold.tempo(f, dt); if (k) f.step(dt * k, t - f.lag, events); else f.still(dt, t, events); } for (const move of others) move(dt, t, events);
   for (const d of drones) if (d.alive && d.mesh) { const k = cold.tempo(d, dt); if (k) pilot(d, dt * k, t - d.lag, events); else d.still(dt, t, events); }
   incomingShots(dt, events);
@@ -260,10 +266,7 @@ export function step(dt, t, events) {
     for (let j = 0; j < 3; j++) { s.copy(m.was).lerp(q, j / 3); puff(s, .5, { life: rand(.6, 1), alpha: .55, ember: 1.2, tint: [.4, .38, .36], from: .35 }); } spark({ pos: q, v: q.clone().sub(m.was).divideScalar(Math.max(dt, .004)).multiplyScalar(.3), life: .12, fall: 0, long: .09, wide: .03, color: [12, 7, 3] }); m.was.copy(q);
     if (k >= 1) { let dead = false; missiles.splice(i, 1); if (d.alive) { if (d.doomed) { if (d.iced > 0) crumble(d); else { if (d.struck) explode(m.b, 1.1); d.die(1.3); } } else { explode(m.b, 1.3); dead = d.hurt(400, m.b, 'blast'); } } m.landed?.(d, dead); }
   }
-  for (const w of pieces) if (w.visible) {
-    w.v.y -= 6.5 * dt; w.v.multiplyScalar(Math.exp(-dt * .35)); w.position.addScaledVector(w.v, dt); keepOff(w.position, w.v, 1.6); if (shape.on && bounce(w.position, .1, n0)) { const into = w.v.dot(n0); if (into < 0) { if (into < -1.5) sparks(w.position, 5, 2.4, { life: .3, color: [7, 3.4, 1], push: n0.clone() }); w.v.addScaledVector(n0, -into * 1.35).multiplyScalar(.62); w.spin.multiplyScalar(.55); } } w.rotateX(w.spin.x * dt); w.rotateY(w.spin.y * dt); w.rotateZ(w.spin.z * dt); w.left -= dt; const k = w.left / w.life; w.heat.value = Math.max(0, k * 1.5 - .55); w.smoke -= dt;
-    if (w.smoke < 0 && k > .25) { w.smoke = .045; puff(w.position, rand(.26, .42), { v: V(0, .25, 0), life: rand(.6, 1), alpha: .6, ember: Math.max(0, k * 2 - 1) * 1.6, tint: [.13, .12, .115], from: .5 }); if (k > .55) flare({ pos: w.position, size: .42 * k, life: .09, color: [1.6 * k, .42 * k, .06 * k] }); } w.scale.setScalar(w.big * Math.min(1, k * 5)); if (w.left < 0) w.visible = false;
-  }
+  wrecks.step(dt, crashed); wrecks.begin(); for (const d of drones) if (d.alive && d.mesh) wrecks.show(d); wrecks.draw(); wrecks.end();
   // light from the explosions, on drones, gun and the room itself
   boomLight.intensity = 0; let bright = 0;
   for (let i = booms.length; i--;) { const b = booms[i]; b.t += dt; const k = (b.t < .05 ? 1.25 : Math.exp(-(b.t - .05) * 6.2) * (.85 + Math.random() * .3)) * b.big; if (b.t > .9) { booms.splice(i, 1); continue; } if (shape.on) glow(b.pos, Math.min(2, 1.8 * k) * b.light, 1, .52, .2); else { onScreen(b.pos, s); if (s.z > 0) lamp(s.x, s.y, .6, 1.5 * k, 1, .56, .24); else lamp(s.x > .5 ? 1.2 : -.2, .5, 1, .8 * k, 1, .54, .22); } if (k > bright) { bright = k; boomLight.position.copy(b.pos); boomLight.intensity = 26 * k; } }
@@ -272,8 +275,7 @@ export function step(dt, t, events) {
 export const blastGlow = () => boom;
 // Shows one of everything for a single picture while the game loads, so the phone has it all prepared and nothing stutters the first time.
 export function rehearse(on) {
-  for (const m of [...drones.map(d => d.mesh), ...pieces, ...bolts, ...nades]) { m.visible = on; m.position.set(0, 0, -6); } for (const w of pieces) w.heat.value = on ? 1 : 0;
-  if (!on) { reset(); return; } explode(V(0, 0, -6)); mark('wall', V(0, 0, -4), V(0, 0, 1)); burst('soft', V(0, 0, -4), V(0, 0, 1)); stepMarks(.02); tracer(V(0, 0, -1), V(0, 0, -5), 95); puff(V(0, 0, -5), 1); beam(V(.3, -.3, -1), V(0, 0, -6)); boomLight.intensity = boltLight.intensity = 1; stepEffects(.02);
+  for (const m of [...bolts, ...nades]) { m.visible = on; m.position.set(0, 0, -6); } if (!on) { reset(); return; } wrecks.rehearse(); explode(V(0, 0, -6)); mark('wall', V(0, 0, -4), V(0, 0, 1)); burst('soft', V(0, 0, -4), V(0, 0, 1)); stepMarks(.02); tracer(V(0, 0, -1), V(0, 0, -5), 95); puff(V(0, 0, -5), 1); beam(V(.3, -.3, -1), V(0, 0, -6)); boomLight.intensity = boltLight.intensity = 1; stepEffects(.02);
 }
 // The same for what is only seen in a room that has been measured.
 export function rehearseRoom() { const at = V(0, 0, -4), n = V(0, 0, 1); mark('wall', at, n); blacken(at, n, .5); rime(at, n, .5); burst('soft', at, n); arc(V(-.3, -.3, -1), at); cold.rehearse(true); explode(V(0, 0, -6)); stepMarks(.02); stepEffects(.02); }
@@ -299,5 +301,5 @@ export const bearing = a => wrap(yaw() - a);
 const inBox = (pos, r, x0, y0, x1, y1, dist) => { if (pos.length() < dist) return false; onScreen(pos, s); if (s.z < 0) return false; const m = r / s.z / view.y / 2; return s.x > x0 - m / lens.aspect && s.x < x1 + m / lens.aspect && s.y > y0 - m && s.y < y1 + m; };
 export function behind(x0, y0, x1, y1, dist) {
   for (const d of foes) if (d.alive && inBox(d.pos, d.size, x0, y0, x1, y1, dist)) return true; for (const b of booms) if (inBox(b.pos, 1.7, x0, y0, x1, y1, dist)) return true;
-  for (const b of bolts) if (b.visible && inBox(b.position, .4, x0, y0, x1, y1, dist)) return true; for (const w of pieces) if (w.visible && inBox(w.position, .5, x0, y0, x1, y1, dist)) return true; return marksBehind(x0, y0, x1, y1, dist);
+  for (const b of bolts) if (b.visible && inBox(b.position, .4, x0, y0, x1, y1, dist)) return true; for (const o of wrecks.parts) if (o.mask && (o.awake || o.age < 4) && inBox(o.p, .5, x0, y0, x1, y1, dist)) return true; return marksBehind(x0, y0, x1, y1, dist);
 }

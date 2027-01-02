@@ -4,9 +4,10 @@
 import * as THREE from './vendor/three.module.js';
 import { stage, painted, picture, light, calm, room, ROOM_GLSL } from './scene.js';
 import { holes, glow, wave, spot as wallColor, onScreen, view } from './film.js';
-import { shape, toward, reach, panel, askew, isKnown, bounce } from './shape.js';
+import { shape, toward, reach, panel, askew, isKnown } from './shape.js';
+import { body, sized, free, roll, among, holes as tellHoles, pace } from './bodies.js';
 import { fold } from './view.js';
-import { puff, spark, sparks, flare, fireball, rand, keepOff } from './effects.js';
+import { puff, spark, sparks, flare, fireball, rand } from './effects.js';
 import { breakAway } from './marks.js';
 import { madeOf } from './matter.js';
 
@@ -54,17 +55,17 @@ export const night = NIGHT.uniforms;
 const cityPlane = new THREE.PlaneGeometry(1, 1);
 
 // ---- bricks and lumps of plaster. They tumble in, bounce on the real floor and stay there.
-const BRICKS = 84, lumps = []; let bricks = null, brickAt = 0; const M = new THREE.Matrix4(), S = V();
+const BRICKS = 84, lumps = among([]); let bricks = null, brickAt = 0; const M = new THREE.Matrix4(), S = V();
 function brickShape() { const g = new THREE.BoxGeometry(.36, .115, .17, 3, 1, 2), p = g.attributes.position, seen = {}; for (let i = 0; i < p.count; i++) { const k = [p.getX(i), p.getY(i), p.getZ(i)].map(v => v.toFixed(3)).join(), o = seen[k] ??= [rand(-.022, .022), rand(-.016, .016), rand(-.022, .022)]; p.setXYZ(i, p.getX(i) + o[0], p.getY(i) + o[1], p.getZ(i) + o[2]); } const f = g.toNonIndexed(); f.computeVertexNormals(); return f; }
 export async function load() {
   [look.uCity.value, night.uNight.value] = await Promise.all([picture('city', { color: false }), picture('night', { color: false })]); holes.uCrack.value = crackPicture();
   bricks = new THREE.InstancedMesh(brickShape(), painted({}, { color: new THREE.Color(1, 1, 1), roughness: .94, metalness: 0, look: { uniforms: {}, pars: `varying vec3 vWall; float q3(vec3 p) { return fract(sin(dot(p, vec3(12.9, 78.2, 37.7))) * 43758.5); }
 float s3(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f); return mix(mix(mix(q3(i), q3(i + vec3(1., 0., 0.)), f.x), mix(q3(i + vec3(0., 1., 0.)), q3(i + vec3(1., 1., 0.)), f.x), f.y), mix(mix(q3(i + vec3(0., 0., 1.)), q3(i + vec3(1., 0., 1.)), f.x), mix(q3(i + vec3(0., 1., 1.)), q3(i + 1.), f.x), f.y), f.z); }`, code: '\ndiffuseColor.rgb *= .45 + .75 * s3(vWall * 24.) + .35 * s3(vWall * 70.);' } }), BRICKS); bricks.frustumCulled = false; bricks.instanceMatrix.setUsage(THREE.DynamicDrawUsage); const tone = new THREE.Color();
-  for (let i = 0; i < BRICKS; i++) { const white = i % 3 === 2; lumps.push({ on: false, awake: false, p: V(), v: V(), q: new THREE.Quaternion(), w: V(), size: white ? V(rand(.35, .8), rand(.25, .5), rand(.6, 1.2)) : V(rand(.45, 1), rand(.85, 1.1), rand(.8, 1.1)) }); bricks.setColorAt(i, white ? tone.setRGB(.5, .47, .42).multiplyScalar(rand(.75, 1.1)) : tone.setRGB(.36, .125, .075).multiplyScalar(rand(.65, 1.35))); }
+  for (let i = 0; i < BRICKS; i++) { const white = i % 3 === 2; const size = white ? V(rand(.35, .8), rand(.25, .5), rand(.6, 1.2)) : V(rand(.45, 1), rand(.85, 1.1), rand(.8, 1.1)); lumps.push(sized(body({ made: 'stone', size, spring: .8 }), size.x * .18, size.y * .0575, size.z * .085)); bricks.setColorAt(i, white ? tone.setRGB(.5, .47, .42).multiplyScalar(rand(.75, 1.1)) : tone.setRGB(.36, .125, .075).multiplyScalar(rand(.65, 1.35))); }
   bricks.visible = false; stage.add(bricks); for (let i = 0; i < MAX; i++) { const m = new THREE.Mesh(cityPlane, CITY); m.renderOrder = 905; m.visible = false; m.frustumCulled = false; stage.add(m); cities.push(m); }
 }
-const cities = [], tq = new THREE.Quaternion();
-export function clear() { for (const q of breaches) { if (q.rim) { stage.remove(q.rim); q.rim.geometry.dispose(); } q.city.visible = false; } breaches.length = 0; for (const l of lumps) l.on = l.awake = false; if (bricks) bricks.visible = false; holes.uHoleN.value = 0; }
+const cities = [];
+export function clear() { for (const q of breaches) { if (q.rim) { stage.remove(q.rim); q.rim.geometry.dispose(); } q.city.visible = false; } breaches.length = 0; for (const l of lumps) l.loose = l.awake = false; if (bricks) bricks.visible = false; holes.uHoleN.value = 0; }
 
 // ---- where a wall can break: somewhere flat, upright and near where it is wanted, and rather in a real wall than in a window, a TV or a
 // cupboard. There is always an answer, the best there is.
@@ -84,7 +85,7 @@ export function begin(at, R, events, then, time = 1.35, { rect = 0, night = fals
 }
 const inside = (q, k, out) => { const w = rand(0, 6.283), r = Math.sqrt(Math.random()) * q.R * k; return out.copy(q.pos).addScaledVector(q.side, Math.cos(w) * r).addScaledVector(q.high, Math.sin(w) * r); };
 const dust = () => [.17 + wallColor.r * .55, .16 + wallColor.g * .55, .15 + wallColor.b * .55];
-function toss(q, i, hard) { const l = lumps[brickAt++ % BRICKS]; inside(q, .85, l.p).addScaledVector(q.n, rand(-.25, .05)); a.copy(l.p).sub(q.pos); l.v.copy(q.n).multiplyScalar(rand(1.6, 5.4) * hard).addScaledVector(a, rand(.6, 2.2) * hard).add(b.set(rand(-.6, .6), rand(.2, 2.6) * hard, rand(-.6, .6))); l.w.set(rand(-9, 9), rand(-9, 9), rand(-9, 9)); l.q.setFromAxisAngle(b.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize(), rand(0, 3)); l.on = l.awake = true; l.age = l.knocks = 0; }
+function toss(q, i, hard) { const l = lumps[brickAt++ % BRICKS], k = pace(13); inside(q, .85, l.p).addScaledVector(q.n, rand(-.25, .05)); a.copy(l.p).sub(q.pos); l.v.copy(q.n).multiplyScalar(rand(1.6, 5.4) * hard).addScaledVector(a, rand(.6, 2.2) * hard).add(b.set(rand(-.6, .6), rand(.2, 2.6) * hard, rand(-.6, .6))); l.v.multiplyScalar(k); l.w.set(rand(-9, 9), rand(-9, 9), rand(-9, 9)).multiplyScalar(k); l.q.setFromAxisAngle(b.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).normalize(), rand(0, 3)); free(l); }
 // What is seen through it: far behind, facing the player.
 function outside(q) {
   const D = q.pos.length() + 16, turn = Math.atan2(q.pos.x, -q.pos.z), wide = Math.tan(23 * Math.PI / 180) * D * 2 * 2; toward(turn, q.night ? .1 : 0, q.city.position).multiplyScalar(D); q.city.lookAt(0, 0, 0); q.city.scale.set(wide * (Math.random() < .5 ? -1 : 1), wide * (q.night ? .75 : 1), 1); if (q.city.scale.x < 0) CITY.side = THREE.DoubleSide; q.city.material = q.night ? NIGHT : CITY; q.city.visible = true;
@@ -113,11 +114,10 @@ export function step(dt, t) {
       q.smoke -= dt; if (q.smoke < 0) { q.smoke = q.t < 5 ? .16 : .55; inside(q, .9, a).addScaledVector(q.high, q.R * .35).addScaledVector(q.n, -.1); puff(a, rand(.7, 1.2), { v: b.copy(q.n).multiplyScalar(rand(.1, .5)).add(c.set(0, rand(.25, .6), 0)).clone(), life: rand(1.6, 2.8), alpha: .3, ember: .5, tint: [.2, .18, .165], from: .4 }); inside(q, .9, a); spark({ pos: a, v: b.copy(q.n).multiplyScalar(rand(.2, 1)).add(c.set(rand(-.3, .3), rand(.2, .9), rand(-.3, .3))), life: rand(1, 2.2), fall: -.25, drag: .5, long: .025, wide: .006, color: [6, 1.8, .3] }); } } }
     holes.uHole.value[i].set(q.pos.x, q.pos.y, q.pos.z, q.R); holes.uHoleFace.value[i].set(q.n.x, q.n.y, q.n.z, q.seed); holes.uHoleForm.value[i].set(smooth(q.open), q.crack, q.heat, q.rect);
   });
-  if (!bricks?.visible) return; let moved = false;
+  if (!bricks?.visible) return; let moved = false; const slowly = pace(13);
   lumps.forEach((l, i) => {
-    if (l.awake) { moved = true; l.age += dt; l.v.y -= 13 * dt; l.p.addScaledVector(l.v, dt); const w = l.w.length(); if (w > .01) l.q.premultiply(tq.setFromAxisAngle(a.copy(l.w).divideScalar(w), w * dt));
-      keepOff(l.p, l.v, 1.3); if (l.age > .12 && bounce(l.p, .09, n0)) { const into = l.v.dot(n0); if (into < 0) { if (into < -2.2 && l.knocks++ < 2) breaches.at(-1)?.events.brick?.(l.p, -into); l.v.addScaledVector(n0, -into * 1.32).multiplyScalar(.66); l.w.multiplyScalar(.6).add(b.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(-into * .5)); } if (n0.y > .5 && l.v.lengthSq() < .5 || l.age > 7) l.awake = false; } }
-    M.compose(l.p, l.q, l.on ? l.size : S.set(0, 0, 0)); if (l.awake || !l.set || l.set !== l.on) { bricks.setMatrixAt(i, M); l.set = l.on; moved = true; }
+    const awake = l.awake; if (awake) { const hard = roll(l, dt) / slowly; if (hard > 2.2 && l.knocks++ < 3) { breaches.at(-1)?.events.brick?.(l.p, hard); if (hard > 4 && Math.random() < .35) puff(l.p, rand(.2, .4), { v: V(rand(-.3, .3), rand(.1, .3), rand(-.3, .3)), life: rand(.6, 1.2), alpha: .35, tint: dust() }); } if (l.lost > .5) l.loose = l.awake = false; }
+    if (awake || l.set !== l.loose) { bricks.setMatrixAt(i, M.compose(l.p, l.q, l.loose ? l.size : S.set(0, 0, 0))); l.set = l.loose; moved = true; }
   });
   if (moved) bricks.instanceMatrix.needsUpdate = true;
 }
@@ -126,3 +126,4 @@ export function through(d) { for (const q of breaches) { if (q.open < .5) contin
 // Is a hole behind this part of the screen, further away than `dist`? Then a person there has to be cut out.
 export function behind(x0, y0, x1, y1, dist) { for (const q of breaches) { if (q.pos.length() < dist) continue; onScreen(q.pos, a); if (a.z < 0) continue; const m = Math.max(q.R, q.rect) * 1.7 / a.z / view.y / 2; if (a.x > x0 - m && a.x < x1 + m && a.y > y0 - m && a.y < y1 + m) return true; } return false; }
 export function rehearse(on) { if (!bricks) return; if (on) { begin({ d: V(0, 0, -1), far: 5, n: V(0, 0, 1) }, .95, {}, null, .001); pane({ d: V(.3, 0, -1).normalize(), far: 5, n: V(0, 0, 1) }, .5, .5, {}); step(.02, 0); step(.02, 0); } else clear(); }
+tellHoles(through);

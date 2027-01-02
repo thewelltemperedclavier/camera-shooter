@@ -282,7 +282,7 @@ function down(f, skull = false) {
   if (f.kind === 'zombie') { g.drones++; if (skull) g.heads++; sfx.gone(f.pos); if (f.strong) { killed('brute', 'Brute down'); shake = Math.min(3, shake + 2); } else if (f.fire) killed('furnace', 'Furnace'); else killed(skull ? 'skull' : 'zombie', skull ? 'Headshot' : 'Zombie'); return; }
   if (f.kind === 'cloaker') { g.drones++; if (skull) g.heads++; sfx.gone(f.pos); if (f.strong) { killed('alpha', 'Alpha down'); shake = 4; } else killed('cloaker', skull ? 'Headshot' : 'Cloaker', skull ? 50 : 0); return; }
   if (f.kind === 'splitter') { g.drones++; sfx.gone(f.pos); sfx.boom(f.pos); shake = Math.min(3, shake + (f.small ? .8 : 1.8)); killed(f.small ? 'piece' : 'splitter', f.name); return; }
-  if (f.kind === 'heavy') return; if (f.kind === 'rocket') { g.score += PTS.rocket; score(); sfx.boom(f.pos); return; } g.drones++; killed(f.kind, f.name); sfx.gone(f.pos); sfx.boom(f.pos); shake = Math.min(3, shake + (f.kind === 'dart' ? .9 : 1.6));
+  if (f.kind === 'heavy') return; if (f.kind === 'rocket') { g.score += PTS.rocket; score(); sfx.boom(f.pos); return; } g.drones++; killed(f.kind, f.name); sfx.gone(f.pos); if (f.falls) { sfx.more.struck(f.pos, f.kind === 'dart'); shake = Math.min(3, shake + .7); return; } sfx.boom(f.pos); shake = Math.min(3, shake + (f.kind === 'dart' ? .9 : 1.6));
 }
 // Down, but not out: once a round, with the upgrade. The jolt that brings them back throws off whoever is near.
 function getUp() {
@@ -303,7 +303,7 @@ const events = {
     for (const p of eyes.people) if (p.hp > 0 && eyes.visible(p, now) && eyes.whereIs(p, way).multiplyScalar(howFar(p)).distanceTo(at) < a.wide) { p.hp -= 100; best = Math.max(best, 2); if (p.hp <= 0) { fell(p, now, false); best = 4; } } tell(best);
   },
   charge: sfx.charge, fire: sfx.fire, near: sfx.pass, ...sfx.more,
-  thump(at, n) { sfx.more.thump(at, n); shake = Math.min(2, shake + .5 + n * .3); }, breach(at, big) { sfx.more.breach(at, big); shake = big ? 4 : 3; }, down(at) { sfx.boom(at, true); shake = 4; }, pop(at) { sfx.boom(at); shake = Math.min(3, shake + .8); },
+  thump(at, n) { sfx.more.thump(at, n); shake = Math.min(2, shake + .5 + n * .3); }, breach(at, big) { sfx.more.breach(at, big); shake = big ? 4 : 3; }, down(at) { sfx.boom(at, true); shake = 4; }, pop(at) { sfx.boom(at); shake = Math.min(3, shake + .8); }, crash(at, hard, small) { sfx.more.crash(at, small); shake = Math.min(3, shake + (small ? .6 : 1.4)); },
   // the night with the dead
   wave(n, hard, word) { if (battle.state.level.rounds) call('Round ' + n, word, true); else say(hard ? 'Last wave' : 'Wave ' + n, 2200); sfx.more.wave(hard); },
   cleared(n) { const pts = battle.state.level.each * n; g.score += pts; score(); keepBest(); say(`Round ${n} survived`, 2200, '+' + num(pts)); sfx.more.survived(); }, torn(at, part) { sfx.more.torn(at, part); if (part !== 'head') { g.score += worth(PTS.limb); score(); } }, sunrise() { const pts = battle.state.level.dawn; g.score += pts; score(); keepBest(); won.set(g.level); call('Sunrise'); say('You made it through the night', 3000, '+' + num(pts)); sfx.more.sunrise(); }, rest: restUp,
@@ -315,7 +315,7 @@ const events = {
   thud(at, z) { sfx.more.thud(at, z.strong, z); if (z.strong) shake = Math.min(3, shake + 1.6); },
   // in the dark
   restored() { say('Power is back', 3000); sfx.more.restored(); g.beep = 5; },
-  bossDown() { g.drones++; killed('heavy', 'Gunship destroyed'); sfx.more.bossDown(foes.heavy.pos); for (const f of world.foes) if (f.alive && f !== foes.heavy) { f.die(1); sfx.gone(f.pos); } },
+  bossDown() { g.drones++; killed('heavy', 'Gunship destroyed'); sfx.more.bossDown(foes.heavy.pos); for (const f of world.foes) if (f.alive && f !== foes.heavy) { f.quit(); sfx.gone(f.pos); } },
   struck(yaw, what, share = 1) {
     if (!playing || battle.state.over || g.t < g.safe) return; const k = what === 'burst' ? .35 : what === 'core' || what === 'maul' || what === 'cleave' || what === 'furnace' ? 1.3 : 1; g.health -= (HURTS[what] ?? HURTS.bolt) * battle.state.force * share; g.hurtAt = g.t; health(); shake = Math.max(shake, 2.4 * k); hurt = Math.max(hurt, k); sfx.hurt(world.bearing(yaw), k); if (what === 'claw' || what === 'maul') sfx.more.claw(world.bearing(yaw)); if (what === 'blade' || what === 'cleave') sfx.more.slashed(world.bearing(yaw));
     hud.struck(world.bearing(yaw));

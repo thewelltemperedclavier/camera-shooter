@@ -2,10 +2,11 @@
 // ones that do the same; frozen and shattered, it doesn't. Its model comes from art-source/splitter. Places on the floor are in real metres,
 // see floor.js.
 import * as THREE from './vendor/three.module.js';
-import { stage, painted, picture, model, calm } from './scene.js';
+import { stage, painted, picture, model, calm, HOT } from './scene.js';
 import { Foe, others, yawTo, explode, smack } from './world.js';
 import * as cold from './cold.js';
 import { ground, way, thing, wall, floorAt } from './floor.js';
+import { body, sized, free, roll, among } from './bodies.js';
 import { shade, glow, wave } from './film.js';
 import { fold, inField } from './view.js';
 import { flare, puff, spark, sparks, rand } from './effects.js';
@@ -30,8 +31,8 @@ const jaws = [];      // for each of the three shells: where it is when closed, 
 function jaw(k, a, out) { out.makeRotationX(-(1 + 2 * k) * Math.PI / 3); if (k === 1) return out; const up = k ? -1 : 1, y = HINGE[0] * up, z = HINGE[1]; return out.premultiply(m.makeTranslation(0, -y, -z)).premultiply(m.makeRotationX(-a * up)).premultiply(m.makeTranslation(0, y, z)); }
 
 const MOST = 12, BITS = 9; let mesh = null, geo = null, tell = {}, bitAt = 0;
-const bits = Array.from({ length: BITS }, () => ({ left: 0, p: V(), v: V(), q: new THREE.Quaternion(), spin: V(), size: 1 }));      // shells of small ones that broke
-const HOT = { vertexShader: 'varying vec3 vN, vP, vC; void main() { vC = instanceColor; vec4 p = modelViewMatrix * instanceMatrix * vec4(position, 1.); vP = p.xyz; vN = normalMatrix * mat3(instanceMatrix) * normal; gl_Position = projectionMatrix * p; }', fragmentShader: 'varying vec3 vN, vP, vC; void main() { float f = max(0., dot(normalize(vN), normalize(-vP))); gl_FragColor = vec4(vC * (.35 + .9 * f * f), 1.); }' };
+const SHELL = V(0, 0, .1745), SMALL = { small: true };      // the middle of a shell, next to what it turns on
+const bits = among(Array.from({ length: BITS }, () => body({ left: 0, size: 1 })));      // shells of small ones that broke
 export async function load() {
   const [g, base, orm, normal] = await Promise.all([model('splitter.bin'), picture('splitter_base', { color: true }), picture('splitter_orm'), picture('splitter_normal')]); geo = g.parts; const maps = { base, orm, normal };
   const many = (geometry, material, n) => { const i = new THREE.InstancedMesh(geometry, material, n); i.instanceMatrix.setUsage(THREE.DynamicDrawUsage); i.frustumCulled = false; i.count = 0; i.visible = false; stage.add(i); return i; }, frost = (i, n) => { i.geometry.setAttribute('cold', i.cold = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4)); i.cold.setUsage(THREE.DynamicDrawUsage); return i; };
@@ -67,9 +68,9 @@ export class Splitter extends Foe {
   }
   // A big one bursts into small ones, a small one into its shells.
   die(big) {
-    if (!this.alive) return; const at = this.pos.clone(), U = ground.unit, l = this.far || 1, { x, y, z, small, full } = this; for (let k = 0; k < 3 && small && !(calm && k); k++) { const b = bits[bitAt++ % BITS]; this.shell(k, m2).decompose(b.p, b.q, s); p.set(0, 0, .25).applyMatrix4(m2); b.v.copy(p).sub(at).normalize().multiplyScalar(U * rand(.9, 1.7)); b.v.y += U * rand(.6, 1.3); b.spin.set(rand(-12, 12), rand(-6, 6), rand(-6, 6)); b.size = s.x; b.left = b.life = rand(2.2, 3.2); b.low = this.pos.y - this.R * U; }
-    this.gone(); explode(at, (small ? .13 : .2) * U * big); if (small || this.doomed) return; tell.split?.(at); wave(at, .9); let free = 0; const from = rand(-.4, .4);
-    for (const o of all) if (!o.alive && free < RULES.parts) { const a = Math.atan2(x, z) + from + (free - 1) * 1.45 + (free === 1 ? 0 : 0), v = rand(1.3, 2.1); o.start({ small: true, hp: full * .3, x: x + Math.sin(a) * .12, y: Math.max(y, .05) + .1, z: z + Math.cos(a) * .12, vx: Math.sin(a) * v, vy: rand(2.3, 3.1), vz: Math.cos(a) * v, turn: a, act: 'bounce', until: 1.1 + free * .7 }); free++; }
+    if (!this.alive) return; const at = this.pos.clone(), U = ground.unit, l = this.far || 1, { x, y, z, small, full } = this; for (let k = 0; k < 3 && small && !(calm && k); k++) { const b = bits[bitAt++ % BITS]; this.shell(k, m2).decompose(b.p, b.q, s); b.p.copy(SHELL).applyMatrix4(m2); b.v.copy(b.p).sub(at).normalize().multiplyScalar(U * rand(1, 2)); b.v.y += U * rand(.7, 1.5); b.w.set(rand(-14, 14), rand(-7, 7), rand(-7, 7)); b.size = s.x; b.left = b.life = rand(2.6, 3.8); free(sized(b, .2 * s.x, .2 * s.x, .1 * s.x)); }
+    this.gone(); explode(at, (small ? .13 : .2) * U * big); if (small || this.doomed) return; tell.split?.(at); wave(at, .9); let made = 0; const from = rand(-.4, .4);
+    for (const o of all) if (!o.alive && made < RULES.parts) { const a = Math.atan2(x, z) + from + (made - 1) * 1.45, v = rand(1.3, 2.1); o.start({ small: true, hp: full * .3, x: x + Math.sin(a) * .12, y: Math.max(y, .05) + .1, z: z + Math.cos(a) * .12, vx: Math.sin(a) * v, vy: rand(2.3, 3.1), vz: Math.cos(a) * v, turn: a, act: 'bounce', until: 1.1 + made * .7 }); made++; }
   }
 
   // ---- what it does
@@ -139,7 +140,7 @@ const m2 = new M4(); export const all = Array.from({ length: MOST }, () => new S
 function gather(dt) {
   if (!mesh) return; const { shells, cores, hot } = mesh; let i = 0, n = 0; const put = (at, c) => { shells.setMatrixAt(n, at); shells.cold.setXYZW(n, c.x, c.y, c.z, c.w); n++; };
   for (const o of all) if (o.alive) { const c = o.chill.value; cores.setMatrixAt(i, o.mesh.matrixWorld); cores.cold.setXYZW(i, c.x, c.y, c.z, c.w); hot.setMatrixAt(i, o.mesh.matrixWorld); hot.instanceColor.setXYZ(i, o.heat.x, o.heat.y, o.heat.z); i++; for (let k = 0; k < 3; k++) put(o.shell(k, m2), c); }
-  const U = ground.unit; for (const b of bits) if (b.left > 0) { b.left -= dt; b.v.y -= 9.4 * U * .6 * dt; b.p.addScaledVector(b.v, dt); const low = b.low + .1 * U * RULES.small; if (b.p.y < low && b.v.y < 0) { b.p.y = low; b.v.y *= -.35; b.v.x *= .6; b.v.z *= .6; b.spin.multiplyScalar(.5); } b.q.multiply(q1.setFromAxisAngle(r.copy(b.spin).normalize(), b.spin.length() * dt)); put(m2.compose(b.p, b.q, s.setScalar(b.size * Math.min(1, b.left / .35))), WARM); }
+  const U = ground.unit; for (const b of bits) if (b.left > 0) { b.left -= dt; if (b.lost > .5) b.left = 0; if (b.left <= 0) { b.loose = b.awake = false; continue; } if (b.awake) { const hard = roll(b, dt) / U; if (hard > .8 && b.knocks++ < 3) tell.thunk?.(b.p, hard, SMALL); } const k = b.size * Math.min(1, b.left / .35); put(m2.compose(r.copy(SHELL).multiplyScalar(-k).applyQuaternion(b.q).add(b.p), b.q, s.setScalar(k)), WARM); }
   shells.count = n; cores.count = hot.count = i; shells.visible = n > 0; cores.visible = hot.visible = i > 0; if (n) shells.instanceMatrix.needsUpdate = shells.cold.needsUpdate = true; if (i) cores.instanceMatrix.needsUpdate = cores.cold.needsUpdate = hot.instanceMatrix.needsUpdate = hot.instanceColor.needsUpdate = true;
 }
 const WARM = { x: 0, y: 0, z: 9, w: 0 }; others.push(gather);
@@ -149,5 +150,5 @@ export function send(door, hp, small = false) {
   const o = all.find(f => !f.alive); if (!o) return null; const U = ground.unit, l = Math.hypot(door.n.x, door.n.z) || 1, nx = door.n.x / l, nz = door.n.z / l, y = Math.max(.02, (door.pos.y - ground.y) / U - .8 * .62); return o.start({ hp, small, door: { pos: door.pos, n: { x: nx, z: nz } }, act: 'come', x: door.pos.x / U - nx * 1.3, z: door.pos.z / U - nz * 1.3, y, vx: nx * 2.6, vz: nz * 2.6, turn: Math.atan2(nx, nz) });
 }
 export function spawn(o) { const f = all.find(x => !x.alive); return f ? f.start(o) : null; }      // for tests, and where there is no hole
-export const clear = () => { for (const b of bits) b.left = 0; };
+export const clear = () => { for (const b of bits) { b.left = 0; b.loose = b.awake = false; } };
 export function rehearse(on) { if (!mesh) return; if (!on) { for (const o of all) o.gone(); clear(); gather(0); return; } const o = all[0]; cold.warm(o); Object.assign(o, { alive: true, open: .5, x: 0, y: 0, z: -2, size_: 1 }); o.mesh.matrix.compose(p.set(0, -.4, -5), q0.identity(), s.setScalar(2)); o.mesh.matrixWorld.copy(o.mesh.matrix); gather(0); o.alive = false; }

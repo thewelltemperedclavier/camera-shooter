@@ -3,6 +3,7 @@
 import * as THREE from './vendor/three.module.js';
 import { stage, light, calm, ROOM_GLSL } from './scene.js';
 import { shape, bounce } from './shape.js';
+import { body, sized, free, roll, among, pace, unit, FALLS } from './bodies.js';
 import { puff, flare, spark, arc, rand, frosty } from './effects.js';
 import { glow, haze, HAZE_GLSL } from './film.js';
 
@@ -36,7 +37,7 @@ export const frosted = u => ({ look: { id: 3, pars: 'varying vec3 vWall;\n' + pa
 export const frostedMany = { look: { id: 4, vertex: 'attribute vec4 cold; varying vec4 vCold;\n', at: 'position; vCold = cold', pars: 'varying vec3 vWall; varying vec4 vCold;\n#define uCold vCold\n' + pars.replace('uniform vec4 uCold; ', ''), code, matter, end, uniforms: {} } };
 
 // ---- ice: spikes that stand on something frozen, and the pieces it breaks into. All of them are one mesh.
-const MOST = 150, lumps = [], a = V(), b = V(), c = V(), n = V(), q = new THREE.Quaternion(), m = new THREE.Matrix4(), one = V(1, 1, 1), UP = V(0, 1, 0);
+const MOST = 150, lumps = among([]), a = V(), b = V(), c = V(), n = V(), q = new THREE.Quaternion(), m = new THREE.Matrix4(), one = V(1, 1, 1), UP = V(0, 1, 0);
 const uneven = () => { const g = new THREE.IcosahedronGeometry(1, 0), p = g.attributes.position, moved = {}; for (let i = 0; i < p.count; i++) { a.fromBufferAttribute(p, i); const k = a.toArray().map(v => v.toFixed(2)).join(); const s = moved[k] ??= .72 + .5 * ((Math.sin(a.x * 12.9 + a.y * 78.2 + a.z * 37.7) * 43758.5) % 1 + 1) % 1 * .9; p.setXYZ(i, a.x * s, a.y * s, a.z * s); } g.computeVertexNormals(); return g; };      // a lump with flat sides, no two alike
 const ICE = new THREE.ShaderMaterial({ transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, uniforms: { ...light, ...haze },
   vertexShader: 'attribute vec4 tint; varying vec3 vN, vP, vO; varying vec4 vTint; void main() { mat3 k = mat3(instanceMatrix); vec4 p = modelViewMatrix * instanceMatrix * vec4(position, 1.); vP = p.xyz; vN = mat3(modelViewMatrix) * (k * (normal / vec3(dot(k[0], k[0]), dot(k[1], k[1]), dot(k[2], k[2])))); vO = position + tint.rgb * 7.; vTint = tint; gl_Position = projectionMatrix * p; }',
@@ -51,14 +52,15 @@ void main() {
   float al = clamp(mix(vTint.a, 1., max(f, cracks * .5)), 0., 1.); c = mix(c, uFogColor, misty(uLook * vP, far)); gl_FragColor = vec4(c * al, al); }` });
 const mesh = new THREE.InstancedMesh(uneven(), ICE, MOST), tints = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 4), 4); mesh.geometry.setAttribute('tint', tints); mesh.frustumCulled = false; mesh.count = 0; mesh.visible = false; mesh.renderOrder = 8; mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); tints.setUsage(THREE.DynamicDrawUsage); stage.add(mesh);
 const CLEAR = [.66, .86, 1, .5], WHITE = [.93, .97, 1, .88];
-const lump = o => { if (lumps.length >= MOST) lumps.splice(lumps.findIndex(x => !x.on), 1); lumps.push(o); return o; };
+const lump = o => { o.made = 'ice'; if (lumps.length >= MOST) lumps.splice(lumps.findIndex(x => !x.on), 1); lumps.push(o); return o; };
 // Spikes on something that has just frozen. They stay where they are on it.
 function grow(f) {
   const count = calm ? 8 : 13; f.mesh.updateWorldMatrix(true, false); m.copy(f.mesh.matrixWorld).invert(); f.mesh.matrixWorld.decompose(c, q, one); const back = q.clone().invert(), k = one.x;
-  for (let i = 0; i < count; i++) { f.point(a); b.copy(a).sub(f.pos); b.normalize().add(n.set(rand(-.5, .5), i % 3 ? rand(-.2, .5) : -1.1, rand(-.5, .5))).normalize(); const long = f.size * rand(.12, .3) * (i % 4 ? .7 : 1.1), thin = long * rand(.2, .34); const o = lump({ on: f, t: rand(-.12, 0), at: a.clone().addScaledVector(b, long * .45).applyMatrix4(m), s: V(thin, long, thin * rand(.7, 1.2)).divideScalar(k), q: new THREE.Quaternion().setFromUnitVectors(UP, b).premultiply(back), tint: i % 3 ? CLEAR : WHITE, left: 99 }); o.home = o.at; }
+  for (let i = 0; i < count; i++) { f.point(a); b.copy(a).sub(f.pos); b.normalize().add(n.set(rand(-.5, .5), i % 3 ? rand(-.2, .5) : -1.1, rand(-.5, .5))).normalize(); const long = f.size * rand(.12, .3) * (i % 4 ? .7 : 1.1), thin = long * rand(.2, .34); lump(body({ on: f, t: rand(-.12, 0), p: a.clone().addScaledVector(b, long * .45).applyMatrix4(m), s: V(thin, long, thin * rand(.7, 1.2)).divideScalar(k), q: new THREE.Quaternion().setFromUnitVectors(UP, b).premultiply(back), tint: i % 3 ? CLEAR : WHITE, left: 99 })); }
 }
 // What stood on it falls off (or flies off with the rest of it).
-function letGo(f, speed) { for (const o of lumps) if (o.on === f) { m.compose(o.at, o.q, o.s).premultiply(f.mesh.matrixWorld).decompose(o.at, o.q, o.s); o.on = null; o.v = V().copy(o.at).sub(f.pos).normalize().multiplyScalar(speed * rand(.5, 1.2)); o.v.y += speed * .3; o.spin = V(rand(-9, 9), rand(-9, 9), rand(-9, 9)); o.left = rand(1.1, 2.2); o.r = o.s.y * .5; } }
+const fall = (o, left) => { o.on = null; o.left = left; o.v.multiplyScalar(pace(9)); o.w.set(rand(-11, 11), rand(-11, 11), rand(-11, 11)); Object.assign(free(sized(o, o.s.x * .8, o.s.y * .8, o.s.z * .8)), { spring: 1.1, grip: .3 }); return o; };
+function letGo(f, speed) { for (const o of lumps) if (o.on === f) { m.compose(o.p, o.q, o.s).premultiply(f.mesh.matrixWorld).decompose(o.p, o.q, o.s); o.v.copy(o.p).sub(f.pos).normalize().multiplyScalar(speed * rand(.5, 1.2)); o.v.y += speed * .3; fall(o, rand(1.4, 2.6)); } }
 const settle = f => { for (let i = lumps.length; i--;) if (lumps[i].on === f) lumps.splice(i, 1); };
 
 // ---- what happens to one of them. Each has: cold (0 to 1), iced (seconds left frozen solid), numb (seconds left of a shock), lag (time it has lost).
@@ -83,29 +85,29 @@ export function chill(f, much) {
 function thaw(f) { f.iced = 0; f.cold = .5; letGo(f, .5); tell.thawed?.(f.pos); }
 // It drops out of the air. Returns true when it has hit something. r: how big it is.
 export function drop(f, dt, r) {
-  if ((f.hang -= dt) > 0) return false; f.iced = Math.max(f.iced, .5); f.fell += dt * 8.5; f.pos.y -= f.fell * dt; a.copy(f.pos); return shape.on ? bounce(a, r, n) : f.pos.y < -2.1; }
+  if ((f.hang -= dt) > 0) return false; f.iced = Math.max(f.iced, .5); f.fell += dt * FALLS * unit(); f.pos.y -= f.fell * dt; a.copy(f.pos); return shape.on ? bounce(a, r, n) : f.pos.y < -2.1; }
 // It breaks into pieces of ice, with what it was made of inside. dir: where the shot went, or null.
 export function shatter(f, dir = null) {
   const count = calm ? 12 : 24, big = f.size; letGo(f, 2.4); f.broken = true;
   for (let i = 0; i < count; i++) { f.point(a); b.copy(a).sub(f.pos); if (b.lengthSq() < 1e-4) b.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)); b.normalize().multiplyScalar(rand(.5, 2.6)).add(n.set(rand(-.7, .7), rand(.2, 2), rand(-.7, .7))); if (dir) b.addScaledVector(dir, rand(.3, 1.8)); const s = big * (.055 + .15 * Math.random() ** 2), kind = i % 5;
-    lump({ on: null, t: 0, at: a.clone(), v: b.clone().multiplyScalar(.7 + big * .3), spin: V(rand(-13, 13), rand(-13, 13), rand(-13, 13)), s: V(s * rand(.6, 1.1), s * rand(.8, 1.7), s * rand(.6, 1.1)), q: new THREE.Quaternion().setFromAxisAngle(n.normalize(), rand(0, 6.28)), tint: kind < 2 ? CLEAR : kind < 4 ? WHITE : [...f.tone, 1], left: rand(1.6, 3.2), r: s * .7 }); }
+    fall(lump(body({ on: null, t: 0, p: a.clone(), v: b.clone().multiplyScalar(.7 + big * .3), s: V(s * rand(.6, 1.1), s * rand(.8, 1.7), s * rand(.6, 1.1)), q: new THREE.Quaternion().setFromAxisAngle(n.normalize(), rand(0, 6.28)), tint: kind < 2 ? CLEAR : kind < 4 ? WHITE : [...f.tone, 1] })), rand(2, 4)); }
   for (let i = 0; i < (calm ? 14 : 40); i++) { f.point(a); spark({ pos: a, v: V(rand(-1, 1), rand(-.6, 1.4), rand(-1, 1)).multiplyScalar(rand(1, 4)), life: rand(.3, .9), fall: 6, drag: 1.4, long: .014, wide: rand(.004, .010), color: i % 3 ? [1.1, 1.5, 1.9] : [2.6, 3.2, 3.8] }); }
   for (let i = 0; i < 6; i++) { f.point(a); puff(a, big * rand(.5, .95), { v: V(rand(-.5, .5), rand(-.1, .5), rand(-.5, .5)), life: rand(.7, 1.3), alpha: .55, tint: frosty(.95), from: .4 }); }
   flare({ pos: f.pos, size: big * .4, grow: 5, kind: 2, life: .28, ease: 2, color: [.9, 1.5, 1.9] }); flare({ pos: f.pos, size: big * 2.2, kind: 1, life: .12, color: [.9, 1.3, 1.7] }); gleam = { pos: f.pos.clone(), t: 0 };
 }
 let gleam = null;
 // A star of ice that hangs in the air on its own, half a unit of `f.mesh` from its middle to its tips (drops.js).
-export function star(f) { for (let i = 0; i < 17; i++) { const y = 1 - 2 * (i + .5) / 17, w = Math.sqrt(1 - y * y), t = i * 2.39996, long = i % 3 ? .36 : .5, thin = i % 3 ? .085 : .07; b.set(Math.cos(t) * w, y, Math.sin(t) * w); lump({ on: f, t: -.3 - i * .012, at: b.clone().multiplyScalar(long * .5), s: V(thin, long * .56, thin * rand(.7, 1.1)), q: new THREE.Quaternion().setFromUnitVectors(UP, b), tint: i % 4 ? CLEAR : WHITE, left: 99 }); } for (let i = 0; i < 2; i++) lump({ on: f, t: -.3, at: V(), s: V(.16, .17, .15), q: new THREE.Quaternion().setFromAxisAngle(b.set(1, i, 1).normalize(), i + .4), tint: WHITE, left: 99 }); }
+export function star(f) { for (let i = 0; i < 17; i++) { const y = 1 - 2 * (i + .5) / 17, w = Math.sqrt(1 - y * y), t = i * 2.39996, long = i % 3 ? .36 : .5, thin = i % 3 ? .085 : .07; b.set(Math.cos(t) * w, y, Math.sin(t) * w); lump(body({ on: f, t: -.3 - i * .012, p: b.clone().multiplyScalar(long * .5), s: V(thin, long * .56, thin * rand(.7, 1.1)), q: new THREE.Quaternion().setFromUnitVectors(UP, b), tint: i % 4 ? CLEAR : WHITE, left: 99 })); } for (let i = 0; i < 2; i++) lump(body({ on: f, t: -.3, s: V(.16, .17, .15), q: new THREE.Quaternion().setFromAxisAngle(b.set(1, i, 1).normalize(), i + .4), tint: WHITE, left: 99 })); }
 export const melt = settle, loosen = letGo;
 
 // ---- all the ice there is, once for every picture
 export function step(dt) {
   if (gleam) { gleam.t += dt; const k = 1 - gleam.t / .22; if (k > 0) glow(gleam.pos, .35 * k, .55, .85, 1); else gleam = null; }
-  let i = 0; for (let j = 0; j < lumps.length; j++) {
-    const o = lumps[j]; o.t += dt; let k = 1; if (o.on) { k = clamp(o.t / .16, .01, 1); k = k * (2.2 - 1.2 * k); m.compose(o.at, o.q, a.copy(o.s).multiplyScalar(k)).premultiply(o.on.mesh.matrixWorld); }
+  let i = 0; const slowly = lumps.length ? pace(9) : 1; for (let j = 0; j < lumps.length; j++) {
+    const o = lumps[j]; o.t += dt; let k = 1; if (o.on) { k = clamp(o.t / .16, .01, 1); k = k * (2.2 - 1.2 * k); m.compose(o.p, o.q, a.copy(o.s).multiplyScalar(k)).premultiply(o.on.mesh.matrixWorld); }
     else {
-      o.left -= dt; if (o.left <= 0) continue; if (!o.still) { o.v.y -= 9 * dt; o.at.addScaledVector(o.v, dt); if (shape.on && bounce(o.at, o.r, n)) { const into = o.v.dot(n); if (into < 0) { o.v.addScaledVector(n, -into * 1.32).multiplyScalar(.6); o.spin.multiplyScalar(.45); if (into < -1.6) { tell.clink?.(o.at, -into); if (Math.random() < .4) spark({ pos: o.at, v: a.copy(n).multiplyScalar(rand(.5, 1.6)), life: .3, fall: 6, long: .012, wide: .006, color: [1.2, 1.6, 2] }); } if (o.v.lengthSq() < .16 && n.y > .5) o.still = true; } } const w = o.spin.length() * dt; if (w > 1e-4) { q.setFromAxisAngle(b.copy(o.spin).normalize(), w); o.q.premultiply(q); } }
-      m.compose(o.at, o.q, a.copy(o.s).multiplyScalar(Math.min(1, o.left / .6)));
+      o.left -= dt; if (o.left <= 0 || o.lost > .5) continue; if (o.awake) { const hard = roll(o, dt) / slowly; if (hard > 1.6 && o.knocks++ < 3) { tell.clink?.(o.p, hard); if (Math.random() < .4) spark({ pos: o.p, v: V(rand(-1, 1), rand(.4, 1.6), rand(-1, 1)).multiplyScalar(slowly), life: .3, fall: 6, long: .012, wide: .006, color: [1.2, 1.6, 2] }); } }
+      m.compose(o.p, o.q, a.copy(o.s).multiplyScalar(Math.min(1, o.left / .6)));
     }
     lumps[i] = o; mesh.setMatrixAt(i, m); tints.setXYZW(i, ...o.tint); i++;
   }
@@ -113,5 +115,5 @@ export function step(dt) {
 }
 export const clear = () => { lumps.length = 0; mesh.count = 0; mesh.visible = false; gleam = null; };
 // One piece in view while loading, so that the phone has it prepared.
-export function rehearse(on) { if (!on) { clear(); return; } lump({ on: null, still: true, t: 0, at: V(0, 0, -4), v: V(), spin: V(), s: V(.1, .1, .1), q: new THREE.Quaternion(), tint: CLEAR, left: 9, r: .1 }); step(0); }
+export function rehearse(on) { if (!on) { clear(); return; } lump(body({ on: null, t: 0, p: V(0, 0, -4), s: V(.1, .1, .1), tint: CLEAR, left: 9 })); step(0); }
 export const peek = () => lumps;      // for tests

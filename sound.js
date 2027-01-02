@@ -91,7 +91,7 @@ export const clank = (at, hard) => { play(any('clank', 3), { at, gain: Math.min(
 export function dry() { if (!ac || ac.currentTime - clickAt < .15) return; clickAt = ac.currentTime; play('dry'); }
 export const mark = kind => { play(kind === 'kill' ? 'kill' : kind === 'head' ? 'head' : 'tick', { rate: rand(.97, 1.03) }); };
 // A shot that hit something real, by what it is made of (see matter.js).
-const HITS = { wood: ['wood', 5], boards: ['wood', 5], soft: ['soft', 4], cloth: ['rip', 3], glass: ['glass', 4], screen: ['glass', 4], floor: ['tile', 4], stone: ['tile', 4], leaves: ['leaves', 3], metal: ['metal', 5] };
+const HITS = { wood: ['wood', 5], boards: ['wood', 5], soft: ['soft', 4], cloth: ['rip', 3], glass: ['glass', 4], screen: ['glass', 4], floor: ['tile', 4], stone: ['tile', 4], leaves: ['leaves', 3], metal: ['metal', 5], ice: ['icehit', 4] };
 export const wall = (at, made) => { if (made === 'alive') return; const h = HITS[made], [name, n] = h && clips[h[0] + 0] ? h : ['wall', 5]; play(any(name, n), { at, rate: rand(.92, 1.08) }); if (made === 'screen') play(any('zap', 2), { at, wait: .012, rate: rand(.92, 1.1) }); };
 export const metal = (at, weak = false) => { play(any('metal', 5), { at, rate: weak ? rand(1.25, 1.45) : rand(.93, 1.07), gain: weak ? .7 : 1 }); };
 
@@ -132,6 +132,10 @@ export const more = {
   whine: at => at2('whine', at, { follow: true, near: 7 }), land: at => at2('land', at), jump: at => at2('jump', at), hiss: at => at2('hiss', at, { follow: true, near: 7 }), scurry: at => at2('scurry', at, { follow: true }),
   burst: at => { if (!ac || ac.currentTime - burstAt < .06) return; burstAt = ac.currentTime; at2('gunburst', at, { near: 7 }); }, rocket: at => at2('launch', at, { near: 7 }), blast: at => at2('blast', at, { near: 8, fade: .4 }),
   power: on => { play(on ? 'powerdown' : 'powerup'); if (on) play('switch', { wait: .55, pan: .2 }); }, scanned: () => play('scan', { rate: rand(.97, 1.03) }), mapped: () => play('mapped'), bossDown: () => play('cleared', { wait: 1.9 }),
+  // what is shot down: something in it bursts, it comes down with its rotors running wild, and breaks. muffled: a grenade that lands on a cushion
+  struck(at, small) { play(any('boom', 4), { at, near: 5, gain: small ? .4 : .55, rate: rand(1.4, 1.6) }); play(any('metal', 5), { at, rate: rand(.7, .8) }); if (small) more.falling(at, true); },
+  falling(at, small) { const v = play(small ? 'buzz' : 'rotor', { at, follow: true, loop: true, near: small ? 5 : 6, gain: small ? .8 : 1.1, rate: small ? 1.25 : 1.3, from: rand(0, 1) }); if (v) set(v.rate, small ? 1.9 : .55, ac.currentTime, small ? 1 : 1.3); if (!small) play('strain', { at, follow: true, loop: true, gain: .8, from: rand(0, 1.8) }); },
+  crash(at, small) { gone(at); boom(at); if (!small) at2('thunk', at, { near: 6, gain: .9, rate: rand(.7, .8) }); at2('clank', at, { near: 6, gain: small ? .5 : 1, wait: rand(.1, .2), rate: rand(.75, .9) }); }, falls: at => { more.falling(at); }, muffled: at => at2('soft', at, { gain: .6, rate: rand(.7, .8) }),
   // lightning and ice
   zapped: (at, i) => at2('shock', at, { near: 7, gain: [1, .7, .5][i], wait: i * .035 }), singe: at => at2('shock', at, { near: 5, gain: .6, rate: rand(.8, .95) }), ice(at, hard) { at2('icehit', at, { near: 5, gain: hard ? .8 : 1 }); }, froze: at => at2('freeze', at, { near: 8 }), thawed: at => at2('icehit', at, { near: 6, gain: .7, rate: rand(.7, .8) }),
   shatter: (at, big) => at2('shatter', at, { near: 9, fade: .5, rate: rand(.95, 1.05) * (big < .6 ? 1.18 : 1) }), clink(at, hard) { if (!ac || ac.currentTime - clinkAt < .045) return; clinkAt = ac.currentTime; at2('clink', at, { gain: Math.min(.9, .12 + hard * .1), rate: rand(.85, 1.25) }); },

@@ -101,6 +101,8 @@ function at(d, out) {
 // How far the room is in this direction, and which way the surface there faces.
 export const reach = d => grid ? shape.scale / Math.max(.02, at(d, four)[0]) : 9;
 export function facing(d, out) { if (!grid) return out.copy(d).negate(); at(d, four); out.set(four[1], four[2], four[3]); return out.lengthSq() < .04 ? out.copy(d).negate() : out.normalize(); }
+// Both at once: fills `n` with the way the surface faces and returns how far it is.
+export function surface(d, n) { if (!grid) { n.copy(d).negate(); return 1e3; } at(d, four); n.set(four[1], four[2], four[3]); if (n.lengthSq() < .04) n.copy(d).negate(); else n.normalize(); return shape.scale / Math.max(.02, four[0]); }
 // Is there nothing real in front of something at this distance? By the same distances the picture is drawn with, so it is true exactly
 // where the thing can be seen.
 export function clear(d, dist) {

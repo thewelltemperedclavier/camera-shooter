@@ -93,15 +93,15 @@ void main() {
 const muzzle = new THREE.Object3D(); held.add(muzzle); muzzle.add(flashLight); flashLight.position.set(-.5, .9, 1.4);
 export async function load() {
   const pic = async n => { const [base, orm, normal] = await Promise.all([picture(n + '_base', { color: true }), picture(n + '_orm'), picture(n + '_normal')]); return { base, orm, normal }; }, own = m => painted(m, { nearby: true, shade: shadeGun });
-  const add = (to, name, geo, mat, parent) => { const q = to[name] = new THREE.Mesh(geo, mat); q.frustumCulled = false; q.castShadow = q.receiveShadow = true; parent.add(q); return q; };
+  const add = (to, name, geo, mat, parent) => { const q = to[name] = new THREE.Mesh(geo, mat); q.frustumCulled = false; q.castShadow = q.receiveShadow = true; const low = geo.userData.low; if (low) { const all = low[0]; q.onBeforeShadow = () => geo.setDrawRange(...low); q.onAfterShadow = () => geo.setDrawRange(0, all); } parent.add(q); return q; };      // low: a coarser shape is enough for the shadow
   const pane = (rig, name, geo, mark, ink) => { const q = add(rig.parts, name, geo, sightGlass(mark, ink), rig.g); q.castShadow = q.receiveShadow = false; q.renderOrder = 30; };
   await Promise.all([set.load(), (async () => {
-    const [m, a, b, h] = await Promise.all([model('gun.bin'), pic('rifle_a'), pic('rifle_b'), pic('hands')]), r = rigs[RIFLE], g = m.parts, A = own(a), B = own(b); r.info = m.info;
+    const [m, a, b, h] = await Promise.all([model('gun-2.bin'), pic('rifle_a'), pic('rifle_b'), pic('hands')]), r = rigs[RIFLE], g = m.parts, A = own(a), B = own(b); r.info = m.info;
     add(r.parts, 'near', g.near, A, r.g); add(r.parts, 'far', g.far, B, r.g); add(r.parts, 'bolt', g.bolt, A, r.g); add(r.parts, 'handle', g.handle, A, r.g); add(r.parts, 'trigger', g.trigger, A, r.g); add(r.parts, 'mag', g.mag, B, r.mag); pane(r, 'glass', g.glass, ...MARKS[RIFLE]);
     add(hands, 'right', g.right, painted(h, { nearby: true, shade: shadeRight, cloth: .9 }), held); add(hands, 'left', g.left, painted(h, { nearby: true, shade: shadeLeft, bend, cloth: .9 }), left).customDepthMaterial = bendingShadow(bend);
     unpack(m.info.hold, hip); unpack(m.info.left, grip.hold); unpack(m.info.leftMag, grip.mag);
   })(), ...[SHOTGUN, RAILGUN, LAUNCHER, ARCGUN, FREEZER].map(async i => {
-    const r = rigs[i], [m, maps] = await Promise.all([model(r.arm.id + '.bin'), pic(r.arm.id)]), g = m.parts, skin = own(maps); r.info = m.info;
+    const r = rigs[i], [m, maps] = await Promise.all([model(r.arm.id + '-2.bin'), pic(r.arm.id)]), g = m.parts, skin = own(maps); r.info = m.info;
     for (const n of ['body', 'slide', 'bolt', 'trigger', 'mag', 'drum']) if (g[n]) add(r.parts, n, g[n], skin, n === 'mag' || n === 'drum' ? r.mag : r.g);
     if (r.parts.drum) r.parts.drum.position.y = r.info.drum; pane(r, 'glass', g.glass, ...MARKS[i]); if (g.glass2) pane(r, 'glass2', g.glass2, -1, [0, 0, 0]);
     const bare = (name, mat, parent = r.g, order = 0) => { const q = add(r.parts, name, g[name], mat, parent); q.castShadow = q.receiveShadow = false; q.renderOrder = order; }; if (g.glow) { bare('glow', lights(charge, LIT[i])); bare('magglow', lights(cells, LIT[i]), r.mag); } if (g.gauge) bare('gauge', lights(cells, LIT[i])); if (g.ball) bare('ball', ballLook(), r.g, 28); if (g.ice) bare('ice', iceLook(), r.g, 27);

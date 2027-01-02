@@ -3,7 +3,8 @@
 import * as THREE from './vendor/three.module.js';
 import { stage, painted, calm } from './scene.js';
 import { breaches, begin, pane, find } from './breach.js';
-import { toward, reach, facing, askew, bounce, peek } from './shape.js';
+import { toward, reach, facing, askew, peek } from './shape.js';
+import { body, sized, free, roll, among } from './bodies.js';
 import { peek as surfaces } from './matter.js';
 import { ground, wall } from './floor.js';
 import { others } from './world.js';
@@ -49,7 +50,7 @@ function fit(cells, X0, X1, Y0, Y1) {
 const inside = (pos, half) => Math.abs(wrap(Math.atan2(pos.x, -pos.z) - field.front)) < arc() - Math.atan(half / Math.hypot(pos.x, pos.z)) * .7;
 
 // ---- boards: planks across the window, its frame, and the pieces when they break
-const MAX = 110, list = []; let wood = null; const M = new THREE.Matrix4(), S = V(), q1 = new THREE.Quaternion(), q2 = new THREE.Quaternion(), basis = new THREE.Matrix4(), v = V();
+const MAX = 110, list = among([]); let wood = null; const M = new THREE.Matrix4(), S = V(), q1 = new THREE.Quaternion(), basis = new THREE.Matrix4(), v = V();
 const real = { uReal: { value: 3 } };
 const WOOD = { id: 5, uniforms: real, vertex: 'uniform float uReal; varying vec3 vSize; vec3 sized() { return vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz)) / uReal; }\n', at: 'position * sized(); vSize = sized() * .5', pars: `varying vec3 vWall, vSize;
 float wh(vec2 p) { return fract(sin(dot(p, vec2(41.7, 289.3))) * 43758.5453); }
@@ -63,11 +64,11 @@ float wn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); r
 export function load() {
   if (wood) return; const g = new THREE.BoxGeometry(1, 1, 1, 7, 1, 1), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const x = p.getX(i), k = Math.sin(x * 7.3) * .035 + Math.sin(x * 17.1) * .02; p.setY(i, p.getY(i) * (1 + k * Math.sign(p.getY(i))) + Math.sin(x * 4.1) * .03); p.setZ(i, p.getZ(i) + Math.sin(x * 3.3 + 1) * .12); } g.computeVertexNormals();
   wood = new THREE.InstancedMesh(g, painted({}, { color: new THREE.Color(1, 1, 1), roughness: .86, metalness: 0, look: WOOD }), MAX); wood.frustumCulled = false; wood.instanceMatrix.setUsage(THREE.DynamicDrawUsage); wood.visible = false; stage.add(wood); const tone = new THREE.Color();
-  for (let i = 0; i < MAX; i++) { list.push({ act: 'off', p: V(), q: new THREE.Quaternion(), size: V(), v: V(), w: V(), at: V(), turn: 0, jolt: 0, joltV: 0, hits: 0, gate: null }); const k = rand(.74, 1.06); wood.setColorAt(i, tone.setRGB(k * rand(.985, 1.015), k * rand(.975, 1), k * rand(.95, .99))); }
+  for (let i = 0; i < MAX; i++) { list.push(body({ made: 'wood', act: 'off', size: V(), at: V(), turn: 0, jolt: 0, joltV: 0, hits: 0, gate: null })); const k = rand(.74, 1.06); wood.setColorAt(i, tone.setRGB(k * rand(.985, 1.015), k * rand(.975, 1), k * rand(.95, .99))); }
 }
 const spare = () => { let o = list.find(l => l.act === 'off'); if (!o) { let old = -1; for (const l of list) if (l.act === 'lies' && l.age > old) { old = l.age; o = l; } } return o; };
 // One board on a gate. x, y: where on it, in game metres from its middle; out: how far in front of the wall; the rest in real metres
-function nail(g, x, y, out, long, high, thick, turn, act = 'nailed') { const l = spare(); if (!l) return null; Object.assign(l, { act, gate: g, turn, jolt: 0, joltV: 0, hits: 0, age: 0, knocks: 0, wait: 0 }); l.size.set(long, high, thick); l.at.set(x, y, out * ground.unit); fix(l); return l; }
+function nail(g, x, y, out, long, high, thick, turn, act = 'nailed') { const l = spare(); if (!l) return null; Object.assign(l, { act, gate: g, turn, jolt: 0, joltV: 0, hits: 0, age: 0, knocks: 0, wait: 0, loose: false, awake: false }); l.size.set(long, high, thick); l.at.set(x, y, out * ground.unit); fix(l); return l; }
 function fix(l) { const g = l.gate; l.p.copy(g.pos).addScaledVector(g.side, l.at.x).addScaledVector(g.high, l.at.y).addScaledVector(g.n, l.at.z + Math.abs(l.jolt) * .1 * ground.unit); basis.makeBasis(g.side, g.high, g.n); l.q.setFromRotationMatrix(basis).multiply(q1.setFromAxisAngle(v.set(0, 0, 1), l.turn + l.jolt * .5)).multiply(q1.setFromAxisAngle(v.set(1, 0, 0), l.jolt * .35)); }
 
 // ---- the gates
@@ -84,8 +85,8 @@ class Gate {
   }
   // A board breaks off and flies into the room, in two pieces.
   tear(l, hard) {
-    const U = ground.unit, o = l.size.x > .7 ? spare() : null, k = rand(.35, .65); l.act = 'flies'; l.age = 0; l.knocks = 0; if (o && o !== l) { Object.assign(o, { act: 'flies', gate: null, turn: 0, age: 0, knocks: 0, hits: 0 }); o.q.copy(l.q); o.size.copy(l.size); o.size.x *= 1 - k; a.set(l.size.x * k / 2 * U, 0, 0).applyQuaternion(l.q); o.p.copy(l.p).add(a); b.set(-l.size.x * (1 - k) / 2 * U, 0, 0).applyQuaternion(l.q); l.p.add(b); l.size.x *= k; }
-    for (const p of o && o !== l ? [l, o] : [l]) { p.v.copy(this.n).multiplyScalar(rand(.5, 1.15) * hard * U).addScaledVector(this.side, rand(-.35, .35) * U); p.v.y += rand(.1, .6) * U; p.w.set(rand(-5, 5), rand(-5, 5), rand(-7, 7)); } splinters(l.p, this.n, calm ? 6 : 16, 1); for (let i = 0; i < 3; i++) puff(l.p, rand(.2, .36) * U, { v: this.n.clone().multiplyScalar(U * rand(.1, .5)), life: rand(.8, 1.4), alpha: .45, tint: [.17, .14, .11] });
+    const U = ground.unit, o = l.size.x > .7 ? spare() : null, k = rand(.35, .65); l.act = 'flies'; if (o && o !== l) { Object.assign(o, { act: 'flies', gate: null, turn: 0, hits: 0 }); o.q.copy(l.q); o.size.copy(l.size); o.size.x *= 1 - k; a.set(l.size.x * k / 2 * U, 0, 0).applyQuaternion(l.q); o.p.copy(l.p).add(a); b.set(-l.size.x * (1 - k) / 2 * U, 0, 0).applyQuaternion(l.q); l.p.add(b); l.size.x *= k; }
+    for (const p of o && o !== l ? [l, o] : [l]) { const s = p.size; p.v.copy(this.n).multiplyScalar(rand(.5, 1.15) * hard * U).addScaledVector(this.side, rand(-.35, .35) * U); p.v.y += rand(.1, .6) * U; p.v.multiplyScalar(1.4); p.w.set(rand(-7, 7), rand(-7, 7), rand(-10, 10)); free(sized(p, s.x * U / 2, s.y * U / 2, s.z * U / 2)); } splinters(l.p, this.n, calm ? 6 : 16, 1); for (let i = 0; i < 3; i++) puff(l.p, rand(.2, .36) * U, { v: this.n.clone().multiplyScalar(U * rand(.1, .5)), life: rand(.8, 1.4), alpha: .45, tint: [.17, .14, .11] });
   }
   burst() { for (const l of this.planks) if (l.act === 'nailed') this.tear(l, 1.2); this.open = true; }
   // Somebody has gone through it, or never will.
@@ -124,16 +125,15 @@ export function dig(turn, spread, events, then, time = 2.8) {
   const U = ground.unit, half = .8, at = find(turn, spread, half * U, to => { const D = Math.max(1.2, wall(to)), up = Math.random() < .7 ? rand(.86, 1) : rand(1, 1.5); return Math.atan2(up - ground.eye, D); }); if (!at) return null;
   const q = begin(at, half * U, events, null, time, { night: true }), sill = Math.max(0, (q.pos.y - ground.y) / U - half * .93), g = new Gate('hole', q, q.pos, sill, half * U * .8, half * U * .9); q.then = () => { g.open = true; then?.(g); }; gates.push(g); return g;
 }
-export function clear() { gates.length = 0; for (const l of list) { l.act = 'off'; l.wait = 0; l.gate = l.events = null; } if (wood) { wood.visible = false; wood.userData.set = false; } }
+export function clear() { gates.length = 0; for (const l of list) { l.act = 'off'; l.wait = 0; l.gate = l.events = null; l.loose = l.awake = false; } if (wood) { wood.visible = false; wood.userData.set = false; } }
 
 export function step(dt) {
-  if (!wood?.visible) return; const U = ground.unit, fall = 9.8 * U / 2.4; let moved = !wood.userData.set; wood.userData.set = true;
+  if (!wood?.visible) return; const U = ground.unit; let moved = !wood.userData.set; wood.userData.set = true;
   list.forEach((l, i) => {
     if (l.wait > 0) { l.wait -= dt; if (l.wait <= 0) { l.wait = 0; l.was = ''; if (l.events) { l.joltV = (Math.random() < .5 ? -1 : 1) * rand(3, 6); l.events.nail?.(l.p); for (const x of [-1, 1]) { a.set(x * (l.size.x / 2 - .06) * U, 0, .03 * U).applyQuaternion(l.q).add(l.p); puff(a, rand(.08, .15) * U, { v: V().copy(l.gate.n).multiplyScalar(U * rand(.1, .3)), life: rand(.4, .7), alpha: .4, tint: [.2, .17, .14] }); } l.events = null; } } else { if (l.was !== 'waits') { l.was = 'waits'; wood.setMatrixAt(i, M.makeScale(0, 0, 0)); moved = true; } return; } }
     if (l.act === 'nailed') { if (Math.abs(l.jolt) + Math.abs(l.joltV) > .001) { l.joltV += (-l.jolt * 260 - l.joltV * 14) * dt; l.jolt = clamp(l.jolt + l.joltV * dt, -.5, .5); fix(l); moved = true; } }
-    else if (l.act === 'flies') { moved = true; l.age += dt; l.v.y -= fall * dt; l.p.addScaledVector(l.v, dt); const w = l.w.length(); if (w > .01) l.q.premultiply(q1.setFromAxisAngle(v.copy(l.w).divideScalar(w), w * dt)); if (l.age > .1 && bounce(l.p, .05 * U, n1)) { const into = l.v.dot(n1); if (into < 0) { l.v.addScaledVector(n1, -into * 1.3).multiplyScalar(.6); l.w.multiplyScalar(.55); if (l.knocks++ < 2) breaches.at(-1)?.events.plank?.(l.p, -into / U); }
-        if (n1.y > .5) { v.set(0, 0, 1).applyQuaternion(l.q); if (v.y < 0) v.negate(); q2.setFromUnitVectors(v, n1); q1.identity().slerp(q2, 1 - Math.exp(-dt * 14)); l.q.premultiply(q1); if (l.v.lengthSq() < .02 * U * U && v.dot(n1) > .97 || l.knocks > 16) { l.act = 'lies'; l.age = 0; } } } if (l.age > 6) l.act = 'lies'; }
-    else if (l.act === 'lies') l.age += dt;
+    else if (l.act === 'flies') { moved = true; const hard = roll(l, dt) / U / 1.4; if (hard > .3 && l.knocks++ < 3) breaches.at(-1)?.events.plank?.(l.p, hard); if (!l.awake || l.lost > .6) { l.act = 'lies'; l.awake = false; l.age = 0; } }
+    else if (l.act === 'lies') { l.age += dt; if (l.awake) l.act = 'flies'; }      // it lies there until a shot or a blast moves it
     if (l.act !== l.was || l.act === 'nailed' || l.act === 'flies') { M.compose(l.p, l.q, l.act === 'off' ? S.set(0, 0, 0) : S.copy(l.size).multiplyScalar(U)); wood.setMatrixAt(i, M); if (l.act !== l.was) { l.was = l.act; moved = true; } }
   });
   if (moved) wood.instanceMatrix.needsUpdate = true;

@@ -2,7 +2,9 @@
 // crawlers run over its walls and jump, and a gunship breaks in at the end. Distances are in stretched metres, see shape.js.
 import * as THREE from './vendor/three.module.js';
 import { stage, painted, picture, model, light, calm } from './scene.js';
-import { Foe, foes, addPieces, fling, explode, smack, bolt, spawn, yaw, yawTo, r3, shineAt } from './world.js';
+import { Foe, foes, others, explode, scorch, jolt, smack, bolt, spawn, yaw, yawTo, r3, shineAt } from './world.js';
+import { addSpares, fling } from './wrecks.js';
+import { FALLS, unit, body, sized, free, roll, touched } from './bodies.js';
 import { shape, reach, facing, cover, toward, isKnown, space, perch } from './shape.js';
 import { Walker, HIPS, SIZE, RISE, frame } from './crawl.js';
 import * as cold from './cold.js';
@@ -17,10 +19,10 @@ export let ready = false; let G = null, maps = null;
 
 const lit = u => new THREE.ShaderMaterial({ uniforms: { c: u }, vertexShader: 'varying vec3 vN, vP; void main() { vec4 p = modelViewMatrix * vec4(position, 1.); vP = p.xyz; vN = normalMatrix * normal; gl_Position = projectionMatrix * p; }', fragmentShader: 'varying vec3 vN, vP; uniform vec3 c; void main() { float f = max(0., dot(normalize(vN), normalize(-vP))); gl_FragColor = vec4(c * (.35 + .9 * f * f), 1.); }' });
 export async function load() {
-  const [g, base, orm, normal] = await Promise.all([model('foes.bin'), picture('foes_base', { color: true }), picture('foes_orm'), picture('foes_normal')]); G = g.parts; maps = { base, orm, normal };
+  const [g, base, orm, normal] = await Promise.all([model('foes-2.bin'), picture('foes_base', { color: true }), picture('foes_orm'), picture('foes_normal')]); G = g.parts; maps = { base, orm, normal };
   for (const x of darts) x.build(); for (const x of crawlers) x.build(); for (const x of rockets) x.build(); heavy.build();
   for (const [name, geo] of [['femurs', G.femur], ['tibias', G.tibia]]) { const n = crawlers.length * 6, i = legs[name] = new THREE.InstancedMesh(geo, painted(maps, cold.frostedMany), n); geo.setAttribute('cold', i.cold = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4)); i.cold.setUsage(THREE.DynamicDrawUsage); i.frustumCulled = false; i.count = 0; i.instanceMatrix.setUsage(THREE.DynamicDrawUsage); stage.add(i); }
-  addPieces(10, o => painted(maps, o), G.crawler); ready = true;
+  addSpares(10, o => painted(maps, o), G.crawler); ready = true;
 }
 const DARK = [.02, .07, .11], skin = f => painted(maps, cold.frosted(f.chill)), part = (name, material) => new THREE.Mesh(G[name], material), hide = x => { x.visible = false; stage.add(x); return x; };
 
@@ -63,7 +65,7 @@ function think(s, dt, t) {
   }
   const pull = inside ? 3.4 : 6; a.copy(k.goal).sub(s.pos).multiplyScalar(pull); a.addScaledVector(k.v, inside ? -2.9 : -3.6); if (inside) { a.x += Math.sin(t * s.speed * 1.7 + s.phase) * .8; a.y += Math.sin(t * s.speed * 2.3 + s.phase * 2) * .35; }
   for (const o of foes) if (o !== s && o.alive && o.brain && o.pos.distanceToSquared(s.pos) < 5.8) { b.copy(s.pos).sub(o.pos); const l = b.length() || 1; if (inside && o.mind.mode !== 'enter') a.addScaledVector(b, (2.4 - l) * 9 / l); }      // they give each other room
-  k.v.addScaledVector(a, dt); if (k.v.lengthSq() > 49) k.v.setLength(7); s.pos.addScaledVector(k.v, dt);
+  k.v.addScaledVector(a, dt); const most = s.thrown > 0 ? 15 : 7; if (k.v.lengthSq() > most * most) k.v.setLength(most); s.pos.addScaledVector(k.v, dt);
   const l = s.pos.length(); dir.copy(s.pos).divideScalar(l); if (k.free) stay(s.pos, k.v, BODY + .05, FLAT, dt, 2.2); else if (k.mode === 'peek' && l < space(dir, BODY, FLAT)) k.free = true;
   b.crossVectors(dir, UP).normalize(); s.lean.x += (clamp(k.v.dot(b) * .16, -.6, .6) - s.lean.x) * (1 - Math.exp(-dt * 6)); s.lean.y += (clamp(k.v.dot(dir) * .07, -.35, .35) - s.lean.y) * (1 - Math.exp(-dt * 6));
   return k.free;      // it only shoots from where it can be seen
@@ -82,7 +84,15 @@ class Dart extends Foe {
   build() { this.mesh = hide(new THREE.Group()); this.mesh.add(part('dart', skin(this)), part('dartlit', lit(this.glow))); this.mesh.scale.setScalar(1.5); }
   frozen(down, dt) { super.frozen(down, dt); this.glow.value.setRGB(...DARK); shade(this.pos, .3); }
   start(door, i, n, home) { const from = door.from; Object.assign(this, { door, inside: false, alive: true, doomed: 0, hp: 25, full: 25, sore: 0, t: 0, dive: 2.8 + i * .75 + rand(0, .3), diving: false, hot: false, at: i / n * 6.283, turn: rand(1.8, 2.6) * (Math.random() < .5 ? -1 : 1), home }); this.pos.copy(from).add(r3(.25)); this.v.copy(door.n).multiplyScalar(3.5); this.mesh.visible = true; }
-  die(big) { this.gone(); explode(this.pos, .5 * big); }
+  gone() { super.gone(); this.falls = false; }
+  push(way, k) { this.v.addScaledVector(way, k); this.inside ||= this.v.dot(way) > 0 && this.t > 1; }
+  // Hit by a shot it may lose its way instead of going off: it reels down and crashes.
+  die(big) { const b = this.blow, reels = !!b && b.part !== 'blast' && big <= 1 && Math.random() < .55; this.gone(); if (!reels) { explode(this.pos, .5 * big); return; } this.falls = this.mesh.visible = true; this.reel = 0; this.v.multiplyScalar(.75).addScaledVector(b.dir, unit() * .9); this.v.y += unit() * .3; flare({ pos: b.at, size: 1, life: .1, color: [5, 2.6, .9] }); sparks(b.at, calm ? 6 : 16, 5.5, { fall: 7, life: rand(.3, .6), color: [9, 4.2, 1.1] }); }
+  fall(dt, events) {
+    const v = this.v, x = this.mesh, U = unit(); this.reel += dt; this.trail -= dt; a.copy(v).normalize(); b.crossVectors(a, UP).normalize(); c.crossVectors(b, a); const w = this.reel * 15, k = U * 11 * Math.max(0, 1 - this.reel); v.addScaledVector(b, Math.cos(w) * k * dt).addScaledVector(c, Math.sin(w) * k * dt); v.y -= FALLS * U * .8 * dt; this.pos.addScaledVector(v, dt); x.position.copy(this.pos); x.lookAt(c.copy(this.pos).add(v)); x.rotateZ(this.reel * 17); this.glow.value.setRGB(9, 2.6, .4).multiplyScalar(rand(.3, 1));
+    b.copy(this.pos).addScaledVector(a, -.3); flare({ pos: b, size: rand(.35, .6), once: true, hold: true, color: [3.2, 1.1, .2] }); if (this.trail < 0) { this.trail = .024; puff(b, rand(.2, .3), { v: V(0, .25, 0), life: rand(.5, .9), alpha: .55, ember: 1.5, tint: [.13, .12, .115], from: .45 }); }
+    const l = this.pos.length(), hits = shape.on ? l > reach(d.copy(this.pos).divideScalar(l)) - .3 : this.pos.y < -2.2; if (!hits && this.reel < 1.5 && l > 1.4) return; if (l < 1.8) this.pos.setLength(1.8); this.gone(); explode(this.pos, .55); if (hits) scorch(this.pos); jolt(this.pos, .9 * U, 2); events.crash?.(this.pos, 0, true);
+  }
   step(dt, t, events) {
     this.t += dt; const v = this.v; if (!this.diving) { const w = this.at + this.t * this.turn; a.copy(this.home).normalize(); b.crossVectors(a, UP).normalize(); c.crossVectors(b, a); a.copy(this.home).addScaledVector(b, Math.cos(w) * 1.15).addScaledVector(c, Math.sin(w) * .6); if (!this.inside) { a.copy(this.door.pos).addScaledVector(this.door.n, 1.5); this.inside = b.copy(this.pos).sub(this.door.pos).dot(this.door.n) > .55; } a.sub(this.pos).multiplyScalar(4.2); a.addScaledVector(v, -2.2); v.addScaledVector(a, dt); if (v.lengthSq() > 42) v.setLength(6.5); if (this.t > this.dive - .55 && !this.hot) { this.hot = true; events.whine(this.pos); } if (this.t > this.dive && this.inside) this.diving = true; }
     else { const l = this.pos.length(), w = this.t * 7; a.copy(this.pos).multiplyScalar(-1 / l); b.crossVectors(a, UP).normalize(); c.crossVectors(b, a); a.multiplyScalar(8.8).addScaledVector(b, Math.cos(w) * 1.5).addScaledVector(c, Math.sin(w) * 1.5); v.lerp(a, 1 - Math.exp(-dt * 5)); if (l < .85) { this.gone(); events.struck(yawTo(this.pos), 'dart'); smack(this.pos.setLength(1.5)); return; } }
@@ -92,8 +102,8 @@ class Dart extends Foe {
     if (this.hot) { c.copy(this.pos).addScaledVector(a, .4); flare({ pos: c, size: .5 + k * .5, kind: 1, once: true, hold: true, turn: t, color: [2.6, .5, .08] }); }
   }
 }
-export const darts = Array.from({ length: 8 }, () => new Dart());
-export function swarm(door, n) { const home = freeSpot(-yawTo(door.pos), .35, NEAR + .8, 8, V(), [0, .17], 1.6, .6); let i = 0; for (const x of darts) if (!x.alive && i < n) x.start(door, i++, n, home); return i; }
+export const darts = Array.from({ length: 8 }, () => new Dart()); others.push((dt, t, events) => { for (const x of darts) if (x.falls) x.fall(dt, events); });
+export function swarm(door, n) { const home = freeSpot(-yawTo(door.pos), .35, NEAR + .8, 8, V(), [0, .17], 1.6, .6); let i = 0; for (const x of darts) if (!x.alive && !x.falls && i < n) x.start(door, i++, n, home); return i; }
 
 // ---- crawlers: six legs that really stand on the walls and furniture (crawl.js). They climb out of the holes, run from one thing to the
 // next in bursts, crouch, and jump at the player.
@@ -178,10 +188,10 @@ const WIDE = 1.75, LOW = .35, CORE = V(0, -.01, .585), GUNS = [V(.33, -.34, .12)
 class Heavy extends Foe {
   constructor() { super(); Object.assign(this, { kind: 'heavy', name: 'Gunship', r: 1.3, size: 2, skin: .7, grain: 3.4, strong: true, v: V(), goal: V(), glow: { value: new THREE.Color() }, hotCore: { value: new THREE.Color() }, lean: { x: 0, y: 0 }, inverse: new M4(), local: new THREE.Ray() }); }
   build() {
-    const x = this.mesh = hide(new THREE.Group()), S = this.scale = 1.18, own = skin(this); x.scale.setScalar(S); x.add(part('heavy', own), part('heavylit', lit(this.glow)), this.core = part('core', lit(this.hotCore)));
+    const x = this.mesh = hide(new THREE.Group()), S = this.scale = 1.18, own = skin(this); this.hull = sized(body({ spring: .5 }), 1.3 * S, .36 * S, .62 * S); x.scale.setScalar(S); x.add(part('heavy', own), part('heavylit', lit(this.glow)), this.core = part('core', lit(this.hotCore)));
     this.shields = [1, -1].map(s => { const p = new THREE.Group(), g = part(s > 0 ? 'shieldr' : 'shieldl', own); p.position.set(s * HINGE, 0, .7); g.position.set(-s * HINGE, 0, -.7); p.add(g); x.add(p); return p; }); this.guns = GUNS.map(at => { const g = part('gun', own); g.position.copy(at); x.add(g); return g; });
   }
-  start(door, hp) { Object.assign(this, { door, inside: false, alive: true, doomed: 0, hp, full: hp, sore: 0, t: 0, open: 0, act: 'enter', left: 1.6, turnOf: 0, shots: 0, dying: 0, hot: false, coreHurt: 0, stun: 0, spin: 0, lost: false }); this.pos.copy(door.from); this.v.copy(door.n); inFront(door, WIDE + 1, WIDE, LOW, this.goal); this.mesh.visible = true; for (const s of this.shields) s.visible = true; }
+  start(door, hp) { this.hull.loose = this.hull.awake = false; Object.assign(this, { door, inside: false, alive: true, doomed: 0, hp, full: hp, sore: 0, t: 0, open: 0, act: 'enter', left: 1.6, turnOf: 0, shots: 0, dying: 0, hot: false, coreHurt: 0, stun: 0, spin: 0, lost: false }); this.pos.copy(door.from); this.v.copy(door.n); inFront(door, WIDE + 1, WIDE, LOW, this.goal); this.mesh.visible = true; for (const s of this.shields) s.visible = true; }
   coreAt(out) { return out.copy(CORE).applyMatrix4(this.mesh.matrixWorld); }
   // The ray in its own space: the core when it is open, the shield before it, the body, the fans.
   meets(ray) {
@@ -193,11 +203,11 @@ class Heavy extends Foe {
     if (this.hp <= 0) { this.dying = 1.9; this.hot = false; this.alive = true; this.act = 'dying'; return true; } return false;
   }
   die(big) {
-    this.gone(); explode(this.pos, 1.9 * big); this.mesh.updateMatrixWorld(); const M = this.mesh.matrixWorld, toss = (g, k) => fling(g, m.multiplyMatrices(M, k), r3(2.6).add(V(0, 2.6, 0)).addScaledVector(dir.copy(this.pos).normalize(), -rand(.5, 2.4)), r3(6), rand(3.4, 4.6)); toss(G.shieldl, new M4()); toss(G.shieldr, new M4()); for (const g of GUNS) toss(G.gun, new M4().makeTranslation(g)); fling(G.heavy, M, V(rand(-.6, .6), 1, 0), r3(1.4), 5);
+    this.gone(); explode(this.pos, 1.9 * big); scorch(this.pos); jolt(this.pos, 2.4 * unit(), 6); this.mesh.updateMatrixWorld(); const M = this.mesh.matrixWorld, toss = (g, k) => fling(g, m.multiplyMatrices(M, k), r3(2.6).add(V(0, 2.6, 0)).addScaledVector(dir.copy(this.pos).normalize(), -rand(.5, 2.4)), r3(6), rand(3.4, 4.6)); toss(G.shieldl, new M4()); toss(G.shieldr, new M4()); for (const g of GUNS) toss(G.gun, new M4().makeTranslation(g)); fling(G.heavy, M, V(rand(-.6, .6), 1, 0), r3(1.4), 5);
   }
   step(dt, t, events) {
     const S = this.scale, x = this.mesh, w = 1 - this.hp / this.full; this.t += dt; this.left -= dt; this.sore = Math.max(0, this.sore - dt * 7); let aim = 1, open = 0, heat = 0;
-    if (this.act === 'dying') { this.dying -= dt; this.v.y -= dt * 1.3; if (Math.random() < dt * 9) { a.set(rand(-.9, .9), rand(-.3, .3), rand(-.4, .6)).applyMatrix4(x.matrixWorld); explode(a, rand(.3, .55)); events.pop(a); } if (this.dying <= 0) { this.die(1); events.down(this.pos); return; } }
+    if (this.act === 'dying') { this.dying -= dt; if (this.dying < .8) { this.drop(dt, events); return; } this.v.y -= dt * 1.3; if (Math.random() < dt * 9) { a.set(rand(-.9, .9), rand(-.3, .3), rand(-.4, .6)).applyMatrix4(x.matrixWorld); explode(a, rand(.3, .55)); events.pop(a); } }
     else if (this.act === 'enter') { this.inside ||= isIn(this.door, this.pos, WIDE + .1) || this.left < -3; if (this.left < 0 && this.inside) this.next(events); }
     else if (this.act === 'guns') { this.spin = Math.min(1, this.spin + dt * 2); if (this.left < this.wait && this.left > -9 && this.shots > 0 && this.spin > .7) { this.wait = this.left - .17; this.shots--; const g = this.shots % 2; a.set(0, 0, .72).applyMatrix4(this.guns[g].matrixWorld); if (bolt(b.copy(a), a, 7.6, 'burst')) events.burst(a); } if (this.shots <= 0) this.next(events); }
     else if (this.act === 'rockets') { if (this.left < this.wait && this.shots > 0) { this.wait = this.left - .34; const s = this.shots-- % 2 ? 1 : -1, r = rockets.find(o => !o.alive); if (r) { a.set(s * .33, .36, .3).applyMatrix4(x.matrixWorld); r.at = rand(0, 6); r.start(a, b.set(s * rand(.8, 2), rand(2, 3.2), 0).add(c.copy(this.pos).normalize().multiplyScalar(-1.5))); events.rocket(a); flare({ pos: a, size: 1.6, life: .16, color: [7, 3, 1] }); puff(a, .8, { life: 1.1, alpha: .6, tint: [.5, .48, .45] }); } } if (this.shots <= 0 && this.left < -.8) this.next(events); }
@@ -210,6 +220,13 @@ class Heavy extends Foe {
     const beat = .75 + .25 * Math.sin(this.t * (4 + heat * 22)), k = .5 + heat * 1.6 + this.sore * .6; this.hotCore.value.setRGB(9 * k, 2.3 * k * (1 + heat * .6), .35 * k * (1 + heat * 2)).multiplyScalar(beat); this.glow.value.setRGB(4 + this.sore * 4, .8 + this.sore * 2, .1 + this.sore); a.copy(CORE).setZ(.75).applyMatrix4(x.matrixWorld);
     if (this.open > .2) { flare({ pos: a, size: (.55 + heat * .75) * this.open, once: true, hold: true, color: [1.8 + heat * 2.2, .45 + heat * .7, .08 + heat * .25] }); flare({ pos: a, size: (.9 + heat * 1.6) * this.open, kind: 1, once: true, hold: true, turn: t * .5, color: [1.6 * heat, .5 * heat, .12 * heat] }); shineAt(a, .8, (.35 + heat * .95) * this.open, 1, .42, .12, 1.6); if (heat > .1 && Math.random() < dt * 60 * heat) { b.copy(a).add(r3(1.1)); spark({ pos: b, v: c.copy(a).sub(b).multiplyScalar(2.6), life: .34, fall: 0, drag: 0, long: .05, wide: .012, color: [6, 2, .4] }); } }
     if (w > .35) { this.leak = (this.leak ?? 0) - dt; if (this.leak < 0) { this.leak = w > .7 ? .04 : .08; a.set(.4, .3, .1).applyMatrix4(x.matrixWorld); puff(a, rand(.45, .7), { v: V(rand(-.2, .2), rand(.6, 1), 0), life: rand(1, 1.6), alpha: .6, ember: w > .6 ? 1 : 0, tint: [.1, .095, .09], from: .4 }); } }
+  }
+  // It comes down, runs into whatever is there, and goes off as soon as it lies on something.
+  drop(dt, events) {
+    const o = this.hull, x = this.mesh; if (!o.loose) { free(o); o.p.copy(x.position); o.q.copy(x.quaternion); o.v.copy(this.v); o.w.copy(r3(.7)).addScaledVector(dir.copy(this.pos).normalize(), rand(.9, 1.5) * (Math.random() < .5 ? -1 : 1)); events.falls?.(this.pos); }
+    const hard = roll(o, dt); this.pos.copy(o.p); x.position.copy(o.p); x.quaternion.copy(o.q); x.updateMatrixWorld(); shade(this.pos, 1.15); this.hotCore.value.setRGB(9, 2.3, .35).multiplyScalar(rand(0, 1)); this.glow.value.setRGB(4, .8, .1).multiplyScalar(rand(0, 1));
+    for (const g of FANS) { a.copy(g).applyMatrix4(x.matrixWorld); flare({ pos: a, size: rand(.9, 1.4), once: true, hold: true, color: [3.4, 1.15, .2] }); } this.leak = (this.leak ?? 0) - dt; if (this.leak < 0) { this.leak = .03; a.copy(FANS[Math.random() * 2 | 0]).applyMatrix4(x.matrixWorld); puff(a, rand(.6, .95), { v: V(rand(-.2, .2), rand(.4, .9), rand(-.2, .2)), life: rand(1, 1.7), alpha: .65, ember: 1.6, tint: [.1, .095, .09], from: .4 }); }
+    if (hard > 0 && touched.n.y > .5 || o.lost > .25 || this.dying < -1.1) { o.loose = o.awake = false; this.die(1); events.down(this.pos); } else if (hard > unit() * .5) { explode(a.copy(o.p).addScaledVector(touched.n, -1), .5); events.pop(a); }
   }
   next(events) {
     const w = 1 - this.hp / this.full; this.coreHurt = 0; this.hot = false; const plan = ['guns', 'rockets', 'core'][this.turnOf++ % 3]; freeSpot(view(), .4, 6.4, 8.8, this.goal, [0, .13], WIDE + .15, LOW); this.act = plan;
