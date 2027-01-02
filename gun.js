@@ -1,6 +1,6 @@
 // The guns, the hands that hold them, and everything they do: sway, aim, recoil, reload, changing from one to another.
 import * as THREE from './vendor/three.module.js';
-import { near, gunLens, lens, stage, painted, bendingShadow, picture, model, room, calm, gunView, NEAR_GLSL, ROOM_GLSL, light, renderer } from './scene.js';
+import { near, gunLens, lens, stage, painted, bendingShadow, picture, loose, model, room, calm, gunView, NEAR_GLSL, ROOM_GLSL, light, renderer } from './scene.js';
 import { stepEffects, frosty, UNIT, gunSmoke, gunFlare, rand } from './effects.js';
 import { lamp, view } from './film.js';
 import { ARMS, RIFLE, SHOTGUN, RAILGUN, LAUNCHER, ARCGUN, FREEZER, MINIGUN, GRAVGUN, BLADEGUN } from './arms.js';
@@ -102,23 +102,27 @@ void main() {
 const core = { uTime: clock, uOpen: { value: 1 }, uHot: { value: 1 } }, CORE = .25, hole = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), nearShader(core, `varying vec2 vAt; uniform float uOpen; void main() { vAt = position.xy * 3.; vec4 p = modelViewMatrix * vec4(0., 0., 0., 1.); p.xy += position.xy * ${(CORE * 3).toFixed(3)} * length(modelMatrix[0].xyz) * uOpen; gl_Position = throughGunLens(p); }`, HOLE + 'void main() { float r = length(vAt); vec4 c = hole(vAt); c.rgb *= smoothstep(3., 2.2, r); gl_FragColor = c; }', CLEAR)); hole.frustumCulled = false; hole.renderOrder = 29;
 
 const muzzle = new THREE.Object3D(); held.add(muzzle); muzzle.add(flashLight); flashLight.position.set(-.5, .9, 1.4);
-export async function load() {
-  const pic = async n => { const [base, orm, normal] = await Promise.all([picture(n + '_base', { color: true }), picture(n + '_orm'), picture(n + '_normal')]); return { base, orm, normal }; }, own = m => painted(m, { nearby: true, shade: shadeGun });
+export async function load(carried) {
+  const pic = async (n, get = loose) => { const [base, orm, normal] = await Promise.all([get(n + '_base', { color: true }), get(n + '_orm'), get(n + '_normal')]); return { base, orm, normal }; }, own = m => painted(m, { nearby: true, shade: shadeGun });
   const add = (to, name, geo, mat, parent) => { const q = to[name] = new THREE.Mesh(geo, mat); q.frustumCulled = false; q.castShadow = q.receiveShadow = true; const low = geo.userData.low; if (low) { const all = low[0]; q.onBeforeShadow = () => geo.setDrawRange(...low); q.onAfterShadow = () => geo.setDrawRange(0, all); } parent.add(q); return q; };      // low: a coarser shape is enough for the shadow
   const pane = (rig, name, geo, mark, ink) => { const q = add(rig.parts, name, geo, sightGlass(mark, ink), rig.g); q.castShadow = q.receiveShadow = false; q.renderOrder = 30; };
   await Promise.all([set.load(), (async () => {
-    const [m, a, b, h] = await Promise.all([model('gun-2.bin'), pic('rifle_a'), pic('rifle_b'), pic('hands')]), r = rigs[RIFLE], g = m.parts, A = own(a), B = own(b); r.info = m.info;
+    const [m, a, b, h] = await Promise.all([model('gun-2.bin'), pic('rifle_a'), pic('rifle_b'), pic('hands', picture)]), r = rigs[RIFLE], g = m.parts, A = own(a), B = own(b); r.info = m.info; r.pics = [...Object.values(a), ...Object.values(b)];
     add(r.parts, 'near', g.near, A, r.g); add(r.parts, 'far', g.far, B, r.g); add(r.parts, 'bolt', g.bolt, A, r.g); add(r.parts, 'handle', g.handle, A, r.g); add(r.parts, 'trigger', g.trigger, A, r.g); add(r.parts, 'mag', g.mag, B, r.mag); pane(r, 'glass', g.glass, ...MARKS[RIFLE]);
     add(hands, 'right', g.right, painted(h, { nearby: true, shade: shadeRight, cloth: .9 }), held); add(hands, 'left', g.left, painted(h, { nearby: true, shade: shadeLeft, bend, cloth: .9 }), left).customDepthMaterial = bendingShadow(bend);
     unpack(m.info.hold, hip); unpack(m.info.left, grip.hold); unpack(m.info.leftMag, grip.mag);
   })(), ...[SHOTGUN, RAILGUN, LAUNCHER, ARCGUN, FREEZER, MINIGUN, GRAVGUN, BLADEGUN].map(async i => {
-    const r = rigs[i], [m, maps] = await Promise.all([model(r.arm.id + '-2.bin'), pic(r.arm.id)]), g = m.parts, skin = own(maps); r.info = m.info;
+    const r = rigs[i], [m, maps] = await Promise.all([model(r.arm.id + '-2.bin'), pic(r.arm.id)]), g = m.parts, skin = own(maps); r.info = m.info; r.pics = Object.values(maps);
     for (const n of ['body', 'slide', 'bolt', 'trigger', 'mag', 'drum']) if (g[n]) add(r.parts, n, g[n], skin, n === 'mag' || n === 'drum' && i === LAUNCHER ? r.mag : r.g);
     if (r.parts.drum) r.parts.drum.position.set(0, r.info.drum, -(r.info.ahead ?? 0)); if (i === BLADEGUN) blades.load(g.drum, maps, .93); if (i === GRAVGUN) { r.parts.hole = hole; hole.position.set(...r.info.muzzle); r.g.add(hole); } pane(r, 'glass', g.glass, ...MARKS[i]); if (g.glass2) pane(r, 'glass2', g.glass2, -1, [0, 0, 0]);
     const bare = (name, mat, parent = r.g, order = 0) => { const q = add(r.parts, name, g[name], mat, parent); q.castShadow = q.receiveShadow = false; q.renderOrder = order; }; if (g.glow) { bare('glow', lights(charge, LIT[i])); bare('magglow', lights(cells, LIT[i]), r.mag); } if (g.gauge) bare('gauge', lights(cells, LIT[i])); if (g.ball) bare('ball', ballLook(), r.g, 28); if (g.ice) bare('ice', iceLook(), r.g, 27);
   })]);
-  ready = true; use(RIFLE); showAmmo(30, 30);
+  await stock(carried); ready = true; use(RIFLE); showAmmo(30, 30);
 }
+// Only the guns that are carried have their pictures on the graphics chip: that is nearly all the memory a gun takes. then: what to do once they
+// are there, and before the others go.
+let wanted = null;
+export async function stock(carried, then) { const mine = wanted = [...carried]; await Promise.all(mine.flatMap(i => rigs[i].pics.map(t => t.put()))); if (mine !== wanted) return; then?.(); for (const [i, r] of rigs.entries()) if (!mine.includes(i)) for (const t of r.pics) t.away(); }
 // Puts another gun in the hands.
 export function use(i) { cur.g.visible = false; cur = rigs[i]; cur.g.visible = true; if (!cur.info) return; muzzle.position.set(...cur.info.muzzle); screen.position.y = screenY + (cur.info.screen ?? 0); flashLight.color.setRGB(...cur.feel.color); shotAge = 9; shownAmmo = null; renderer.shadowMap.needsUpdate = true; }
 // All of them at once, for the first picture, so the phone has everything prepared.

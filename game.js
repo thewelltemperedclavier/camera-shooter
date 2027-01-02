@@ -47,7 +47,7 @@ let ready = false, arming = false, loadText = 'Loading people detection';      /
 const lit = () => { document.body.classList.toggle('lit', arming || cover.here); }, picture = () => cover.load().then(lit, e => console.warn('the main screen stays still', e)); picture();
 // The pictures on the buttons. Kept here, so the phone has them at hand when the display first shows.
 const faces = ['btn_guns-2', 'btn_rounds-2', 'btn_mags-2', 'btn_missile', 'btn_gifts', 'gear', 'coin', 'shop'].map(n => { const i = new Image(); i.src = `art/${n}.webp`; return i; });
-const jobs = [loadRooms(), Promise.all(faces.map(i => i.decode())).catch(e => console.warn('some buttons have no picture', e)), document.fonts.load('700 40px "Barlow Condensed"').catch(() => {}), gun.load(), world.load(), loadEffects(), loadMarks(), sfx.load().catch(e => console.warn('the sounds could not load', e)), sfx.loadShop().catch(e => console.warn('coins make no sound', e))]; let done = 0;
+const jobs = [loadRooms(), Promise.all(faces.map(i => i.decode())).catch(e => console.warn('some buttons have no picture', e)), document.fonts.load('700 40px "Barlow Condensed"').catch(() => {}), gun.load(rack.carried), world.load(), loadEffects(), loadMarks(), sfx.load().catch(e => console.warn('the sounds could not load', e)), sfx.loadShop().catch(e => console.warn('coins make no sound', e))]; let done = 0;
 for (const j of jobs) j.then(() => { $('levels').style.setProperty('--v', ++done / jobs.length); }, () => {});
 Promise.all(jobs).then(() => { view.fit(); setRoom('studio'); rehearse(); ready = true; for (const b of plays) b.disabled = false; showCoins(); $('mygun').hidden = $('kit').hidden = false; tellHome(); prepare().then(warm).catch(e => { console.warn('the levels could not load', e); if (!playing) { notice = 'The levels could not load. Check your connection, then tap to try again.'; tellHome(); } }); })
   .catch(e => { console.error('graphics failed', e); notice = 'The graphics could not load. Check your connection, then open the game again.'; tellHome(); });
@@ -59,7 +59,7 @@ let noPeople = false; eyes.load(p => { if (!noPeople) loadText = `Loading people
 // What every level needs on top of that: the program that measures rooms, the machines, their sounds. It comes while the start screen
 // is up. Whoever taps before it is there waits for the rest with the camera on.
 let got = 0, notice = '';      // got: how much of it is here, in percent. notice: something the player has to know
-const tellHome = () => { $('msg').textContent = notice || (battle.state.loaded ? '' : ready ? `Loading, ${got}%. The first time it downloads 50 MB.` : 'Loading. The first time it downloads 50 MB.'); };
+const tellHome = () => { $('msg').textContent = notice || (battle.state.loaded ? '' : ready ? `Loading, ${got}%. The first time it downloads 56 MB.` : 'Loading. The first time it downloads 56 MB.'); };
 const prepare = () => battle.load([Promise.all([sfx.loadMore(), sfx.loadDead(), sfx.loadCold(), sfx.loadDark(), sfx.loadRounds(), sfx.loadGifts(), sfx.loadGuns()]).catch(e => console.warn('some sounds could not load', e))], v => { got = v; tellHome(); }).then(tellHome);
 // All of it drawn once out of sight, so that nothing stutters when it first comes.
 let warmed = false; function warm() { if (warmed) return; warmed = true; const on = walls.shape.on; still(); walls.shape.on = true; battle.rehearse(true); film.present(true, performance.now(), .016, { rehearse: true, quiet: true }); battle.rehearse(false); walls.shape.on = on; }
@@ -92,7 +92,7 @@ function showGuns() {
 }
 // A gun from the rack changes places with the one in hand, and both can be seen doing that.
 function pick(b) {
-  const i = +b.dataset.gun, old = onRack[rack.carried.indexOf(rack.hand)]; if (i === rack.hand && !isNew(i)) return; lookAt(i); const swapped = take(i); showGuns(); sfx.unlock(); sfx.raise(i); inHand(); if (!swapped || calm) return;
+  const i = +b.dataset.gun, old = onRack[rack.carried.indexOf(rack.hand)]; if (i === rack.hand && !isNew(i)) return; lookAt(i); const swapped = take(i); showGuns(); sfx.unlock(); sfx.raise(i); if (swapped) gun.stock(rack.carried, inHand); else inHand(); if (!swapped || calm) return;
   const x = b.getBoundingClientRect(), y = old.getBoundingClientRect(), up = view.size.upright, dx = up ? x.top - y.top : x.left - y.left, dy = up ? y.left - x.left : x.top - y.top; for (const [e, k] of [[old, 1], [b, -1]]) e.animate([{ transform: `translate(${dx * k}px, ${dy * k}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.3,1)' });
 }
 const inHand = () => gun.show(rack.hand, fit()[rack.hand].mag); showGuns();

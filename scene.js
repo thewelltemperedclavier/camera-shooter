@@ -73,9 +73,13 @@ export function stepRoom(dt) { const k = 1 - Math.exp(-dt * 3); room.level += (g
 // ---- pictures and models
 const file = name => new URL('art/' + name, document.baseURI).href;
 const unzip = async name => { const r = await fetch(file(name)); if (!r.ok) throw new Error(name + ' ' + r.status); return new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(); };
-export async function picture(name, { color = false, flip = true, repeat = false } = {}) {
-  const img = new Image(); img.src = file(name + '.webp'); await img.decode(); const t = new THREE.Texture(img); t.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.flipY = flip; t.anisotropy = 4;
-  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true; renderer.initTexture(t); t.image = { width: img.width, height: img.height }; img.src = 'data:,'; return t;      // it is on the graphics chip now; the copy here would only fill the phone's memory
+const blank = ({ color = false, flip = true, repeat = false } = {}) => { const t = new THREE.Texture(); t.colorSpace = color ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.flipY = flip; t.anisotropy = 4; if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
+async function upload(t, src) { const img = new Image(); img.src = src; await img.decode(); t.image = img; t.needsUpdate = true; renderer.initTexture(t); t.image = { width: img.width, height: img.height }; img.src = 'data:,'; return t; }      // it is on the graphics chip now; the copy here would only fill the phone's memory
+export const picture = (name, how) => upload(blank(how), file(name + '.webp'));
+// One that isn't always needed: put() brings it to the graphics chip and away() takes it off again. Only its file stays in memory, which is small.
+export async function loose(name, how) {
+  const t = blank(how), r = await fetch(file(name + '.webp')); if (!r.ok) throw new Error(name + ' ' + r.status); const src = URL.createObjectURL(await r.blob()); let here = null;
+  t.put = () => here ??= upload(t, src).then(() => { if (!here) t.dispose(); }, e => { here = null; throw e; }); t.away = () => { if (here) { here = null; t.dispose(); } }; return t;
 }
 export async function loadRooms() {
   const b = await unzip('rooms.bin'), n = 256 * 128 * 4; ['studio', 'plain'].forEach((k, i) => { const t = new THREE.DataTexture(new Uint16Array(b, i * n * 2, n), 256, 128, THREE.RGBAFormat, THREE.HalfFloatType); t.wrapS = THREE.RepeatWrapping; t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; rooms[k] = t; });
