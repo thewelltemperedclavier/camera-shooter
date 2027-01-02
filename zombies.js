@@ -80,7 +80,7 @@ float zn(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f); r
   }
   if (uWounds > 0 || uGone > 0.) {
     float g = zn(vWall * 13.) * .6 + zn(vWall * 34.) * .4, k = 0., rim = 0.;
-    for (int i = 0; i < 5; i++) { if (i >= uWounds) break; float d = distance(vWall, uWound[i].xyz) / abs(uWound[i].w) + (g - .5) * .75; k = max(k, 1. - smoothstep(.35, 1., d)); rim = max(rim, exp(-pow((d - .62) / .16, 2.)) * max(0., uWound[i].w > 0. ? 1. : 0.)); }
+    for (int i = 0; i < 5; i++) { if (i >= uWounds) break; if (uWound[i].w < 0.) continue; float d = distance(vWall, uWound[i].xyz) / uWound[i].w + (g - .5) * .75; k = max(k, 1. - smoothstep(.35, 1., d)); rim = max(rim, exp(-pow((d - .62) / .16, 2.))); }
     diffuseColor.rgb *= mix(vec3(1.), vec3(.085, .05, .042), k); totalEmissiveRadiance += vec3(2.6, .46, .04) * rim * rim * uSore;
     if (uGone > 0.) { float e = g + clamp(vWall.y * .16, 0., .3) - uGone * 1.42; if (e < 0.) discard; diffuseColor.rgb *= mix(.05, 1., smoothstep(0., .42, e) * (1. - uGone * .7)); totalEmissiveRadiance += vec3(5.2, 1.15, .1) * pow(1. - smoothstep(0., .075, e), 1.5) + vec3(1.1, .16, .01) * smoothstep(.3, .0, e) * .35; }
   }` + cold.FROST.code,
@@ -172,12 +172,12 @@ export class Zombie extends Foe {
 
   // ---- being shot at
   meets(ray) {
-    const k = 1 / (this.size_ * ground.unit), a = Math.sin(this.turn), c = Math.cos(this.turn), m = this.mesh.position, ox = ray.origin.x - m.x, oy = ray.origin.y - m.y, oz = ray.origin.z - m.z, d = ray.direction, o = p.set((c * ox - a * oz) * k, oy * k, (a * ox + c * oz) * k), v = q.set(c * d.x - a * d.z, d.y, a * d.x + c * d.z), { at } = this; let best = 0;
+    const k = 1 / (this.size_ * ground.unit), a = Math.sin(this.turn), c = Math.cos(this.turn), m = this.mesh.position, ox = ray.origin.x - m.x, oy = ray.origin.y - m.y, oz = ray.origin.z - m.z, d = ray.direction, o = p.set((c * ox - a * oz) * k, oy * k, (a * ox + c * oz) * k), v = q.set(c * d.x - a * d.z, d.y, a * d.x + c * d.z), { at } = this; let best = 0, n = -1;
     for (const [i, e, r, name] of HIT) {
-      if (this.lost[name]) continue; const j = i * 3, E = e === 'top' ? this.top : e === 'tipL' ? this.tip.L : e === 'tipR' ? this.tip.R : null, x = at[j], y = at[j + 1], z = at[j + 2], X = (E ? E.x : at[e * 3]) - x, Y = (E ? E.y : at[e * 3 + 1]) - y, Z = (E ? E.z : at[e * 3 + 2]) - z;
+      n++; if (this.lost[name]) continue; const j = i * 3, E = e === 'top' ? this.top : e === 'tipL' ? this.tip.L : e === 'tipR' ? this.tip.R : null, x = at[j], y = at[j + 1], z = at[j + 2], X = (E ? E.x : at[e * 3]) - x, Y = (E ? E.y : at[e * 3 + 1]) - y, Z = (E ? E.z : at[e * 3 + 2]) - z;
       // the closest the line of the shot comes to the line of the bone
       const L = X * X + Y * Y + Z * Z || 1e-6, wx = o.x - x, wy = o.y - y, wz = o.z - z, b = v.x * X + v.y * Y + v.z * Z, dd = v.x * wx + v.y * wy + v.z * wz, ee = X * wx + Y * wy + Z * wz, den = L - b * b; let g = den > 1e-6 ? clamp((ee - b * dd) / den) : 0; const t = b * g - dd; if (t < 0) continue;
-      const fx = wx + v.x * t - X * g, fy = wy + v.y * t - Y * g, fz = wz + v.z * t - Z * g, easy = r * (this.bulk ?? 1) * (this.fire && name === 'torso' ? 1.35 : 1) + t * .008, off = fx * fx + fy * fy + fz * fz; if (off > easy * easy) continue; const hit = Math.max(.05, t - Math.sqrt(easy * easy - off)); if (!best || hit < best) { best = hit; this.part = name; } }
+      const fx = wx + v.x * t - X * g, fy = wy + v.y * t - Y * g, fz = wz + v.z * t - Z * g, easy = r * (this.bulk ?? 1) * (this.thick?.[n] ?? 1) * (this.fire && name === 'torso' ? 1.35 : 1) + t * .008, off = fx * fx + fy * fy + fz * fz; if (off > easy * easy) continue; const hit = Math.max(.05, t - Math.sqrt(easy * easy - off)); if (!best || hit < best) { best = hit; this.part = name; this.spot = n; } }
     return best / k;
   }
   // What a hit looks like: dust and old cloth, no blood.
@@ -188,12 +188,16 @@ export class Zombie extends Foe {
   hurt(damage, at, where) {
     if (!this.alive) return false; const blown = where === 'blast', part = blown ? 'torso' : where ?? this.part ?? 'torso'; if (!blown && this.blow) { this.shoved.addScaledVector(this.blow.dir, Math.min(4, .6 + damage * .1)); if (this.shoved.length() > HURL) this.shoved.setLength(HURL); } let took = damage * (PARTS[part] ?? 1); this.hp -= took; this.sore = 1; if (this.moan > .7) this.moan = Math.min(this.moan, rand(.1, .7));
     // where it was hit, on the body at rest: burnt there from now on
-    if (!blown && at) { const b = OF[part](), j = b * 3; this.into(s.copy(at)); const x = s.x - this.at[j], y = s.y - this.at[j + 1], z = s.z - this.at[j + 2], r = this.look.rest; tmp[0] = -this.w[b * 4]; tmp[1] = -this.w[b * 4 + 1]; tmp[2] = -this.w[b * 4 + 2]; tmp[3] = this.w[b * 4 + 3]; turned(tmp, 0, x, y, z); this.u.uWound.value[this.wounds++ % 5].set(r[j] + R[0], r[j + 1] + R[1], r[j + 2] + R[2], (rand(.075, .11) + Math.min(.08, damage * .0006)) * (part === 'head' ? .62 : 1)); this.u.uWounds.value = Math.min(5, this.wounds); }
+    if (!blown && at) this.scar(at, OF[part](), (rand(.075, .11) + Math.min(.08, damage * .0006)) * (part === 'head' ? .62 : 1));
     else if (blown) { for (let i = 0; i < 3; i++) this.u.uWound.value[this.wounds++ % 5].set(rand(-.18, .18), rand(.7, 1.5), rand(0, .16), rand(.16, .28)); this.u.uWounds.value = Math.min(5, this.wounds); }
     this.u.uSore.value = 1; const hard = Math.min(1.6, damage / 60) * (this.strong ? .35 : 1), away = Math.atan2(this.x, this.z), side = Math.sin(away - this.turn), front = -Math.cos(away - this.turn);      // the way the shot pushes, seen from its own front
     this.kickV.x += -front * hard * (part === 'head' ? 9 : 6) * (calm ? .5 : 1); this.kickV.z += (part.endsWith('L') ? -1 : part.endsWith('R') ? 1 : rand(-.6, .6)) * hard * 4; this.kickV.y += (part.endsWith('L') ? -1 : part.endsWith('R') ? 1 : rand(-.7, .7)) * hard * 6 + side * hard * 2; this.slow = Math.min(1, this.slow + hard * .55); const push = Math.min(1.5, damage * .006) * (blown ? 1.4 : 1) * (this.strong ? .3 : 1); this.vx += Math.sin(away) * push; this.vz += Math.cos(away) * push;
     if (this.hp > 0) { if (part in this.limb) { this.limb[part] -= damage; if (this.limb[part] <= 0) this.lose(part); } else if (blown && damage > 60 && Math.random() < .7) this.lose(Math.random() < .5 ? 'legL' : 'legR'); if (this.hp > 0) return false; }
     if (part === 'head') this.lose('head'); this.die(blown || force.kills ? 1.3 : 1); return true;
+  }
+  // A mark on its skin, where it goes along with bone `b`. wide: how large, or below 0 for a dent (warden.js).
+  scar(at, b, wide) {
+    const j = b * 3, r = this.look.rest; this.into(s.copy(at)); const x = s.x - this.at[j], y = s.y - this.at[j + 1], z = s.z - this.at[j + 2]; tmp[0] = -this.w[b * 4]; tmp[1] = -this.w[b * 4 + 1]; tmp[2] = -this.w[b * 4 + 2]; tmp[3] = this.w[b * 4 + 3]; turned(tmp, 0, x, y, z); this.u.uWound.value[this.wounds++ % 5].set(r[j] + R[0], r[j + 1] + R[1], r[j + 2] + R[2], wide); this.u.uWounds.value = Math.min(5, this.wounds);
   }
   // An arm, a leg or the head comes off, in a burst of dust and cinders.
   lose(part) {
@@ -221,8 +225,8 @@ export class Zombie extends Foe {
   }
   // What something at this place touches: the nearest part of it that is still there.
   touches(at, wide) {
-    if (at.distanceTo(this.pos) > 1.5 * this.size_ * ground.unit) return false; const k = 1 / (this.size_ * ground.unit), o = this.into(s.copy(at)), { at: P } = this; let best = wide * k, found = null;
-    for (const [i, e, r, name] of HIT) { if (this.lost[name]) continue; const j = i * 3, E = e === 'top' ? this.top : e === 'tipL' ? this.tip.L : e === 'tipR' ? this.tip.R : null, x = P[j], y = P[j + 1], z = P[j + 2], X = (E ? E.x : P[e * 3]) - x, Y = (E ? E.y : P[e * 3 + 1]) - y, Z = (E ? E.z : P[e * 3 + 2]) - z, g = clamp(((o.x - x) * X + (o.y - y) * Y + (o.z - z) * Z) / (X * X + Y * Y + Z * Z || 1e-6)), off = Math.hypot(o.x - x - X * g, o.y - y - Y * g, o.z - z - Z * g) - r * (this.bulk ?? 1); if (off < best) { best = off; found = name; } }
+    if (at.distanceTo(this.pos) > 1.5 * this.size_ * ground.unit) return false; const k = 1 / (this.size_ * ground.unit), o = this.into(s.copy(at)), { at: P } = this; let best = wide * k, found = null, n = -1;
+    for (const [i, e, r, name] of HIT) { n++; if (this.lost[name]) continue; const j = i * 3, E = e === 'top' ? this.top : e === 'tipL' ? this.tip.L : e === 'tipR' ? this.tip.R : null, x = P[j], y = P[j + 1], z = P[j + 2], X = (E ? E.x : P[e * 3]) - x, Y = (E ? E.y : P[e * 3 + 1]) - y, Z = (E ? E.z : P[e * 3 + 2]) - z, g = clamp(((o.x - x) * X + (o.y - y) * Y + (o.z - z) * Z) / (X * X + Y * Y + Z * Z || 1e-6)), off = Math.hypot(o.x - x - X * g, o.y - y - Y * g, o.z - z - Z * g) - r * (this.bulk ?? 1) * (this.thick?.[n] ?? 1); if (off < best) { best = off; found = name; this.spot = n; } }
     if (found) this.part = found; return !!found;
   }
   // Stopped by lightning.

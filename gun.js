@@ -211,7 +211,7 @@ export function draw(t, dt, { reload = 0, turn = { x: 0, y: 0 }, aiming = 0, dry
   const wide = Math.max(0, Math.min(1.5, aspect / .46 - 1)); from.copy(hip.pos); from.x += wide * .62; from.y -= wide * .1; from.z += .75; to.set(0, -info.sight, -2.5); hold.position.lerpVectors(from, to, k); q1.identity(); hold.quaternion.copy(hip.rot).slerp(q1, k); hold.position.y -= Math.sin(k * Math.PI) * .12;
   const lim = v => Math.max(-.16, Math.min(.16, v)), lx = lagX.step(dt, lim(turn.x * .05)), ly = lagY.step(dt, lim(turn.y * .05)), b = back.step(dt), up = rise.step(dt), rl = rollS.step(dt), sd = sideS.step(dt), still = 1 - k * .86;
   const f = cur.feel, glare = Math.max(0, flashFor / f.lit); flashFor -= dt; hot = Math.max(0, hot - dt * .35); boltBack = Math.max(0, boltBack - dt * 17); const lit = flashFor > 0; flashLight.intensity = lit ? span(f.bright) * (f.lit > .1 ? glare : 1) : 0;
-  if (lit && !calm) lamp(.5 + (hold.position.x * .12) * (1 - k), .45, .3, span(f.glare), ...f.color);      // kept small: big flashes this fast can harm people sensitive to them
+  light.uShot.value = lit && !calm ? span(f.glare) : 0; if (lit && !calm) lamp(.5 + (hold.position.x * .12) * (1 - k), .45, .3, span(f.glare), ...f.color);      // kept small: big flashes this fast can harm people sensitive to them
 
   // ---- reload
   const r = reload, turnUp = r ? ramp(r, 0, .17) * (1 - ramp(r, .84, 1)) : 0; if (r && !lastR) jolt.v += .6; for (const [at, v] of f.clicks) if (lastR < at && r >= at) jolt.v += v; lastR = r; const j = jolt.step(dt);

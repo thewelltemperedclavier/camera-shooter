@@ -48,8 +48,8 @@ export class Foe {
 function crumble(f, dir = null) { cold.shatter(f, dir); f.crumbles?.(); const at = f.pos.clone(); f.gone(); f.broken = true; for (const o of foes) if (o !== f && o.alive && !o.doomed && o.pos.distanceTo(at) < cold.RULES.near * (f.size + o.size)) cold.chill(o, cold.RULES.spreads); }
 // Damage from a shot or a blast. Returns true when that is the end of it. force: while `kills` is on, any hit does, and large ones take a lot more.
 export const force = { kills: false }, LARGE = 3;
-// While it is dealt with, `blow` says where it was hit and which way that went.
-export const harm = (f, damage, at, part, dir = null) => { if (f.iced > 0) { crumble(f, dir); return true; } if (force.kills) damage = f.strong || f.kind === 'heavy' ? damage * LARGE : Math.max(damage, f.full * 3); f.blow = { at: at.clone(), dir: dir ? dir.clone() : f.pos.clone().normalize(), part }; const dead = f.hurt(damage * (1 + f.cold * cold.RULES.brittle), at, part); f.blow = null; return dead; };
+// While it is dealt with, `blow` says where it was hit and which way that went. how: 'through' for what goes through armor, 'saw' for a saw blade.
+export const harm = (f, damage, at, part, dir = null, how = '') => { if (f.iced > 0) { crumble(f, dir); return true; } if (force.kills) damage = f.strong || f.kind === 'heavy' ? damage * LARGE : Math.max(damage, f.full * 3); f.blow = { at: at.clone(), dir: dir ? dir.clone() : f.pos.clone().normalize(), part, how }; const dead = f.hurt(damage * (1 + f.cold * cold.RULES.brittle), at, part); f.blow = null; return dead; };
 // What the pull of a black hole does to something in the air: in towards it, and round it at `rest` real metres. k: how strong, quick: how soon it gives in.
 export function swirl(pos, v, at, k, axis, dt, rest, quick) { const U = unit(); q.copy(at).sub(pos); const l = q.length() || 1, in_ = Math.max(-1, Math.min(1, (l / U - rest) * 1.6)) * 3.6 * U * k; s.crossVectors(axis, q).divideScalar(l).multiplyScalar(2.9 * U * Math.min(1, k * 1.4) * Math.min(1, 1.1 * U / l)).addScaledVector(q, in_ / l); v.lerp(s, 1 - Math.exp(-dt * quick * (.35 + k))); }
 // The shock of something that goes off: whoever is near and still there is thrown back, and so is all that lies about. speed: in real metres a second.
@@ -128,7 +128,7 @@ export function strike(dir = null) {
 }
 // Everything a shot meets that nothing stops, nearest first.
 export function inLine(dir = null) {
-  setRay(dir); const list = []; for (const f of foes) if (f.alive && !f.doomed) { const at = f.meets(aimRay); if (at) list.push({ foe: f, dist: at, part: f.part }); }
+  setRay(dir); const list = []; for (const f of foes) if (f.alive && !f.doomed) { const at = f.meets(aimRay); if (at) list.push({ foe: f, dist: at, part: f.part, how: 'through' }); }
   for (const b of bolts) if (b.visible && aimRay.direction.dot(b.position) > 0 && aimRay.distanceToPoint(b.position) < (b.wide ?? .38)) list.push({ bolt: b, dist: b.position.length() }); return list.sort((x, y) => x.dist - y.dist);
 }
 // The rail gun's shot: a beam that lights the room along its way, and burns where it ends or goes into something.
@@ -143,8 +143,8 @@ const see = (f, l) => { for (const [x, y] of [[0, 0], [0, .5], [.5, 0], [-.5, 0]
 export function reachOut(first, wide, hops, leap) {
   setRay(); let a = first, off = wide; acrossIt.set(-aimRay.direction.z, 0, aimRay.direction.x).normalize();
   if (!a) { for (const f of foes) if (f.alive && !f.doomed && f.mesh?.visible) { const l = f.pos.length(), way = Math.max(0, q.copy(f.pos).divideScalar(l).angleTo(aimRay.direction) - f.r * .5 / l); if (way < off && see(f, l)) { off = way; a = { foe: f, dist: l, part: f.main, dir: f.pos.clone().normalize() }; } } for (const b of bolts) if (b.visible) { const l = b.position.length(), way = q.copy(b.position).divideScalar(l).angleTo(aimRay.direction); if (way < off * .7) { off = way; a = { bolt: b, dist: l, dir: b.position.clone().normalize() }; } } }
-  if (!a) return []; const list = [a], at = V(); a.at = aimRay.direction.clone(); (a.dir ? a.at.copy(a.dir) : a.at).multiplyScalar(a.dist); at.copy(a.at); if (a.foe) at.lerp(a.foe.pos, .5);
-  while (list.length <= hops) { let next = null, near = leap * further(); for (const f of foes) { if (!f.alive || f.doomed || !f.mesh?.visible || list.some(o => o.foe === f)) continue; const d = f.pos.distanceTo(at) - f.r * .5; if (d < near) { near = d; next = f; } } if (!next) break; at.copy(next.pos); list.push({ foe: next, dist: at.length(), part: next.main, dir: at.clone().normalize(), at: at.clone() }); } return list;
+  if (!a) return []; a.how = 'through'; const list = [a], at = V(); a.at = aimRay.direction.clone(); (a.dir ? a.at.copy(a.dir) : a.at).multiplyScalar(a.dist); at.copy(a.at); if (a.foe) at.lerp(a.foe.pos, .5);
+  while (list.length <= hops) { let next = null, near = leap * further(); for (const f of foes) { if (!f.alive || f.doomed || !f.mesh?.visible || list.some(o => o.foe === f)) continue; const d = f.pos.distanceTo(at) - f.r * .5; if (d < near) { near = d; next = f; } } if (!next) break; at.copy(next.pos); list.push({ foe: next, dist: at.length(), part: next.main, how: 'through', dir: at.clone().normalize(), at: at.clone() }); } return list;
 }
 // Draws the lightning: from the gun to the first of them, or to `far` straight ahead, and on from one to the next.
 const flashes = [];
@@ -170,8 +170,8 @@ export function shotFrom(from, dist, dir, more) { setRay(dir); aimRay.at(dist, p
 export function hit(target, damage, dir = null, quiet = false) {
   if (target.bolt) { popBolt(target.bolt); return true; }
   const f = target.foe; setRay(target.dir ?? dir); aimRay.at(Math.max(.4, target.dist - (f.skin ?? .45)), p); p.add(r3(.12));
-  const way = target.way ?? aimRay.direction; if (f.struck) f.struck(p, way, quiet); else if (!quiet) { flare({ pos: p, size: rand(.7, 1.0), kind: 1, life: .09, turn: rand(0, 3), color: [9, 6, 3] }); sparks(p, 11, 5, { life: rand(.25, .5), color: [9, 4.6, 1.4], push: p.clone().normalize().multiplyScalar(-1.6) }); puff(p, .32, { life: .5, alpha: .5, tint: [.3, .29, .28] }); }
-  return harm(f, damage, p, target.part, way);
+  const way = target.way ?? aimRay.direction; if (f.struck) f.struck(p, way, quiet, target.part); else if (!quiet) { flare({ pos: p, size: rand(.7, 1.0), kind: 1, life: .09, turn: rand(0, 3), color: [9, 6, 3] }); sparks(p, 11, 5, { life: rand(.25, .5), color: [9, 4.6, 1.4], push: p.clone().normalize().multiplyScalar(-1.6) }); puff(p, .32, { life: .5, alpha: .5, tint: [.3, .29, .28] }); }
+  return harm(f, damage, p, target.part, way, target.how);
 }
 function popBolt(b) { if (b.pop) { b.pop(); return; } b.visible = false; flare({ pos: b.position, size: 1.1, life: .2, color: [9, 2.6, .8] }); flare({ pos: b.position, size: .2, grow: 5, kind: 2, life: .25, color: [3, .9, .3] }); sparks(b.position, 16, 4.5, { color: [8, 2, .5] }); }
 // Everything a blast at `pos` reaches. Returns those it destroyed.

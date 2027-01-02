@@ -79,7 +79,7 @@ export class Spitter extends Zombie {
 
   live(dt, t) {
     if (this.act === 'off') return; const busy = this.act === 'wind' || this.act === 'spew' || this.act === 'choke'; if (!busy || !this.alive) { this.sacTo = this.bendTo = 0; }
-    this.sac += (this.sacTo - this.sac) * (1 - Math.exp(-dt * (this.sacTo > this.sac ? 9 : 15))); this.bend += (this.bendTo - this.bend) * (1 - Math.exp(-dt * (this.act === 'spew' ? 19 : 7))); if (busy || this.act === 'stand' || this.act === 'walk') this.lean = this.stoop + this.bend;
+    this.sac += (this.sacTo - this.sac) * (1 - Math.exp(-dt * (this.sacTo > this.sac ? 9 : 15))); this.bend += (this.bendTo - this.bend) * (1 - Math.exp(-dt * (this.act === 'spew' ? 19 : 7))); if (busy || this.act === 'stand' || this.act === 'walk') this.lean += (this.stoop + this.bend - this.lean) * (1 - Math.exp(-dt * 22));
     const beat = .5 + .5 * Math.sin(this.seed + t * 2.3), want = this.alive ? this.iced > 0 ? .12 : .42 + .16 * beat + .5 * this.sore : 0; this.bright += (want - this.bright) * (1 - Math.exp(-dt * (this.alive ? 8 : 2.2))); this.u.uAcid.value.set(this.bright, this.sac * 1.5); this.u.uSac.value.w = this.sac * (1 + .1 * Math.sin(t * 31) * (this.act === 'wind' ? this.sac : 0)) + .10 * beat; super.live(dt, t);
   }
   draw(dt) {
