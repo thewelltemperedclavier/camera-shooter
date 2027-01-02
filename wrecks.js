@@ -32,6 +32,9 @@ const shine = (m, at, k) => { if (m.n < m.most) { m.instanceColor.setXYZ(m.n, k.
 function fans(mask, at, turn, blur, heat, chill) { for (let i = 0; i < 4; i++) if (mask >> i + 1 & 1) { const [x, y, z] = ducts[i]; put(kit.rotor, R.makeRotationY(turn * (i % 3 ? 1 : -1) * (1 + i * .07)).setPosition(x, y, z).premultiply(at), heat, chill); if (blur) put(kit.disc, R.makeTranslation(x, y + .012, z).premultiply(at)); } }
 // A drone in the air. Each picture starts with begin() and ends with end().
 export function show(d) { const m = d.mesh; if (!m.visible || !sees(m.position, size)) return; const at = m.matrixWorld, f = d.chill.value; for (const p of kit.parts) put(p, at, -1, f); fans(WHOLE, at, m.turn, !(d.iced > 0), -1, f); shine(kit.eye, at, m.eye.c.value); shine(kit.glow, at, m.glow.c.value); }
+// The same for the fans of other machines (machines.js). at: a matrix with the middle of one and how it lies; R: how large it is.
+const whirls = Array.from({ length: 12 }, () => new THREE.Matrix4()); let whirlN = 0;
+export function whirl(at, R) { if (whirlN < whirls.length) whirls[whirlN++].copy(at).scale(s.setScalar(R / .245)); }
 export function begin() { for (const m of all) m.n = 0; }
 export function end() { for (const m of all) { m.count = m.n; m.visible = m.n > 0; if (!m.n) continue; m.instanceMatrix.needsUpdate = true; if (m.heat) m.heat.needsUpdate = m.cold.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; } }
 
@@ -72,7 +75,7 @@ export function step(dt, tell) {
     if (!o.falls) { if (hard > 1.5 * k && o.knocks++ < 3) { tell.clank(o.p, hard / k); sparks(o.p, 5, 2.4, { life: .3, color: [7, 3.4, 1], push: touched.n.clone() }); } o.heat = Math.max(0, o.heat - dt * .2); if (o.smokes > 0) { o.smokes -= dt; smoulder(o, dt, Math.min(1, o.smokes / 1.6)); } }
   }
 }
-export function draw() { for (const o of parts) { if (!o.mask || !sees(o.p, o.r)) continue; const at = home(o), heat = o.falls ? .25 : o.heat; for (let i = 0; i < 5; i++) if (o.mask >> i & 1) put(kit.parts[i], at, heat); fans(o.mask, at, o.turn, o.falls && o.lift > .2, heat); } }
+export function draw() { for (let i = 0; i < whirlN; i++) put(kit.disc, whirls[i]); whirlN = 0; for (const o of parts) { if (!o.mask || !sees(o.p, o.r)) continue; const at = home(o), heat = o.falls ? .25 : o.heat; for (let i = 0; i < 5; i++) if (o.mask >> i & 1) put(kit.parts[i], at, heat); fans(o.mask, at, o.turn, o.falls && o.lift > .2, heat); } }
 export function clear() { for (const o of parts) drop(o); for (const o of spares) rid(o); begin(); end(); }
 // Everything there is to see of them, once, for the first picture.
 export function rehearse() { begin(); M.makeTranslation(0, 0, -6); for (const p of kit.parts) put(p, M, .5); fans(WHOLE, M, 0, true, .5); shine(kit.eye, M, { r: 1, g: .1, b: .1 }); shine(kit.glow, M, { r: 1, g: .2, b: .1 }); end(); }

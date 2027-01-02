@@ -92,9 +92,9 @@ export function spawn(fireEvery, hp) {
 }
 
 // A shot at the player. eye: where it leaves the machine, for the flash.
-// what: 'bolt'; 'burst', small and many; or 'core', large and slow.
+// what: 'bolt'; 'burst', small and many; 'slug', from a bulwark; or 'core', large and slow.
 export function bolt(pos, eye, speed = 8.5, what = 'bolt') {
-  const b = bolts.find(q => !q.visible && !q.step); if (!b) return null; const k = b.big = what === 'core' ? 2.4 : what === 'burst' ? .55 : 1; b.what = what; b.position.copy(pos); b.speed = speed; b.lookAt(0, 0, 0); b.scale.setScalar(k); b.visible = true; b.dot = 0; b.near = false; flare({ pos: eye, size: 1.5 * Math.min(1.3, k), life: .13, color: [9, 2.6, .7] }); flare({ pos: eye, size: 2.4 * Math.min(1.3, k), kind: 1, life: .1, color: [6, 1.8, .5] }); return b;
+  const b = bolts.find(q => !q.visible && !q.step); if (!b) return null; const k = b.big = what === 'core' ? 2.4 : what === 'slug' ? 1.7 : what === 'burst' ? .55 : 1; b.what = what; b.position.copy(pos); b.speed = speed; b.lookAt(0, 0, 0); b.scale.setScalar(k); b.visible = true; b.dot = 0; b.near = false; flare({ pos: eye, size: 1.5 * Math.min(1.3, k), life: .13, color: [9, 2.6, .7] }); flare({ pos: eye, size: 2.4 * Math.min(1.3, k), kind: 1, life: .1, color: [6, 1.8, .5] }); return b;
 }
 
 // ---- explosions

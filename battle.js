@@ -14,6 +14,9 @@ import * as cloaker from './cloaker.js';
 import * as splitter from './splitter.js';
 import * as spitter from './spitter.js';
 import * as warden from './warden.js';
+import * as machines from './machines.js';
+import * as bulwark from './bulwark.js';
+import * as bomber from './bomber.js';
 import { setOpenings } from './crawl.js';
 import * as world from './world.js';
 import { mood, haze } from './film.js';
@@ -36,10 +39,10 @@ const view = () => -world.yaw(), wrap = a => Math.atan2(Math.sin(a), Math.cos(a)
 export { gates as gatesForTests };
 export function load(extra, onProgress) {
   let p = 0; const say = v => { p = Math.max(p, v); onProgress(p); };
-  return loading ??= Promise.all([walls.load(say), foes.load(), breach.load(), dead.load(), cloaker.load(), splitter.load(), spitter.load(), warden.load(), gates.load(), drops.load(), ...extra]).then(() => { state.loaded = true; }).catch(e => { loading = null; throw e; });
+  return loading ??= Promise.all([walls.load(say), foes.load(), breach.load(), dead.load(), cloaker.load(), splitter.load(), spitter.load(), warden.load(), machines.load().then(() => { bulwark.build(); bomber.build(); }), gates.load(), drops.load(), ...extra]).then(() => { state.loaded = true; }).catch(e => { loading = null; throw e; });
 }
 // Brings the pictures of a level's enemies to the graphics chip, and takes those of the others off it. To be waited for before begin().
-const SETS = { scout: 'drone', dart: 'foes', crawler: 'foes', splitter: 'splitter', cloaker: 'cloaker', alpha: 'cloaker', spitter: 'spitter', warden: 'warden' };      // all others: 'dead'
+const SETS = { scout: 'drone', dart: 'foes', crawler: 'foes', splitter: 'splitter', cloaker: 'cloaker', alpha: 'cloaker', spitter: 'spitter', warden: 'warden', bulwark: 'machines', bomber: 'machines' };      // all others: 'dead'
 export const fetch = L => need(L.plan ? ['drone', 'foes'] : L.rounds ? ['dead', 'spitter', 'warden', 'drops'] : [...new Set(L.waves.flatMap(w => [w.come, ...(w.calls ?? [])]).flatMap(Object.keys).map(k => SETS[k] ?? 'dead'))]);
 // level: from levels.js. keep: the same room as the last round, so its measurements still hold
 export function begin(level, e, say, keep) {
@@ -50,9 +53,9 @@ export function begin(level, e, say, keep) {
 export const left = () => state.level.length - state.time;
 export function end() { state.phase = 'off'; state.boss = null; walls.shape.on = false; mood.scan = -1; clear(); }
 let outIn = 0, darkFor = 0, blinkIn = 0;      // in the dark: seconds until the lights fail, until the flashlight is back, and until the lights flicker
-function clear() { breach.clear(); splitter.clear(); gates.clear(); drops.clear(); floor.forget(); crowd = []; boarded = sunUp = false; sun = 0; wantDark = flicker = 0; wantNight = state.night = state.flash = 0; bolt = 9; outIn = darkFor = 0; blinkIn = 14; state.torch = 1; state.sonar = null; breach.night.uDawn.value = breach.night.uFlash.value = 0; dim(0); }
+function clear() { breach.clear(); splitter.clear(); machines.clear(); gates.clear(); drops.clear(); floor.forget(); crowd = []; boarded = sunUp = false; sun = 0; wantDark = flicker = 0; wantNight = state.night = state.flash = 0; bolt = 9; outIn = darkFor = 0; blinkIn = 14; state.torch = 1; state.sonar = null; breach.night.uDawn.value = breach.night.uFlash.value = 0; dim(0); }
 // All of it drawn once out of sight, so nothing stutters the first time.
-export function rehearse(on) { if (on) world.rehearseRoom(); foes.rehearse(on); breach.rehearse(on); gates.rehearse(on); drops.rehearse(on); dead.rehearse(on); cloaker.rehearse(on); splitter.rehearse(on); spitter.rehearse(on); warden.rehearse(on); if (!on) world.reset(); }
+export function rehearse(on) { if (on) world.rehearseRoom(); foes.rehearse(on); breach.rehearse(on); gates.rehearse(on); drops.rehearse(on); dead.rehearse(on); cloaker.rehearse(on); splitter.rehearse(on); spitter.rehearse(on); warden.rehearse(on); machines.rehearse(on); bulwark.rehearse(on); bomber.rehearse(on); if (!on) world.reset(); }
 
 // In front only: what is played in is the part of the room they have shown most of, near where they started. Returns how many of its 10 parts
 // are measured.
@@ -101,10 +104,10 @@ function lightning(k) { if (calm) return; state.flash = k; bolt = 0; boltIn = ra
 // Somewhere else to come in: a hole in the wall, near where the player looks.
 function hole() { return breach.breaches.length < 4 ? gates.dig(view(), field.half ? .7 : 1.1, events, null, 2.6) : null; }
 // What else can come in a wave, through a hole that is already open.
-const MACHINES = { scout: (q, hp) => foes.scout(q, 0, rand(2.4, 3.2), hp.scout), dart: q => foes.swarm(q, 1), crawler: (q, hp) => foes.crawl(q, hp.crawler, 0), splitter: (q, hp) => splitter.send(q, hp.splitter) };
+const MACHINES = { scout: (q, hp) => foes.scout(q, 0, rand(2.4, 3.2), hp.scout), dart: q => foes.swarm(q, 1), crawler: (q, hp) => foes.crawl(q, hp.crawler, 0), splitter: (q, hp) => splitter.send(q, hp.splitter), bulwark: (q, hp) => bulwark.send(q, hp.bulwark) ?? false, bomber: (q, hp) => bomber.send(q, hp.bomber) ?? false };
 const HEAVY = { gait: 'shamble', strong: true, big: 1.24 }, FURNACE = { gait: 'shamble', fire: true, big: 1.05 };
 const SPECIAL = { spitter: { gait: 'wade', hp: spitter.RULES.hp, big: 1.06 }, warden: { gait: 'march', hp: warden.RULES.hp, big: 1.12 } };      // those with a class of their own
-const LATE = { run: .8, furnace: .35, spitter: .3, warden: .25, splitter: .2, brute: 1.5, cloaker: .5, alpha: .3 }, crowdOf = come => { const l = []; for (const [kind, n] of Object.entries(come)) for (let i = 0; i < n; i++) l.push({ kind, when: (LATE[kind] ?? 0) + rand(0, 1.1) }); return l.sort((a, b) => a.when - b.when); };
+const LATE = { run: .8, furnace: .35, spitter: .3, warden: .25, splitter: .2, bulwark: .1, bomber: .7, brute: 1.5, cloaker: .5, alpha: .3 }, crowdOf = come => { const l = []; for (const [kind, n] of Object.entries(come)) for (let i = 0; i < n; i++) l.push({ kind, when: (LATE[kind] ?? 0) + rand(0, 1.1) }); return l.sort((a, b) => a.when - b.when); };
 function nextWave() {
   const L = state.level, w = now = L.rounds?.(++state.wave) ?? L.waves[state.wave++]; crowd = crowdOf(w.come); state.size = state.left = crowd.length; state.force = w.force ?? 1; state.hard = L.rounds ? !!w.brute : state.wave === L.waves.length; waveFor = 0; pause = L.rounds ? ROUNDS.pause : WAVES.pause; comeIn = .3; done = false;
   if (!gates.gates.length || w.hole === true || w.hole === 'few' && gates.gates.length < 2) { const windows = gates.gates.length; if (hole()) comeIn = windows ? .6 : .2; } Object.assign(dead.rules, { apart: w.apart ?? 1, most: w.most ?? 2, pace: w.pace ?? 1 }); if (L.rounds) drops.round(state.wave, state.size); if (state.wave > 1 && !L.dark && Math.random() < .6) lightning(.55); events.wave(state.wave, state.hard, w.word);

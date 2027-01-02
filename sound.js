@@ -115,7 +115,7 @@ export function boom(at, big = false) { play(big ? any('big', 2) : any('boom', 4
 export function gone(at) { for (const v of voices) if (v.at === at) cut(v); }      // stops what stayed with something that is no more
 
 // What each kind sounds like as it moves: the clip, how loud, and how near it has to be for all of that.
-const HUM = { drone: ['rotor', 1, 4.5], dart: ['buzz', .55, 3.5], crawler: ['legs', .9, 4.5], rocket: ['rush', .8, 4], heavy: ['heavy', 1.1, 7], splitter: ['roll', 1.1, 5] };
+const HUM = { drone: ['rotor', 1, 4.5], dart: ['buzz', .55, 3.5], crawler: ['legs', .9, 4.5], rocket: ['rush', .8, 4], heavy: ['heavy', 1.1, 7], splitter: ['roll', 1.1, 5], bulwark: ['rotor', 1.1, 5.5], bomber: ['rotor', 1.1, 6] };
 // Every drone has its own rotors: higher when it comes closer or winds up, uneven when it is badly hit.
 function engine(d, dt, t, share) {
   if (d.kind === 'zombie') { roar(d, t); tread(d, dt); return; } if (d.kind === 'cloaker') return;      // its steps come from cloaker.js
@@ -165,6 +165,8 @@ export const more = {
   // the warden: shots ring off its armor, pieces of that tear off and clatter on the floor, and without its vest it roars
   rings: (at, part) => at2('rings_', at, { near: 7, gain: part === 'visor' ? .7 : 1, rate: rand(.94, 1.07) * (part === 'vest' ? .86 : part === 'visor' ? 1.25 : part === 'helmet' ? 1.08 : 1) }), sheds: (at, name) => { at2(name === 'visor' ? 'visor' : 'sheds', at, { near: 8, fade: .5, rate: rand(.95, 1.05) * (name === 'vest' ? .84 : name === 'helmet' ? 1 : 1.1) }); },
   clatters: (at, hard, o) => { at2('clatters', at, { near: 6, gain: Math.min(1, .25 + hard * .3), rate: rand(.93, 1.07) * (o.name === 'vest' || o.name === 'back' ? .8 : o.name === 'visor' ? 1.3 : 1) }); }, roars: at => { moanAt = ac ? ac.currentTime + 1 : 0; at2('rages', at, { follow: true, near: 10, fade: .5, rate: rand(.96, 1.04) }); },
+  // the bulwark's shield: a shot runs into it, it fails, and it is back. The bomber turns on the player and lets go; its bomb ticks, and springs up again
+  shielded: at => at2('shock', at, { near: 7, gain: .5 }), shieldDown: at => at2('shock', at, { near: 9 }), shieldUp: at => at2('opens', at, { near: 7 }), bears: at => at2('charge', at, { near: 8 }), lets: at => at2('clank', at, { near: 8 }), skips: (at, n) => at2('thunk', at, { near: 8 }), tick: (at, k) => at2('tick', at, { near: 7 }),
   // a black hole: it opens, hums while it pulls, and gives way. A saw blade goes through something, bounces, or stays stuck
   opened(at) { at2('opens', at, { near: 9, fade: .5 }); at2('pulls', at, { follow: true, near: 8, fade: .5, rate: 1 }); }, caves: at => at2('caves', at, { near: 9, fade: .4 }),
   cuts: (at, flesh) => at2(flesh ? 'hews' : 'shears', at, { near: 8 }), rang: (at, made, hard) => { at2('rings', at, { near: 7, gain: .5 + .5 * hard, rate: rand(.92, 1.1) }); wall(at, made); }, stuck: (at, made) => { at2('sticks', at, { near: 7 }); wall(at, made); },

@@ -33,7 +33,7 @@
 // With waves and `dark: true`, the power fails, the radar only looks now and then, and after the last wave the lights are back.
 // waves: a list of the same as above, and every wave can mix everything there is: the dead, scout, dart, crawler (hp of the level says how
 //   much they take), cloaker, which is hardly to be seen until it strikes, splitter, an armoured ball that breaks into three small ones,
-//   and alpha, the leader of the cloakers.
+//   bulwark, which holds a shield in front of the others, bomber, whose bombs hop over the floor, and alpha, the leader of the cloakers.
 // alpha: how much it takes. calls: who it calls for help, the first and the second time. When it is down the lights come back, and that is the win.
 
 // Round n with the dead. All of it grows slowly and without an end: how many, how fast, how hard to stop and how hard they hit. Every fifth
@@ -78,13 +78,15 @@ export const LEVELS = [
   },
   {
     name: 'Blackout', note: 'Hunt in the dark by flashlight and sound', best: 'breach-best-blackout', foes: 'Enemies', ready: 'Room mapped. The lights are failing', won: 'You brought the lights back', dark: true,
-    survive: 1500, medals: [5000, 10000, 16000], hp: { scout: 75, crawler: 60, cloaker: 170, splitter: 110 },
+    survive: 1500, medals: [5000, 10000, 16000], hp: { scout: 75, crawler: 60, cloaker: 170, splitter: 110, bulwark: 130, bomber: 110 },
     waves: [
       { come: { scout: 2, crawler: 2 }, every: 1.7, hp: 100 },
       { come: { splitter: 2, shamble: 2 }, every: 2, hp: 110, apart: 1.5 },
+      { come: { bulwark: 1, scout: 2, shamble: 1 }, every: 1.6, hp: 110, apart: 1.4 },
       { come: { cloaker: 1, dart: 4, shamble: 1 }, every: 1.3, hp: 110, apart: 1.3, hole: true },
-      { come: { splitter: 2, run: 3, scout: 2 }, every: 1.4, hp: 120, apart: 1.1 },
-      { come: { cloaker: 2, crawler: 3, run: 2 }, every: 1.4, hp: 125, apart: 1, hole: true },
+      { come: { bomber: 1, run: 3, scout: 1 }, every: 1.5, hp: 115, apart: 1.2 },
+      { come: { bulwark: 1, splitter: 2, run: 2 }, every: 1.5, hp: 120, apart: 1.1 },
+      { come: { cloaker: 2, crawler: 3, bomber: 1 }, every: 1.4, hp: 125, apart: 1, hole: true },
       { come: { alpha: 1, splitter: 1, dart: 2 }, every: 2, hp: 130, apart: .9, alpha: 1700, calls: [{ dart: 3, run: 2 }, { cloaker: 1, splitter: 1 }] },
     ],
   },

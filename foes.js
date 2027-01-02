@@ -34,20 +34,20 @@ export function freeSpot(turn, spread, lo, hi, out, up = [-.07, .2], r = BODY + 
   let best = -9; for (let i = 0; i < 14; i++) { toward(fold(turn + rand(-spread, spread), (r + .3) / lo), rand(up[0], up[1]), dir); const far = space(dir, r, tall); if (far > best) { best = far; out.copy(dir).multiplyScalar(clamp(rand(lo, hi), 1.5, Math.max(1.5, far))); } if (far > lo) break; } return out;
 }
 // Just inside the room in front of a hole, where a machine is once all of it has come through.
-const inFront = (door, how, r, tall, out) => { out.copy(door.pos).addScaledVector(door.n, how); const l = out.length(); dir.copy(out).divideScalar(l); return out.setLength(clamp(space(dir, r, tall), 1.8, l)); };
-const isIn = (door, pos, how) => a.copy(pos).sub(door.pos).dot(door.n) > how;
+export const inFront = (door, how, r, tall, out) => { out.copy(door.pos).addScaledVector(door.n, how); const l = out.length(); dir.copy(out).divideScalar(l); return out.setLength(clamp(space(dir, r, tall), 1.8, l)); };
+export const isIn = (door, pos, how) => a.copy(pos).sub(door.pos).dot(door.n) > how;
 // The phone is held out in front of the player, so it moves to the side as they turn, and what is near shifts against the wall behind it.
 // The room's own picture does that by itself; the machines in it have to be moved. ARM: how far the phone is from the middle of the turn, in real metres.
 const ARM = .27, ahead = V(0, 0, -1), sway = V();
 function turned() { a.set(0, 0, -1).applyQuaternion(look); sway.copy(ahead).sub(a).multiplyScalar(ARM * shape.scale); if (sway.lengthSq() > 1) sway.set(0, 0, 0); ahead.copy(a); }
 // Keeps a flying machine in front of walls and furniture with its whole body. It sees them coming, so it never dips into one.
 const s0 = V(), s1 = V();
-function stay(pos, v, r, tall, dt, near, quick = 11) {
+export function stay(pos, v, r, tall, dt, near, quick = 11) {
   let l = pos.length(); s0.copy(pos).divideScalar(l); const wall = reach(s0); if (l < wall) { pos.addScaledVector(sway, 1 - l / wall); l = pos.length(); s0.copy(pos).divideScalar(l); } let far = space(s0, r, tall); for (const s of [.18, .42]) { s1.copy(pos).addScaledVector(v, s); far = Math.min(far, space(s1.normalize(), r, tall) + 2.8 * s); }
   far = Math.max(near, far); if (l <= far) return true; const out = v.dot(s0); if (out > 0) v.addScaledVector(s0, -out); pos.setLength(l + (far - l) * (1 - Math.exp(-dt * quick))); return l < far + .25;
 }
-const view = () => -yaw();      // where the player looks, turned to the right, as shape.js counts
-const angle = (x, y) => Math.abs(Math.atan2(Math.sin(x - y), Math.cos(x - y)));
+export const view = () => -yaw();      // where the player looks, turned to the right, as shape.js counts
+export const angle = (x, y) => Math.abs(Math.atan2(Math.sin(x - y), Math.cos(x - y)));
 
 // ---- scouts, from world.js, with a mind of their own here
 // door: the hole they come through, { from, pos, n }. i: how many go before this one.
