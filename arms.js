@@ -1,4 +1,5 @@
-// The six guns, and what each one does. Easy to change.
+// The nine guns, and what each one does. Easy to change. The player carries six of them (see kit.js). A gun is known by its place in this list, so new
+// ones go at the end.
 // mag: shots before a reload. low: when the display starts to warn. gap: ms between two shots. reload: ms.
 // body, head: damage of one shot (one pellet of the shotgun). zoom: how much nearer things look while aiming.
 // ink: the colour of its light: on its own screen and on its buttons.
@@ -16,5 +17,12 @@ export const ARMS = [
   { id: 'arcgun', name: 'Arc gun', ink: '#bdb6ff', note: 'Lightning that jumps between enemies', mag: 14, low: 3, gap: 340, reload: 2300, body: 46, head: 60, zoom: 1.4, open: [5, 3], shake: .5, near: .15, jumps: 4, leap: 3.4, fades: .72 },
   // cold: how much one shot freezes something with 140 health; at 1 it is solid. What cold does is in cold.js: large ones don't freeze, but they get slow and break more easily.
   { id: 'freezer', name: 'Freeze gun', ink: '#a5ecff', note: 'Freeze them solid, then shatter them', mag: 24, low: 6, gap: 150, reload: 2200, body: 9, head: 14, zoom: 1.6, open: [5, 2], shake: .22, cold: .36 },
+  // spins: seconds until its barrels are fast enough to fire, and until they stand still again. loose: how far its shots stray (at 1 m), from the hip and
+  // while aiming. The gap between two shots is shorter than that between some pictures, so game.js makes up for it.
+  { id: 'minigun', name: 'Minigun', ink: '#ff8f7a', note: 'Slow to start, then it doesn’t stop', mag: 120, low: 30, gap: 55, reload: 3400, body: 15, head: 44, zoom: 1.25, open: [1.6, .9], shake: .26, spins: [.45, 1.1], loose: [.022, .012] },
+  // A black hole. How long it pulls and how far it reaches is in hole.js; `body` is what the end of it does.
+  { id: 'gravgun', name: 'Gravity gun', ink: '#ff9be8', note: 'A black hole that pulls them all in', mag: 3, low: 1, gap: 1200, reload: 2800, body: 160, head: 160, zoom: 1.4, open: [9, 5], shake: 1.1, hole: true },
+  // Saw blades. How often they bounce and how they find the next one is in blades.js.
+  { id: 'bladegun', name: 'Blade gun', ink: '#c6f27a', note: 'Saw blades that bounce off your walls', mag: 8, low: 2, gap: 420, reload: 2100, body: 70, head: 140, zoom: 1.4, open: [7, 4], shake: .8, blade: true },
 ];
-export const RIFLE = 0, SHOTGUN = 1, RAILGUN = 2, LAUNCHER = 3, ARCGUN = 4, FREEZER = 5;
+export const RIFLE = 0, SHOTGUN = 1, RAILGUN = 2, LAUNCHER = 3, ARCGUN = 4, FREEZER = 5, MINIGUN = 6, GRAVGUN = 7, BLADEGUN = 8;

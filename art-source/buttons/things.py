@@ -1,5 +1,5 @@
 # What the buttons show besides the guns: a round for each gun, its magazine, a scope, and the missile of the airstrike.
-# python things.py <name> <out.png> [size] [samples]     names: round-<gun> mag-<gun> missile
+# python things.py <name> <out.png> [size] [samples]     names: round-<gun> mag-<gun> missile. The black hole of the gravity gun is drawn by hole.mjs instead.
 import sys, random; sys.path.insert(0, '/home/user/work/art'); sys.path.insert(0, '/home/user/work/art/btn'); from paint import *; import paint as pt; from light import *
 def wavy(o, y0, y1, n, k, phase=0.):      # ribs along the length
     for v in o.data.vertices:
@@ -21,6 +21,14 @@ S_ = lambda prof, k=1.: [(a * k, r * k) for a, r in prof]
 def cartridge():
     lathe([(0, 0), (0, .37), (.03, .47), (.06, .5), (.13, .5), (.16, .485), (.18, .41), (.27, .41), (.36, .505), (.4, .52), (2.42, .478), (2.5, .465), (2.68, .355), (2.76, .34), (3.06, .335), (3.08, .325), (3.08, .29), (2.8, .29)], (0, 0, 0), 'y', 'brass', 64)
     lathe([(2.8, .28), (3.12, .296), (3.3, .292), (3.56, .262), (3.82, .2), (3.98, .14)], (0, 0, 0), 'y', 'copper', 56); lathe([(3.98, .14), (4.1, .085), (4.17, .04), (4.19, 0)], (0, 0, 0), 'y', 'steel', 48)
+# five rounds of a belt, held side by side by black links
+def belt():
+    P = [(-.55 + .55 * i) * 2.1 for i in range(3)]
+    for x in P:
+        before = set(bpy.data.objects); cartridge(); new = [o for o in bpy.data.objects if o not in before]
+        for o in new: o.data.transform(Matrix.Translation((x, .16 * abs(x) ** 1.3 * (-1 if x < 0 else 1) * .0, 0)))
+        for y in (.98, 1.9): l = lathe([(y - .2, .5), (y - .2, .56), (y - .16, .585), (y + .16, .585), (y + .2, .56), (y + .2, .5)], (0, 0, 0), 'y', 'black', 56); l.data.transform(Matrix.Translation((x, 0, 0)))
+    for a, b in zip(P, P[1:]): box((a + b) / 2, 1.44, .0, b - a - .9, 1.02, .34, 'black', .04); box((a + b) / 2, 1.44, .2, b - a - .72, .3, .2, 'black', .04)
 def shell():
     lathe([(0, 0), (0, .5), (.02, .55), (.05, .57), (.12, .57), (.15, .55), (.17, .515), (.95, .515), (.99, .505), (.99, .4)], (0, 0, 0), 'y', 'brass', 72)
     h = lathe([(.9, .47), (.96, .497)] + [(.96 + i * .085, .497) for i in range(1, 24)] + [(2.98, .497), (3.06, .485), (3.1, .455), (3.095, .42), (3.02, .4)], (0, 0, 0), 'y', 'red', 144); wavy(h, .97, 2.95, 24, .013)
@@ -79,15 +87,19 @@ def missile():
         r = Matrix.Rotation(math.radians(45 + 90 * i), 4, 'Y')
         for pts, t, m in (([(.4, .4), (1.5, .4), (.84, 1.28), (.34, 1.32)], .036, 'gunmetal'), ([(1.95, .4), (2.42, .4), (2.2, .82), (1.98, .84)], .026, 'gunmetal')): f = prism(pts, 'x', -t, t, m, .014); f.data.transform(r)
     soft('flame', [(.12, .3), (-.1, .38), (-.5, .4), (-1.0, .33), (-1.6, .17), (-2.1, .0)], -2.1, .1, (1, .1, .003), (1, .33, .04), 2.6, 6.5, .9, .4); soft('core', [(.1, .2), (-.2, .22), (-.7, .14), (-1.2, 0)], -1.2, .1, (1, .5, .1), (1, .8, .45), 6, 14, 1.1, .4)
-INK = dict(rifle=(1, .56, .2), shotgun=(1, .3, .12), railgun=(.2, .95, .82), launcher=(1, .62, .12), arcgun=(.42, .34, 1), freezer=(.3, .78, 1))
-ROUND = dict(rifle=cartridge, shotgun=shell, railgun=dart, launcher=grenade, arcgun=cell, freezer=tank)
+INK = dict(rifle=(1, .56, .2), shotgun=(1, .3, .12), railgun=(.2, .95, .82), launcher=(1, .62, .12), arcgun=(.42, .34, 1), freezer=(.3, .78, 1), minigun=(1, .34, .2), gravgun=(1, .3, .78), bladegun=(.62, .95, .22))
+ROUND = dict(rifle=cartridge, shotgun=shell, railgun=dart, launcher=grenade, arcgun=cell, freezer=tank, minigun=belt)
 if __name__ == '__main__':
     name, path = sys.argv[1:3]; W = int(sys.argv[3]) if len(sys.argv) > 3 else 256; spp = int(sys.argv[4]) if len(sys.argv) > 4 else 48; kind, _, gun = name.partition('-')
     if kind == 'mag':
         import guns; guns.GLOW = {k: (c, 2.) for k, (c, _) in guns.GLOW.items()}; O = guns.openup(gun); use = [o for n, o in O.items() if (n in ('mag', 'magglow') or n.startswith('prism')) and gun != 'launcher' or gun == 'launcher' and n == 'drum']
         for n, o in O.items(): o.hide_render = o not in use
-        V = corners(use); mid, r = (V.min(0) + V.max(0)) / 2, np.ptp(V, 0).max() / 2; lights(mid, r * 1.15, INK[gun], key=1.1); yaw, rise, roll = (-58, 14, 0) if gun == 'launcher' else (-24, 10, 6); picture(path, use, yaw=yaw, rise=rise, roll=roll, W=W, H=W, spp=spp, pad=.03, exposure=dict(freezer=-1., launcher=-.25, rifle=-.35).get(gun, -.6), look='AgX - High Contrast')
+        V = corners(use); mid, r = (V.min(0) + V.max(0)) / 2, np.ptp(V, 0).max() / 2; lights(mid, r * 1.15, INK[gun], key=1.1); yaw, rise, roll = (-58, 14, 0) if gun == 'launcher' else (-24, 16, 6) if gun == 'bladegun' else (-24, 10, 6); picture(path, use, yaw=yaw, rise=rise, roll=roll, W=W, H=W, spp=spp, pad=.03, exposure=dict(freezer=-1., launcher=-.25, rifle=-.35).get(gun, -.6), look='AgX - High Contrast')
+    elif gun == 'bladegun':      # the blade itself, seen from above
+        import guns; O = guns.openup(gun); use = [O['drum']]
+        for n, o in O.items(): o.hide_render = o not in use
+        V = corners(use); mid, r = (V.min(0) + V.max(0)) / 2, np.ptp(V, 0).max() / 2; lights(mid, r * 1.3, INK[gun], key=1.1); picture(path, use, yaw=-20, rise=62, roll=14, W=W, H=W, spp=spp, pad=.02, exposure=-3.6, look='AgX - High Contrast')
     else:
         reset(); (missile if kind == 'missile' else ROUND[gun])(); metals(); pt.mode('lit', None); use = [o for o in bpy.data.objects if o.type == 'MESH' and o.name != 'tube']; V = corners(use); mid, r = (V.min(0) + V.max(0)) / 2, np.ptp(V, 0).max() / 2; lights(mid, r * 1.1, INK.get(gun, (1, .5, .15)))
-        yaw, rise, roll, ex = dict(cartridge=(-14, 8, 48, -.35), shell=(-34, 12, 48, -1.55), dart=(-22, 10, 46, -1.5), grenade=(-26, 10, 48, -1.35), cell=(-16, 12, 48, -.6), tank=(-20, 10, 48, -.95), missile=(-24, 12, -138, -1.45)).get((missile if kind == 'missile' else ROUND[gun]).__name__); F = kind != 'missile'
+        yaw, rise, roll, ex = dict(cartridge=(-14, 8, 48, -.35), shell=(-34, 12, 48, -1.55), dart=(-22, 10, 46, -1.5), grenade=(-26, 10, 48, -1.35), cell=(-16, 12, 48, -.6), tank=(-20, 10, 48, -.95), belt=(-62, 34, 30, -.5), missile=(-24, 12, -138, -1.45)).get((missile if kind == 'missile' else ROUND[gun]).__name__); F = kind != 'missile'
         [bpy.data.objects.remove(o) for o in list(bpy.data.objects) if o.type == 'LIGHT']; lights(mid, r * 1.1, INK.get(gun, (1, .5, .15)), flip=F); picture(path, use, yaw=yaw, rise=rise, roll=roll, W=W, H=W, spp=spp, pad=.02, exposure=ex, look='AgX - Punchy' if gun in ('shotgun', 'launcher') or not F else 'AgX - High Contrast', flip=F)

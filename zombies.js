@@ -136,9 +136,9 @@ export class Zombie extends Foe {
     this.shape();
   }
   shape() {
-    const { w, at, rows, look } = this, { rest } = look; for (let b = 0; b < 23; b++) {      // three rows of a matrix for each bone. What came off is drawn together into the joint it hung from
+    const { w, at, rows, look } = this, { rest } = look; for (let b = 0; b < 23; b++) {      // three rows of a matrix for each bone. What came off is drawn together into the joint it hung from, but not to nothing: a surface without a direction comes out as a white blot
       const i = b * 4, j = b * 3, r = b * 12, off = this.off?.[b] ?? -1, x = w[i], y = w[i + 1], z = w[i + 2], v = w[i + 3], X = rest[j], Y = rest[j + 1], Z = rest[j + 2]; let a0 = 1 - 2 * (y * y + z * z), a1 = 2 * (x * y - z * v), a2 = 2 * (x * z + y * v), b0 = 2 * (x * y + z * v), b1 = 1 - 2 * (x * x + z * z), b2 = 2 * (y * z - x * v), c0 = 2 * (x * z - y * v), c1 = 2 * (y * z + x * v), c2 = 1 - 2 * (x * x + y * y), px = at[j], py = at[j + 1], pz = at[j + 2];
-      if (off >= 0) { const k = off * 3; px = at[k]; py = at[k + 1]; pz = at[k + 2]; a0 = a1 = a2 = b0 = b1 = b2 = c0 = c1 = c2 = 0; }
+      if (off >= 0) { const k = off * 3; px = at[k]; py = at[k + 1]; pz = at[k + 2]; const e = .004; a0 *= e; a1 *= e; a2 *= e; b0 *= e; b1 *= e; b2 *= e; c0 *= e; c1 *= e; c2 *= e; }
       rows[r] = a0; rows[r + 1] = a1; rows[r + 2] = a2; rows[r + 3] = px - a0 * X - a1 * Y - a2 * Z; rows[r + 4] = b0; rows[r + 5] = b1; rows[r + 6] = b2; rows[r + 7] = py - b0 * X - b1 * Y - b2 * Z; rows[r + 8] = c0; rows[r + 9] = c1; rows[r + 10] = c2; rows[r + 11] = pz - c0 * X - c1 * Y - c2 * Z; }
     this.place(B.head, look.mark.head, this.top); this.place(B.handL, look.mark['finger3-3L'], this.tip.L); this.place(B.handR, look.mark['finger3-3R'], this.tip.R);
   }
@@ -212,6 +212,18 @@ export class Zombie extends Foe {
     // From here on it is a body that falls (ragdoll.js), pushed by what stopped it, and never on top of the player.
     this.lain = 0; this.limp = true; this.thud = this.burns = false; doll.start(this, gate, b ? b.part === 'blast' ? 'blast' : this.part : ''); if (b?.part === 'blast') doll.blown(b.at.x / U, (b.at.y - this.floor) / U, b.at.z / U, BLAST * heavy); else { const k = this.shoved.length() * heavy * (big > 1.2 ? 1.5 : 1); if (k > .1) { s.copy(b?.at ?? this.pos); q.copy(this.shoved).normalize(); doll.push(s.x / U, (s.y - this.floor) / U, s.z / U, q.x, q.y + .12, q.z, k, this.part === 'head' ? .35 : this.part?.startsWith('leg') ? .2 : .7); } }
     if (!this.outside && this.far < 2.1) doll.away(1.5); doll.open(b?.part !== 'blast'); this.numb = 0;      // the blast that stopped it doesn't push it twice
+  }
+  // In the pull of a black hole (hole.js): it is dragged over the floor and bent towards it, until it can't stand any more.
+  drawn(at, k, axis, dt) {
+    if (this.outside || this.act === 'climb' || this.act === 'rise') return; const U = ground.unit, dx = at.x / U - this.x, dz = at.z / U - this.z, l = Math.hypot(dx, dz) || 1, x = dx / l, z = dz / l, heavy = this.strong ? HEAVY : 1, a = Math.sin(this.turn), c = Math.cos(this.turn), stood = !!UPRIGHT[this.now?.c.name] || this.low;
+    if (stood && thing(this.x + x * .4, this.z + z * .4) < .3) { const go = 3.3 * k * heavy * Math.min(1, l / .5), h = 1 - Math.exp(-dt * 9); this.vx += (x * go - z * go * .35 - this.vx) * h; this.vz += (z * go + x * go * .35 - this.vz) * h; }
+    this.kickV.x += (a * x + c * z) * 62 * k * heavy * dt; this.kickV.z -= (c * x - a * z) * 50 * k * heavy * dt; this.kickV.y += Math.sin(clock * 17 + this.seed) * 30 * k * dt; this.slow = 1; this.jawTo = .6; if (!this.strong) { this.hot = false; if (this.act === 'swipe') { this.act = 'walk'; this.swung = .6; this.play(this.gait.clip, { fade: .2 }); } }
+  }
+  // What something at this place touches: the nearest part of it that is still there.
+  touches(at, wide) {
+    if (at.distanceTo(this.pos) > 1.5 * this.size_ * ground.unit) return false; const k = 1 / (this.size_ * ground.unit), o = this.into(s.copy(at)), { at: P } = this; let best = wide * k, found = null;
+    for (const [i, e, r, name] of HIT) { if (this.lost[name]) continue; const j = i * 3, E = e === 'top' ? this.top : e === 'tipL' ? this.tip.L : e === 'tipR' ? this.tip.R : null, x = P[j], y = P[j + 1], z = P[j + 2], X = (E ? E.x : P[e * 3]) - x, Y = (E ? E.y : P[e * 3 + 1]) - y, Z = (E ? E.z : P[e * 3 + 2]) - z, g = clamp(((o.x - x) * X + (o.y - y) * Y + (o.z - z) * Z) / (X * X + Y * Y + Z * Z || 1e-6)), off = Math.hypot(o.x - x - X * g, o.y - y - Y * g, o.z - z - Z * g) - r * (this.bulk ?? 1); if (off < best) { best = off; found = name; } }
+    if (found) this.part = found; return !!found;
   }
   // Stopped by lightning.
   shaken(k) { if (this.limp) this.doll.shake(.5 + .5 * k); }

@@ -81,4 +81,25 @@ def freezer():
             for e in (-1, 1): b = a + e * .9; o = (c + ca * r * .55, -.226 + sa * r * .55); s.poly(2, [(o[0] + math.cos(b) * q - math.sin(b) * p, o[1] + math.sin(b) * q + math.cos(b) * p) for q, p in ((0, -w * .7), (r * .38, -w * .7), (r * .38, w * .7), (0, w * .7))])
         s.text(2, far(1.72, .9), .15, 'KELVIN K7', .1, track=.008); s.text(0, far(2.75, .7), .15, 'EXTREME COLD', .055, '600', track=.006); s.text(2, far(-3.66, .2), -.5, 'K7', .15); s.save(f'freezer_{"l" if sgn < 0 else "r"}.png')
     Top().save('freezer_t.png')
-if __name__ == '__main__': shotgun(); railgun(); launcher(); arcgun(); freezer(); print('drawn')
+def minigun():
+    for sgn in (-1, 1):
+        s = Side(sgn); far = lambda y, w: y if sgn > 0 else y + w
+        s.text(2, far(-1.2, .74), -.045, 'MONSOON', .135, track=.012); s.text(2, far(-1.2, .6), -.15, 'SIX BARRELS  7.62 MM', .05, '600', track=.003)
+        s.text(2, far(1.72, 1.1), .155, 'MONSOON M6', .1, track=.008); s.text(0, far(2.72, .8), .155, 'KEEP CLEAR WHILE TURNING', .046, '600', track=.003); s.text(2, far(-3.66, .2), -.34, '6', .24); s.text(0, far(-1.44, .1), .2, '6', .12)
+        s.poly(0, [(1.2, .29), (1.27, .29), (1.27, -.35), (1.2, -.35)]); s.save(f'minigun_{"l" if sgn < 0 else "r"}.png')
+    t = Top(); t.text(2, 0, -1.18, 'M6', .16); t.text(2, 0, -1.32, 'SER 06-7731', .042, '600'); t.save('minigun_t.png')
+def gravgun():
+    for sgn in (-1, 1):
+        s = Side(sgn); far = lambda y, w: y if sgn > 0 else y + w
+        s.text(0, far(-1.2, .6), -.25, 'ABYSS', .1, track=.02); s.text(2, far(.74, .42), -.03, 'G1', .17, track=.01); s.text(0, far(.72, .5), -.17, 'EVENT HORIZON 2 M', .042, '600', track=.002)
+        for i in range(3): c, r = .97, .05 + i * .022; 
+        s.text(2, far(-3.3, .6), .03, 'ABYSS', .13, track=.02); s.poly(2, [(-2.5, .1), (-2.44, .1), (-2.44, -.06), (-2.5, -.06)]); s.text(0, far(-3.74, .1), -.5, '01', .11); s.save(f'gravgun_{"l" if sgn < 0 else "r"}.png')
+    t = Top(); t.text(2, 0, -1.2, 'G1', .15); t.text(0, 0, -1.33, 'DO NOT LOOK INTO IT', .036, '600'); t.save('gravgun_t.png')
+def bladegun():
+    for sgn in (-1, 1):
+        s = Side(sgn); far = lambda y, w: y if sgn > 0 else y + w
+        s.text(0, far(-1.14, .56), -.06, 'RIPSAW', .15, track=.01); s.text(2, far(-.34, .3), -.04, 'R8', .15); s.text(2, far(-.44, 1.4), -.265, 'MIND YOUR FINGERS', .052, '600', track=.006)
+        for i in range(6): y = .86 + i * .085; s.poly(2, [(y, -.16), (y + .042, -.16), (y + .11, .02), (y + .068, .02)])
+        s.text(2, far(4.5, .8), .04, 'RIPSAW', .11, track=.02); s.text(2, far(-3.66, .2), -.3, '8', .22); s.save(f'bladegun_{"l" if sgn < 0 else "r"}.png')
+    t = Top(); t.text(2, 0, 3.6, '24 T', .12); t.save('bladegun_t.png')
+if __name__ == '__main__': shotgun(); railgun(); launcher(); arcgun(); freezer(); minigun(); gravgun(); bladegun(); print('drawn')

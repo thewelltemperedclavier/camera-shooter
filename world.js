@@ -17,7 +17,10 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
 // Everyone who is out to get the player, of any kind. Each kind has its own class; this is what they share. others: called at every step
 // for kinds that go on moving when they are dead.
-export const foes = [], others = []; const here = new THREE.Matrix4(), from_ = V(), into = V(), k3 = V();
+export const foes = [], others = [];
+// What some guns have out in the room, from files of their own (hole.js, blades.js): { clear(), rehearse(on), some(f) } with f(place, size) for each of them.
+export const thrown = [];
+const here = new THREE.Matrix4(), from_ = V(), into = V(), k3 = V(), touch = new THREE.Ray();
 export class Foe {
   // grain, tone: how fine frost is on it, and the colour of its pieces. body: what of its mesh frost grows on.
   constructor() { Object.assign(this, { alive: false, doomed: 0, hp: 0, full: 1, pos: V(), r: .62, kind: 'drone', name: 'Drone', hot: false, size: .8, chill: { value: new THREE.Vector4(0, 0, 6.5, 0) }, grain: 6.5, tone: [.13, .125, .12], body: null, cold: 0, iced: 0, numb: 0, lag: 0 }); foes.push(this); }
@@ -28,6 +31,8 @@ export class Foe {
     here.copy(this.mesh.matrixWorld).invert(); from_.copy(ray.origin).applyMatrix4(here); into.copy(ray.direction).transformDirection(here).multiplyScalar(1 / this.mesh.scale.x); k3.copy(this.half).addScalar(this.pos.length() * .01); from_.divide(k3); into.divide(k3);      // a little easier when it is far away
     const a = into.dot(into), b = from_.dot(into), c = from_.dot(from_) - 1, q = b * b - a * c; return q < 0 || b > 0 ? 0 : Math.max(.3, (-b - Math.sqrt(q)) / a);
   }
+  // Is it touched by something as large as `wide` at this place? What of it that is, is then in `part`.
+  touches(at, wide) { if (at.distanceTo(this.pos) > this.r + wide) return false; this.part = null; touch.direction.copy(at).normalize(); this.meets(touch); return true; }
   // Takes damage. Returns true when that destroys it.
   hurt(damage) { this.hp -= damage; this.sore = 1; if (this.hp > 0) return false; this.die(1); return true; }
   // It stops working: the machine it took its orders from is no more.
@@ -44,7 +49,9 @@ function crumble(f, dir = null) { cold.shatter(f, dir); f.crumbles?.(); const at
 // Damage from a shot or a blast. Returns true when that is the end of it. force: while `kills` is on, any hit does, and large ones take a lot more.
 export const force = { kills: false }, LARGE = 3;
 // While it is dealt with, `blow` says where it was hit and which way that went.
-const harm = (f, damage, at, part, dir = null) => { if (f.iced > 0) { crumble(f, dir); return true; } if (force.kills) damage = f.strong || f.kind === 'heavy' ? damage * LARGE : Math.max(damage, f.full * 3); f.blow = { at: at.clone(), dir: dir ? dir.clone() : f.pos.clone().normalize(), part }; const dead = f.hurt(damage * (1 + f.cold * cold.RULES.brittle), at, part); f.blow = null; return dead; };
+export const harm = (f, damage, at, part, dir = null) => { if (f.iced > 0) { crumble(f, dir); return true; } if (force.kills) damage = f.strong || f.kind === 'heavy' ? damage * LARGE : Math.max(damage, f.full * 3); f.blow = { at: at.clone(), dir: dir ? dir.clone() : f.pos.clone().normalize(), part }; const dead = f.hurt(damage * (1 + f.cold * cold.RULES.brittle), at, part); f.blow = null; return dead; };
+// What the pull of a black hole does to something in the air: in towards it, and round it at `rest` real metres. k: how strong, quick: how soon it gives in.
+export function swirl(pos, v, at, k, axis, dt, rest, quick) { const U = unit(); q.copy(at).sub(pos); const l = q.length() || 1, in_ = Math.max(-1, Math.min(1, (l / U - rest) * 1.6)) * 3.6 * U * k; s.crossVectors(axis, q).divideScalar(l).multiplyScalar(2.9 * U * Math.min(1, k * 1.4) * Math.min(1, 1.1 * U / l)).addScaledVector(q, in_ / l); v.lerp(s, 1 - Math.exp(-dt * quick * (.35 + k))); }
 // The shock of something that goes off: whoever is near and still there is thrown back, and so is all that lies about. speed: in real metres a second.
 export function jolt(at, wide, speed) { shove(at, wide, speed); for (const f of foes) { if (!f.alive || f.doomed || !f.push || f.iced > 0) continue; q.copy(f.pos).sub(at); const l = q.length(), far = wide + f.r; if (l < far && l > .05) f.push(q.divideScalar(l), (1 - l / far) * speed * unit()); } }
 
@@ -54,6 +61,8 @@ class Scout extends Foe { half = V(.95, .4, .78); skin = 0; die(big) { kill(this
   // A push where it was hit tips it over, and it has to find its balance again.
   tip = V(); tipV = V(); tilt(way, k, at = null) { if (at) arm_.copy(at).sub(this.pos); else arm_.set(0, .4, 0); this.tipV.addScaledVector(arm_.cross(way).applyQuaternion(back4.copy(this.mesh.quaternion).invert()), k); }
   push(way, k) { this.mind?.v.addScaledVector(way, k); this.thrown = .5; this.tilt(way, k * 1.4); }
+  // In the pull of a black hole (hole.js) it is dragged round it and can't aim. Not while it is still behind a wall, or hides.
+  drawn(at, k, axis, dt) { const m = this.mind; if (!m?.free) return; swirl(this.pos, m.v, at, k, axis, dt, .42, 9); m.left = Math.max(m.left, .5); this.thrown = .5; this.charge = 0; this.fireIn = Math.max(this.fireIn, 1.3); this.tipV.add(s.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(k * 95 * dt)); }
   hurt(damage, at, part) { const b = this.blow, k = Math.min(2.5, damage / 25); if (b && part !== 'blast') { this.mind?.v.addScaledVector(b.dir, 1.1 * k); this.tilt(b.dir, 15 * k, b.at); } return super.hurt(damage); }
 }
 export const drones = Array.from({ length: MAX }, () => new Scout());
@@ -72,7 +81,7 @@ const ahead = V(); export const yaw = () => { ahead.set(0, 0, -1).applyQuaternio
 export const yawTo = p => Math.atan2(-p.x, -p.z);
 
 export function reset() {
-  for (const f of foes) { f.alive = f.hot = false; f.doomed = 0; f.gone(); } for (const b of bolts) b.visible = false; wrecks.clear(); for (const n of nades) n.visible = false; booms.length = rays.length = flashes.length = 0; missiles.length = 0; boom = 0; clearEffects(); clearMarks(); cold.clear();
+  for (const f of foes) { f.alive = f.hot = false; f.doomed = 0; f.gone(); } for (const b of bolts) b.visible = false; wrecks.clear(); for (const n of nades) n.visible = false; booms.length = rays.length = flashes.length = 0; missiles.length = 0; boom = 0; clearEffects(); clearMarks(); cold.clear(); for (const o of thrown) o.clear();
 }
 export const count = kind => foes.reduce((n, f) => n + (f.alive && !f.doomed && (!kind || f.kind === kind) ? 1 : 0), 0);
 // Takes a drone out of store. Where it comes from, how it flies and when it shoots is up to foes.js.
@@ -160,8 +169,8 @@ export function shotFrom(from, dist, dir, more) { setRay(dir); aimRay.at(dist, p
 export function hit(target, damage, dir = null, quiet = false) {
   if (target.bolt) { popBolt(target.bolt); return true; }
   const f = target.foe; setRay(target.dir ?? dir); aimRay.at(Math.max(.4, target.dist - (f.skin ?? .45)), p); p.add(r3(.12));
-  if (f.struck) f.struck(p, aimRay.direction, quiet); else if (!quiet) { flare({ pos: p, size: rand(.7, 1.0), kind: 1, life: .09, turn: rand(0, 3), color: [9, 6, 3] }); sparks(p, 11, 5, { life: rand(.25, .5), color: [9, 4.6, 1.4], push: p.clone().normalize().multiplyScalar(-1.6) }); puff(p, .32, { life: .5, alpha: .5, tint: [.3, .29, .28] }); }
-  return harm(f, damage, p, target.part, aimRay.direction);
+  const way = target.way ?? aimRay.direction; if (f.struck) f.struck(p, way, quiet); else if (!quiet) { flare({ pos: p, size: rand(.7, 1.0), kind: 1, life: .09, turn: rand(0, 3), color: [9, 6, 3] }); sparks(p, 11, 5, { life: rand(.25, .5), color: [9, 4.6, 1.4], push: p.clone().normalize().multiplyScalar(-1.6) }); puff(p, .32, { life: .5, alpha: .5, tint: [.3, .29, .28] }); }
+  return harm(f, damage, p, target.part, way);
 }
 function popBolt(b) { b.visible = false; flare({ pos: b.position, size: 1.1, life: .2, color: [9, 2.6, .8] }); flare({ pos: b.position, size: .2, grow: 5, kind: 2, life: .25, color: [3, .9, .3] }); sparks(b.position, 16, 4.5, { color: [8, 2, .5] }); }
 // Everything a blast at `pos` reaches. Returns those it destroyed.
@@ -275,7 +284,7 @@ export function step(dt, t, events) {
 export const blastGlow = () => boom;
 // Shows one of everything for a single picture while the game loads, so the phone has it all prepared and nothing stutters the first time.
 export function rehearse(on) {
-  for (const m of [...bolts, ...nades]) { m.visible = on; m.position.set(0, 0, -6); } if (!on) { reset(); return; } wrecks.rehearse(); explode(V(0, 0, -6)); mark('wall', V(0, 0, -4), V(0, 0, 1)); burst('soft', V(0, 0, -4), V(0, 0, 1)); stepMarks(.02); tracer(V(0, 0, -1), V(0, 0, -5), 95); puff(V(0, 0, -5), 1); beam(V(.3, -.3, -1), V(0, 0, -6)); boomLight.intensity = boltLight.intensity = 1; stepEffects(.02);
+  for (const m of [...bolts, ...nades]) { m.visible = on; m.position.set(0, 0, -6); } for (const o of thrown) o.rehearse(on); if (!on) { reset(); return; } wrecks.rehearse(); explode(V(0, 0, -6)); mark('wall', V(0, 0, -4), V(0, 0, 1)); burst('soft', V(0, 0, -4), V(0, 0, 1)); stepMarks(.02); tracer(V(0, 0, -1), V(0, 0, -5), 95); puff(V(0, 0, -5), 1); beam(V(.3, -.3, -1), V(0, 0, -6)); boomLight.intensity = boltLight.intensity = 1; stepEffects(.02);
 }
 // The same for what is only seen in a room that has been measured.
 export function rehearseRoom() { const at = V(0, 0, -4), n = V(0, 0, 1); mark('wall', at, n); blacken(at, n, .5); rime(at, n, .5); burst('soft', at, n); arc(V(-.3, -.3, -1), at); cold.rehearse(true); explode(V(0, 0, -6)); stepMarks(.02); stepEffects(.02); }
@@ -301,5 +310,5 @@ export const bearing = a => wrap(yaw() - a);
 const inBox = (pos, r, x0, y0, x1, y1, dist) => { if (pos.length() < dist) return false; onScreen(pos, s); if (s.z < 0) return false; const m = r / s.z / view.y / 2; return s.x > x0 - m / lens.aspect && s.x < x1 + m / lens.aspect && s.y > y0 - m && s.y < y1 + m; };
 export function behind(x0, y0, x1, y1, dist) {
   for (const d of foes) if (d.alive && inBox(d.pos, d.size, x0, y0, x1, y1, dist)) return true; for (const b of booms) if (inBox(b.pos, 1.7, x0, y0, x1, y1, dist)) return true;
-  for (const b of bolts) if (b.visible && inBox(b.position, .4, x0, y0, x1, y1, dist)) return true; for (const o of wrecks.parts) if (o.mask && (o.awake || o.age < 4) && inBox(o.p, .5, x0, y0, x1, y1, dist)) return true; return marksBehind(x0, y0, x1, y1, dist);
+  for (const b of bolts) if (b.visible && inBox(b.position, .4, x0, y0, x1, y1, dist)) return true; for (const o of wrecks.parts) if (o.mask && (o.awake || o.age < 4) && inBox(o.p, .5, x0, y0, x1, y1, dist)) return true; if (thrown.some(o => o.some((p, r) => inBox(p, r, x0, y0, x1, y1, dist)))) return true; return marksBehind(x0, y0, x1, y1, dist);
 }

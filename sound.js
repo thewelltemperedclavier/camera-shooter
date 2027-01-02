@@ -9,7 +9,7 @@ const clips = {}, voices = new Set(), rand = (a, b) => a + Math.random() * (b - 
 let ac = null, all, hands, around, daze;      // hands: the gun and what the player feels. around: the room, which steps back while the gun fires.
 
 const later = {}, once = name => (later[name] ??= load(name).catch(e => { later[name] = null; throw e; }));
-export const loadMore = () => once('sounds2'), loadHits = () => once('hits'), loadDead = () => once('sounds3'), loadCold = () => once('sounds4'), loadDark = () => once('sounds5'), loadShop = () => once('sounds6'), loadRounds = () => once('sounds7'), loadGifts = () => once('sounds8');      // the machines and the walls, bullets on different things, the night with the dead, the arc gun and the freeze gun, what hunts in the dark, coins and upgrades, a round survived, and what the dead leave behind
+export const loadMore = () => once('sounds2'), loadHits = () => once('hits'), loadDead = () => once('sounds3'), loadCold = () => once('sounds4'), loadDark = () => once('sounds5'), loadShop = () => once('sounds6'), loadRounds = () => once('sounds7'), loadGifts = () => once('sounds8'), loadGuns = () => once('sounds9');      // the machines and the walls, bullets on different things, the night with the dead, the arc gun and the freeze gun, what hunts in the dark, coins and upgrades, a round survived, what the dead leave behind, and the minigun, the gravity gun and the blade gun
 export async function load(set_ = 'sounds') {
   const file = name => fetch(new URL('art/' + name + '?v=26', document.baseURI)).then(r => { if (!r.ok) throw new Error(name + ' ' + r.status); return r; });
   const [map, data] = await Promise.all([file(set_ + '.json').then(r => r.json()), file(set_ + '.mp3').then(r => r.arrayBuffer())]);
@@ -77,16 +77,26 @@ export function shot(i = 0) {
   if (i === 3) { play(any('lob', 3), { gain: rand(.94, 1.06), rate: rand(.97, 1.03) }); play('drum', { wait: .06 }); return; }
   if (i === 4) { play(any('arc', 4), { gain: rand(.94, 1.06), rate: rand(.96, 1.04) }); return; }
   if (i === 5) { play(any('frost', 4), { gain: rand(.9, 1.06), rate: rand(.95, 1.05) }); return; }
+  if (i === 6) return;      // one long sound, see `barrels`
+  if (i === 7) { play(any('well', 2), { rate: rand(.97, 1.03) }); play('railup', { wait: .1, rate: .8, gain: .8 }); return; }
+  if (i === 8) { play(any('saw', 3), { gain: rand(.94, 1.06), rate: rand(.96, 1.04) }); play('sawup', { wait: .15, rate: rand(.97, 1.03) }); return; }
   play(any('rifle', 6), { gain: rand(.9, 1.08), rate: rand(.975, 1.025) }); ring = play('tail', { wait: .112 });      // the echo is only heard after the last shot
   play(any('case', 5), { wait: rand(.45, .7), pan: rand(.15, .5), gain: rand(.5, 1) });
 }
+// The minigun: its motor runs up and down with the barrels, and its fire is one sound that goes on, with an end of its own.
+let motor = null, hail = null, casesAt = 0;
+export function barrels(spin, on) {
+  if (!ac) return; if (motor && !voices.has(motor)) motor = null; if (hail && !voices.has(hail)) hail = null; const t = ac.currentTime;
+  if (spin > .01) { if (!motor) { motor = play('motor', { loop: true, gain: .001 }); play('spool'); } if (motor) { set(motor.rate, .45 + .55 * spin, t); set(motor.loud, (on ? .3 : .9) * spin ** 1.1, t); } } else if (motor) { cut(motor, .1); motor = null; }
+  if (on) { shotAt = t; if (!hail) { cut(ring, .02); ring = null; hail = play('hail', { loop: true, from: rand(0, 1) }); } if (t > casesAt) { casesAt = t + rand(.05, .11); play(any('case', 5), { wait: rand(.45, .7), pan: rand(.15, .5), gain: rand(.3, .7) }); } } else if (hail) { cut(hail, .03); hail = null; ring = play('hailtail'); }
+}
 export const begin = () => { play('raise', { wait: .25 }); };
 // Reloading and changing guns: what is heard when, in parts of the time the reload takes. rate: heavier things sound lower.
-const LOADS = [[['mag_out', .184, 1], ['mag_in', .6, 1], ['bolt', .721, 1], ['raise', .82, 1]], [['mag_out', .184, .9], ['mag_in', .6, .9], ['rack', .826, 1], ['raise', .84, 1]], [['mag_out', .184, 1.14], ['mag_in', .6, 1.12], ['railup', .64, 1.25], ['raise', .82, 1]], [['mag_out', .184, .76], ['mag_in', .6, .76], ['drum', .76, .92], ['raise', .84, .92]], [['mag_out', .184, 1.08], ['mag_in', .6, 1.06], ['arcup', .63, 1], ['raise', .84, 1]], [['mag_out', .184, .96], ['vent', .2, 1], ['mag_in', .6, .94], ['vent', .63, 1.25], ['raise', .84, 1]]];
+const LOADS = [[['mag_out', .184, 1], ['mag_in', .6, 1], ['bolt', .721, 1], ['raise', .82, 1]], [['mag_out', .184, .9], ['mag_in', .6, .9], ['rack', .826, 1], ['raise', .84, 1]], [['mag_out', .184, 1.14], ['mag_in', .6, 1.12], ['railup', .64, 1.25], ['raise', .82, 1]], [['mag_out', .184, .76], ['mag_in', .6, .76], ['drum', .76, .92], ['raise', .84, .92]], [['mag_out', .184, 1.08], ['mag_in', .6, 1.06], ['arcup', .63, 1], ['raise', .84, 1]], [['mag_out', .184, .96], ['vent', .2, 1], ['mag_in', .6, .94], ['vent', .63, 1.25], ['raise', .84, 1]], [['mag_out', .184, .72], ['mag_in', .6, .72], ['bolt', .74, .8], ['raise', .84, .86]], [['mag_out', .184, 1.02], ['mag_in', .6, 1], ['railup', .64, .8], ['raise', .84, .96]], [['mag_out', .184, .96], ['mag_in', .6, .94], ['sawup', .68, 1], ['raise', .84, .98]]];
 export function reload(i = 0, time = 1.9) { quiet(); change_ = [play('lower'), ...LOADS[i].map(([name, at, rate]) => play(name, { wait: Math.max(0, at * time - (name === 'mag_in' ? .32 / rate : 0)), rate }))]; }
 const quiet = () => { for (const v of change_) cut(v); change_ = []; };
 export const change = () => { quiet(); play('lower', { rate: 1.12 }); };
-export const raise = (i = 0) => { play('raise', { rate: [1, .94, 1.06, .88, 1.02, .94][i] }); if (i === 1) play('rack', { wait: .1, gain: .7 }); if (i === 2) play('railup', { wait: .05, gain: .7, rate: 1.3 }); if (i === 3) play('drum', { wait: .14, gain: .8 }); if (i === 4) play('arcup', { wait: .06, gain: .8, rate: 1.1 }); if (i === 5) play('vent', { wait: .1, gain: .6, rate: 1.15 }); };
+export const raise = (i = 0) => { play('raise', { rate: [1, .94, 1.06, .88, 1.02, .94, .84, .94, .98][i] }); if (i === 1) play('rack', { wait: .1, gain: .7 }); if (i === 2) play('railup', { wait: .05, gain: .7, rate: 1.3 }); if (i === 3) play('drum', { wait: .14, gain: .8 }); if (i === 4) play('arcup', { wait: .06, gain: .8, rate: 1.1 }); if (i === 5) play('vent', { wait: .1, gain: .6, rate: 1.15 }); if (i === 6) play('drum', { wait: .1, gain: .8, rate: 1.1 }); if (i === 7) play('railup', { wait: .05, gain: .7, rate: .8 }); if (i === 8) play('sawup', { wait: .1, gain: .9 }); };
 export const clank = (at, hard) => { play(any('clank', 3), { at, gain: Math.min(1.2, .35 + hard * .12), rate: rand(.92, 1.1) }); };
 export function dry() { if (!ac || ac.currentTime - clickAt < .15) return; clickAt = ac.currentTime; play('dry'); }
 export const mark = kind => { play(kind === 'kill' ? 'kill' : kind === 'head' ? 'head' : 'tick', { rate: rand(.97, 1.03) }); };
@@ -149,6 +159,9 @@ export const more = {
   dead: (at, z) => { if (z.kind === 'cloaker') { at2('fail', at, { near: 8, rate: z.strong ? rand(.78, .84) : rand(.95, 1.05) }); return; } if (z.fire) return; if (z.strong) at2('brute', at, { near: 8, rate: rand(.66, .72) }); else if (!z.lost.head) at2('groan', at, { near: 6, gain: .9 }); }, thud: (at, strong, z) => { if (z?.kind === 'cloaker') at2('clatter', at, { near: 7, rate: strong ? rand(.8, .86) : rand(.95, 1.05) }); else if (strong) play('bodybig', { at, near: 8 }); else at2('body', at, { gain: .9, near: 5 }); },
   // the one with a fire in its belly: it hisses at the player, it swells, it bursts
   fuse: at => at2('fuse', at, { follow: true, near: 7, rate: 1 }), swell: at => at2('swells', at, { near: 8 }), erupt: at => at2('erupt', at, { near: 8, fade: .45, rate: rand(.94, 1.06) }),
+  // a black hole: it opens, hums while it pulls, and gives way. A saw blade goes through something, bounces, or stays stuck
+  opened(at) { at2('opens', at, { near: 9, fade: .5 }); at2('pulls', at, { follow: true, near: 8, fade: .5, rate: 1 }); }, caves: at => at2('caves', at, { near: 9, fade: .4 }),
+  cuts: (at, flesh) => at2(flesh ? 'hews' : 'shears', at, { near: 8 }), rang: (at, made, hard) => { at2('rings', at, { near: 7, gain: .5 + .5 * hard, rate: rand(.92, 1.1) }); wall(at, made); }, stuck: (at, made) => { at2('sticks', at, { near: 7 }); wall(at, made); },
   // what they leave behind: it appears, glows until it is taken or falls to ash, and what it does is over
   left: at => { at2('gift', at, { near: 8, fade: .5, rate: 1 }); at2('shine', at, { follow: true, loop: true, near: 5, gain: .5, wait: .4, rate: 1 }); }, faded(at) { more.unlit(at); at2('ash', at, { near: 5, gain: .7 }); }, unlit(at) { for (const v of voices) if (v.loop && v.at === at) cut(v, .15); }, over: () => play('ended'),
   took(kind, at) { gone(at); play('taken'); const name = { stim: 'stim', twice: 'twice', hot: 'hot', ice: 'deepfreeze' }[kind]; if (name) play(name, { wait: .03 }); },

@@ -2,7 +2,7 @@
 // crawlers run over its walls and jump, and a gunship breaks in at the end. Distances are in stretched metres, see shape.js.
 import * as THREE from './vendor/three.module.js';
 import { stage, painted, picture, model, light, calm } from './scene.js';
-import { Foe, foes, others, explode, scorch, jolt, smack, bolt, spawn, yaw, yawTo, r3, shineAt } from './world.js';
+import { Foe, foes, others, explode, scorch, jolt, smack, bolt, spawn, yaw, yawTo, r3, shineAt, swirl } from './world.js';
 import { addSpares, fling } from './wrecks.js';
 import { FALLS, unit, body, sized, free, roll, touched } from './bodies.js';
 import { shape, reach, facing, cover, toward, isKnown, space, perch } from './shape.js';
@@ -86,6 +86,7 @@ class Dart extends Foe {
   start(door, i, n, home) { const from = door.from; Object.assign(this, { door, inside: false, alive: true, doomed: 0, hp: 25, full: 25, sore: 0, t: 0, dive: 2.8 + i * .75 + rand(0, .3), diving: false, hot: false, at: i / n * 6.283, turn: rand(1.8, 2.6) * (Math.random() < .5 ? -1 : 1), home }); this.pos.copy(from).add(r3(.25)); this.v.copy(door.n).multiplyScalar(3.5); this.mesh.visible = true; }
   gone() { super.gone(); this.falls = false; }
   push(way, k) { this.v.addScaledVector(way, k); this.inside ||= this.v.dot(way) > 0 && this.t > 1; }
+  drawn(at, k, axis, dt) { if (!this.inside) return; this.diving = this.hot = false; this.dive = Math.max(this.dive, this.t + .7); swirl(this.pos, this.v, at, k, axis, dt, .3, 22); }
   // Hit by a shot it may lose its way instead of going off: it reels down and crashes.
   die(big) { const b = this.blow, reels = !!b && b.part !== 'blast' && big <= 1 && Math.random() < .55; this.gone(); if (!reels) { explode(this.pos, .5 * big); return; } this.falls = this.mesh.visible = true; this.reel = 0; this.v.multiplyScalar(.75).addScaledVector(b.dir, unit() * .9); this.v.y += unit() * .3; flare({ pos: b.at, size: 1, life: .1, color: [5, 2.6, .9] }); sparks(b.at, calm ? 6 : 16, 5.5, { fall: 7, life: rand(.3, .6), color: [9, 4.2, 1.1] }); }
   fall(dt, events) {

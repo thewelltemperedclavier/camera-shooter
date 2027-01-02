@@ -1,8 +1,8 @@
-# Pictures of the six guns for the buttons.  python guns.py <gun> <out.png> [width] [samples]
+# Pictures of the nine guns for the buttons.  python guns.py <gun> <out.png> [width] [samples]
 import sys; sys.path.insert(0, '/home/user/work/art'); sys.path.insert(0, '/home/user/work/art/btn'); from preview import *; from light import *
-INKS = dict(rifle=(1, .56, .2), shotgun=(1, .3, .12), railgun=(.2, .95, .82), launcher=(1, .62, .12), arcgun=(.42, .34, 1), freezer=(.3, .78, 1))
-EXP = dict(railgun=-.95, arcgun=-.7, freezer=-.8)
-GLOW = dict(railgun=((.06, .9, .75), 3), arcgun=((.42, .32, 1.), 7), freezer=((.15, .68, 1.), 3))
+INKS = dict(rifle=(1, .56, .2), shotgun=(1, .3, .12), railgun=(.2, .95, .82), launcher=(1, .62, .12), arcgun=(.42, .34, 1), freezer=(.3, .78, 1), minigun=(1, .34, .2), gravgun=(1, .3, .78), bladegun=(.62, .95, .22))
+EXP = dict(railgun=-.95, arcgun=-.7, freezer=-.8, gravgun=-.7)
+GLOW = dict(railgun=((.06, .9, .75), 3), arcgun=((.42, .32, 1.), 7), freezer=((.15, .68, 1.), 3), gravgun=((1., .16, .62), 3.4))
 def openup(gun):
     bpy.ops.wm.open_mainfile(filepath=f'{OUT}/{gun}.blend'); s = bpy.context.scene; s.render.engine = 'CYCLES'; s.cycles.device = 'CPU'
     for m in bpy.data.materials:
@@ -14,6 +14,7 @@ def openup(gun):
             if m.name == 'ice': b.inputs['Base Color'].default_value = (.75, .92, 1, 1); b.inputs['Roughness'].default_value = .12; b.inputs['Transmission Weight'].default_value = .55; b.inputs['IOR'].default_value = 1.31
     O = {o.name: o for o in bpy.data.objects if o.type == 'MESH'}
     if gun == 'launcher' and abs(O['drum'].location.z) < .01 and abs(np.mean([v.co.z for v in O['drum'].data.vertices])) < .05: O['drum'].location.z = -.25; bpy.context.view_layer.update()
+    if gun in ('minigun', 'bladegun') and abs(np.mean([v.co.z for v in O['drum'].data.vertices])) < .05 and O['drum'].location.length < .01: O['drum'].location = (0, 4.72, .235) if gun == 'bladegun' else (0, 0, .08); bpy.context.view_layer.update()
     if 'screen' in O: O['screen'].hide_render = True
     return O
 if __name__ == '__main__':

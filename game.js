@@ -16,6 +16,9 @@ import * as drops from './drops.js';
 import * as cover from './cover.js';
 import { LEVELS } from './levels.js';
 import { ARMS } from './arms.js';
+import { rack, take, isNew, news, look as lookAt, CARRY } from './rack.js';
+import * as hole from './hole.js';
+import * as blades from './blades.js';
 import { purse, value, earn, found, canBuy, catchUp } from './upgrades.js';
 import * as shop from './shop.js';
 import { canvas, room, setRoom, loadRooms, stepRoom, lens, calm } from './scene.js';
@@ -26,25 +29,24 @@ import * as THREE from './vendor/three.module.js';
 // ---- Rules for every level, easy to change. What differs from level to level is in levels.js, the guns are in arms.js, and what can be bought is in upgrades.js
 const DOWN_FOR = 5000;                                       // ms before someone who went down can be hit again
 const HURTS = { bolt: 14, burst: 3, core: 34, dart: 10, crawler: 16, rocket: 14, claw: 16, maul: 26, furnace: 35, blade: 24, cleave: 34, ram: 16, nip: 7 };
-const PTS = { person: 100, head: 150, drone: 75, bolt: 15, dart: 50, crawler: 100, rocket: 25, core: 20, heavy: 1500, zombie: 75, skull: 125, furnace: 150, brute: 900, limb: 10, ice: 35, cloaker: 200, alpha: 1200, splitter: 125, piece: 50 }, SKULL = 1.3;      // SKULL: how much more a hit in the head does to a zombie than to a person
+const PTS = { person: 100, head: 150, drone: 75, bolt: 15, dart: 50, crawler: 100, rocket: 25, core: 20, heavy: 1500, zombie: 75, skull: 125, furnace: 150, brute: 900, limb: 10, ice: 35, cloaker: 200, alpha: 1200, splitter: 125, piece: 50, trick: 25 }, SKULL = 1.3;      // SKULL: how much more a hit in the head does to a zombie than to a person
 const CHAIN = 4, MAX_CHAIN = 5;                              // kills within 4 s of each other multiply, up to x5
 const COINS = { least: 50, more: 10 };                       // what is in the coins that one of them leaves behind, and how much more with every round. What else they can leave behind is in drops.js
 const MEDALS = [['Bronze', '#e59a62'], ['Silver', '#dfe5ea'], ['Gold', '#ffcf4a']];
 
-const $ = id => document.getElementById(id);
-let chosen = 0; try { chosen = Math.min(ARMS.length - 1, +localStorage.getItem('camera-shooter-gun') || 0); } catch { /* private mode */ }      // the gun a round starts with
+const $ = id => document.getElementById(id), text = (el, v) => { if (el.textContent !== v) el.textContent = v; };
 const video = $('cam'), feed = $('feed');
 let stream = null, playing = false, last = 0, g = null;      // g: the round being played
 let firing = false, aiming = false, zoom = 1, shake = 0, hurt = 0, revived = 0, shakeX = 0, shakeY = 0, low = false;      // low: the phone holds the game to 30 pictures a second
 // The guns as the player's upgrades have made them.
 const fit = () => { const more = value('mags'), quick = value('hands'), hit = value('rounds'); return ARMS.map(a => ({ ...a, mag: Math.round(a.mag * more), low: Math.round(a.low * more), reload: a.reload * quick, body: a.body * hit, head: a.head * hit, ...a.cold && { cold: a.cold * hit } })); };
-const fresh = (level, arms = fit(), full = value('armor'), strikeOf = value('strike')) => ({ level, arms, full, strikeOf, heal: value('stim'), spare: value('chance'), safe: -1, going: false, t: 0, score: 0, health: full, hurtAt: -99, arm: chosen, next: chosen, stow: 1, ammo: arms.map(a => a.mag), nextShot: 0, shotAt: 0, reloadAt: 0, want: false, spread: 0, shots: 0, hits: 0, kills: 0, heads: 0, drones: 0, chain: 0, chainAt: -99, bestChain: 1, needs: strikeOf, toStrike: strikeOf, strike: false, beep: 5, flips: view.flips.count, old: best.get(level), top: false, paid: 0, coins: 0, found: 0, extra: [], calling: 0 });      // level: which one, from 1. going: everything it needs is here. full: all of their health. strikeOf: kills that earn an airstrike, needs: and that earn the next one. spare: the health they get up with once, safe: until when nothing hurts them after that. old: the high score so far, top: it has been passed. paid: points that coins were paid for already, coins: how many, found: how many of them were lying about, extra: what else they were for. calling: until when large words are on their way
+const fresh = (level, arms = fit(), full = value('armor'), strikeOf = value('strike')) => ({ level, arms, full, strikeOf, heal: value('stim'), spare: value('chance'), safe: -1, going: false, t: 0, score: 0, health: full, hurtAt: -99, arm: rack.hand, next: rack.hand, stow: 1, spin: 0, ammo: arms.map(a => a.mag), nextShot: 0, shotAt: 0, reloadAt: 0, want: false, spread: 0, shots: 0, hits: 0, kills: 0, heads: 0, drones: 0, chain: 0, chainAt: -99, bestChain: 1, needs: strikeOf, toStrike: strikeOf, strike: false, beep: 5, flips: view.flips.count, old: best.get(level), top: false, paid: 0, coins: 0, found: 0, extra: [], calling: 0 });      // level: which one, from 1. going: everything it needs is here. full: all of their health. strikeOf: kills that earn an airstrike, needs: and that earn the next one. spare: the health they get up with once, safe: until when nothing hurts them after that. old: the high score so far, top: it has been passed. paid: points that coins were paid for already, coins: how many, found: how many of them were lying about, extra: what else they were for. spin: how fast the barrels of the minigun turn, from 0 to 1. calling: until when large words are on their way
 
 // ---- pictures and models load first, people detection while the start screen is up
 let ready = false, arming = false, loadText = 'Loading people detection';      // arming: the player is picking a gun
 const lit = () => { document.body.classList.toggle('lit', arming || cover.here); }, picture = () => cover.load().then(lit, e => console.warn('the main screen stays still', e)); picture();
 // The pictures on the buttons. Kept here, so the phone has them at hand when the display first shows.
-const faces = ['btn_guns', 'btn_rounds', 'btn_mags', 'btn_missile', 'btn_gifts', 'gear', 'coin', 'shop'].map(n => { const i = new Image(); i.src = `art/${n}.webp`; return i; });
+const faces = ['btn_guns-2', 'btn_rounds-2', 'btn_mags-2', 'btn_missile', 'btn_gifts', 'gear', 'coin', 'shop'].map(n => { const i = new Image(); i.src = `art/${n}.webp`; return i; });
 const jobs = [loadRooms(), Promise.all(faces.map(i => i.decode())).catch(e => console.warn('some buttons have no picture', e)), document.fonts.load('700 40px "Barlow Condensed"').catch(() => {}), gun.load(), world.load(), loadEffects(), loadMarks(), sfx.load().catch(e => console.warn('the sounds could not load', e)), sfx.loadShop().catch(e => console.warn('coins make no sound', e))]; let done = 0;
 for (const j of jobs) j.then(() => { $('levels').style.setProperty('--v', ++done / jobs.length); }, () => {});
 Promise.all(jobs).then(() => { view.fit(); setRoom('studio'); rehearse(); ready = true; for (const b of plays) b.disabled = false; showCoins(); $('mygun').hidden = $('kit').hidden = false; tellHome(); prepare().then(warm).catch(e => { console.warn('the levels could not load', e); if (!playing) { notice = 'The levels could not load. Check your connection, then tap to try again.'; tellHome(); } }); })
@@ -58,7 +60,7 @@ let noPeople = false; eyes.load(p => { if (!noPeople) loadText = `Loading people
 // is up. Whoever taps before it is there waits for the rest with the camera on.
 let got = 0, notice = '';      // got: how much of it is here, in percent. notice: something the player has to know
 const tellHome = () => { $('msg').textContent = notice || (battle.state.loaded ? '' : ready ? `Loading, ${got}%. The first time it downloads 50 MB.` : 'Loading. The first time it downloads 50 MB.'); };
-const prepare = () => battle.load([Promise.all([sfx.loadMore(), sfx.loadDead(), sfx.loadCold(), sfx.loadDark(), sfx.loadRounds(), sfx.loadGifts()]).catch(e => console.warn('some sounds could not load', e))], v => { got = v; tellHome(); }).then(tellHome);
+const prepare = () => battle.load([Promise.all([sfx.loadMore(), sfx.loadDead(), sfx.loadCold(), sfx.loadDark(), sfx.loadRounds(), sfx.loadGifts(), sfx.loadGuns()]).catch(e => console.warn('some sounds could not load', e))], v => { got = v; tellHome(); }).then(tellHome);
 // All of it drawn once out of sight, so that nothing stutters when it first comes.
 let warmed = false; function warm() { if (warmed) return; warmed = true; const on = walls.shape.on; still(); walls.shape.on = true; battle.rehearse(true); film.present(true, performance.now(), .016, { rehearse: true, quiet: true }); battle.rehearse(false); walls.shape.on = on; }
 
@@ -81,16 +83,21 @@ catchUp(LEVELS.map((l, i) => { const v = Math.max(best.get(i + 1), l.was ? +kept
 const showCoins = () => { text($('kit').querySelector('span'), num(purse.coins)); $('upgrades').lastElementChild.hidden = !canBuy(); };
 const toShop = how => { sfx.unlock(); shop.open(sfx, { ...how, then() { showCoins(); drawn = null; cover.forget(); how?.then?.(); } }); }; for (const id of ['kit', 'upgrades']) $(id).addEventListener('click', () => { sfx.unlock(); sfx.dry(); toShop(); });
 
-// ---- the guns: which one to start with, and the buttons to change while playing
-const row = (box, act) => { for (const [i, a] of ARMS.entries()) { const b = document.createElement('button'); b.setAttribute('aria-label', a.name); b.innerHTML = `<i class="gunpic" style="--g:${i}"></i><b></b>`; box.append(b); act(b, i); } };
-function pick(i, quiet) {
-  chosen = i; $('gunname').textContent = ARMS[i].name; $('gunnote').textContent = ARMS[i].note; document.querySelectorAll('#armory .guns button').forEach((b, k) => b.setAttribute('aria-pressed', k === i)); $('mygun').children[1].textContent = ARMS[i].name; $('mygun').firstElementChild.style.setProperty('--g', i); if (quiet) return;
-  try { localStorage.setItem('camera-shooter-gun', i); } catch { /* private mode */ } sfx.unlock(); sfx.raise(i); inHand();
+// ---- the guns: which six to carry and which one to start with, and the buttons to change while playing. A button has its place, the gun there changes.
+const put = (box, act) => { const b = document.createElement('button'); b.innerHTML = '<i class="gunpic"></i><b></b>'; $(box).append(b); act(b); return b; }, face = (b, i) => { b.dataset.gun = i; b.setAttribute('aria-label', ARMS[i].name); b.firstElementChild.style.setProperty('--g', i); };
+const onRack = ARMS.map((a, i) => put(i < CARRY ? 'carried' : 'rest', b => b.addEventListener('click', () => pick(b)))), onScreen = Array.from({ length: CARRY }, (_, i) => put('guns', b => b.addEventListener('pointerdown', e => { e.preventDefault(); if (playing) change(rack.carried[i]); })));
+function showGuns() {
+  const i = rack.hand, all = [...rack.carried, ...rack.rest]; for (const [k, b] of onRack.entries()) { face(b, all[k]); text(b.lastElementChild, ARMS[all[k]].name); b.setAttribute('aria-pressed', all[k] === i); b.classList.toggle('new', isNew(all[k])); } for (const [k, b] of onScreen.entries()) face(b, rack.carried[k]);
+  text($('gunname'), ARMS[i].name); text($('gunnote'), ARMS[i].note); const e = $('mygun'), n = news(); e.firstElementChild.style.setProperty('--g', i); text(e.children[1], ARMS[i].name); text(e.lastElementChild, n ? n > 1 ? `${n} new guns` : 'A new gun' : 'Change guns'); 
 }
-const inHand = () => gun.show(chosen, fit()[chosen].mag);
-row(document.querySelector('#armory .guns'), (b, i) => b.addEventListener('click', () => { if (i !== chosen) pick(i); })); row($('guns'), (b, i) => b.addEventListener('pointerdown', e => { e.preventDefault(); if (playing) change(i); })); pick(chosen, true);
-function armory(on) { arming = on; document.body.classList.toggle('arming', on); $('armory').hidden = !on; cover.forget(); drawn = null; if (on) { setRoom('studio'); inHand(); } lit(); }
-$('mygun').addEventListener('click', () => { sfx.unlock(); sfx.raise(chosen); armory(true); }); $('armed').addEventListener('click', () => { sfx.unlock(); sfx.dry(); armory(false); });
+// A gun from the rack changes places with the one in hand, and both can be seen doing that.
+function pick(b) {
+  const i = +b.dataset.gun, old = onRack[rack.carried.indexOf(rack.hand)]; if (i === rack.hand && !isNew(i)) return; lookAt(i); const swapped = take(i); showGuns(); sfx.unlock(); sfx.raise(i); inHand(); if (!swapped || calm) return;
+  const x = b.getBoundingClientRect(), y = old.getBoundingClientRect(), up = view.size.upright, dx = up ? x.top - y.top : x.left - y.left, dy = up ? y.left - x.left : x.top - y.top; for (const [e, k] of [[old, 1], [b, -1]]) e.animate([{ transform: `translate(${dx * k}px, ${dy * k}px)` }, { transform: 'none' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.3,1)' });
+}
+const inHand = () => gun.show(rack.hand, fit()[rack.hand].mag); showGuns();
+function armory(on) { arming = on; document.body.classList.toggle('arming', on); $('armory').hidden = !on; cover.forget(); drawn = null; if (on) { setRoom('studio'); lookAt(rack.hand); inHand(); } showGuns(); lit(); }
+$('mygun').addEventListener('click', () => { sfx.unlock(); sfx.raise(rack.hand); armory(true); }); $('armed').addEventListener('click', () => { sfx.unlock(); sfx.dry(); armory(false); });
 
 // ---- whether they come from in front of the player only, or from all round
 function around(half, quiet) { view.field.half = half; document.querySelectorAll('#field button').forEach(b => b.setAttribute('aria-pressed', !!b.dataset.half === half)); if (!quiet) try { localStorage.setItem('camera-shooter-half', half ? '1' : ''); } catch { /* private mode */ } }
@@ -176,12 +183,12 @@ function restUp(next) {
 }
 
 // ---- on-screen numbers. These change now and then; what moves all the time is in hud.js.
-const text = (el, v) => { if (el.textContent !== v) el.textContent = v; }, clock = t => `${Math.floor(Math.max(0, t) / 60)}:${String(Math.floor(Math.max(0, t) % 60)).padStart(2, '0')}`;
+const clock = t => `${Math.floor(Math.max(0, t) / 60)}:${String(Math.floor(Math.max(0, t) % 60)).padStart(2, '0')}`;
 function score() {
   text($('pts'), num(g.score)); if (g.top || !g.old || g.score <= g.old) return; g.top = true; text($('goal'), 'New high score'); $('goal').className = 'top'; sfx.record(); if (!calm) $('goal').animate([{ transform: 'scale(1.9)', color: '#fff' }, { transform: 'none' }], { duration: 520, easing: 'cubic-bezier(.2,.8,.3,1)' });
 }
 const arm = () => g.arms[g.arm], ammo = () => { const a = arm(), n = g.ammo[g.arm]; $('reload').classList.toggle('need', n <= a.low && !g.reloadAt); gun.showAmmo(n, a.mag); };
-const guns = () => { $('hud').style.setProperty('--g', g.next); document.querySelectorAll('#guns button').forEach((b, i) => { b.setAttribute('aria-pressed', i === g.next); text(b.lastElementChild, String(g.ammo[i])); b.classList.toggle('out', !g.ammo[i]); }); };
+const guns = () => { $('hud').style.setProperty('--g', g.next); for (const [k, b] of onScreen.entries()) { const i = rack.carried[k]; b.setAttribute('aria-pressed', i === g.next); text(b.lastElementChild, String(g.ammo[i])); b.classList.toggle('out', !g.ammo[i]); } };
 const health = () => { const h = Math.max(0, g.health); text($('hpnum'), String(Math.ceil(h))); $('vital').classList.toggle('low', h < 35); };
 const strikeGauge = () => { $('strike').disabled = !g.strike; };
 const pop = (el, ms, from) => el.animate([{ opacity: 1, transform: from }, { opacity: 1, transform: 'none', offset: .14 }, { opacity: 1, transform: 'none', offset: .7 }, { opacity: 0, transform: 'none' }], ms);
@@ -192,7 +199,9 @@ const chain = () => { $('chain').classList.toggle('on', g.chain > 1); text($('ch
 
 const needs = () => g.strikeOf + (LEVELS[g.level - 1].rounds ? Math.max(0, battle.state.wave - 3) : 0);      // kills until the next airstrike. As rounds fill up, it takes more: about one a round
 const worth = pts => drops.on.twice > 0 ? pts * 2 : pts;
+let trick = '';      // set while something is destroyed by a blade that has bounced
 function killed(kind, words, more = 0) {
+  if (trick) { words = trick; more += PTS.trick; }
   g.chain = g.t - g.chainAt < CHAIN ? Math.min(MAX_CHAIN, g.chain + 1) : 1; g.chainAt = g.t; g.bestChain = Math.max(g.bestChain, g.chain);
   const pts = worth((PTS[kind] + more) * g.chain); g.kills++; g.score += pts; score(); chain(); say(g.chain > 1 ? `${words} ×${g.chain}` : words, 1200, '+' + pts);
   if (!g.strike && --g.toStrike <= 0) { g.strike = true; g.needs = g.toStrike = needs(); sfx.ready(); } strikeGauge();
@@ -213,9 +222,10 @@ function change(i) {
   if (!playing || paused || i === g.next) return; if (!told) { told = true; try { localStorage.setItem('camera-shooter-changed', '1'); } catch { /* private mode */ } } if (g.reloadAt) { g.reloadAt = 0; g.dry = false; } aim(false); g.want = false; sfx.change(); g.next = i; guns(); ammo();
 }
 function handle(dt) {
-  if (g.next !== g.arm) { g.stow = Math.min(1, g.stow + dt / .17); if (g.stow === 1) { g.arm = g.next; g.nextShot = 0; gun.use(g.arm); ammo(); guns(); sfx.raise(g.arm); } } else if (g.stow > 0) g.stow = Math.max(0, g.stow - dt / .27);
+  if (g.next !== g.arm) { g.stow = Math.min(1, g.stow + dt / .17); if (g.stow === 1) { g.arm = g.next; g.nextShot = g.spin = 0; gun.use(g.arm); ammo(); guns(); sfx.raise(g.arm); } } else if (g.stow > 0) g.stow = Math.max(0, g.stow - dt / .27);
 }
-const ready_ = now => now >= g.nextShot && g.ammo[g.arm] > 0 && !g.reloadAt && g.next === g.arm && g.stow < .25;
+const turning = () => firing && !g.reloadAt && g.ammo[g.arm] > 0 && g.next === g.arm && g.stow < .25;      // is the minigun told to run?
+const ready_ = now => now >= g.nextShot && (!arm().spins || g.spin >= 1) && g.ammo[g.arm] > 0 && !g.reloadAt && g.next === g.arm && g.stow < .25;
 // What one bullet, pellet or beam does to what it meets. How it went: 1 glanced off, 2 hit, 3 a head or the core, 4 destroyed.
 function wound(now, { out, body, far }, hurts, head, dir = null, quiet = false) {
   if (out) {
@@ -228,11 +238,13 @@ const land = at => sfx.wall(at, world.landed);      // the sound of a shot that 
 const board = (far, dir = way) => { const at = nick(dir, far); if (at) sfx.wall(at, 'boards'); };      // and of one that goes out through a boarded window
 function fell(p, now, head) { p.hp = 0; p.downUntil = now + DOWN_FOR; if (head) g.heads++; killed(head ? 'head' : 'person', head ? 'Headshot' : 'Down'); }
 const ahead = new THREE.Vector3(), HOT = { color: [13, 2.6, .5], wide: .017, long: 3.2 };      // HOT: what shots look like while every hit kills
-const MARK = ['', 'weak', '', 'head', 'kill'], tell = best => { if (!best) return; g.hits++; hud.hitMark(MARK[best]); if (best > 1) sfx.mark(best === 2 ? '' : MARK[best]); };
+const MARK = ['', 'weak', '', 'head', 'kill'], tell = (best, counts = true) => { if (!best) return; if (counts) g.hits++; hud.hitMark(MARK[best]); if (best > 1) sfx.mark(best === 2 ? '' : MARK[best]); };
 function shoot(now) {
-  const a = arm(), gift = drops.aimed(ahead.set(0, 0, -1).applyQuaternion(view.look)); g.shotAt = now; g.nextShot = now + a.gap; g.ammo[g.arm]--; g.shots++; ammo(); gun.shoot(); sfx.shot(g.arm); g.spread = Math.min(16, g.spread + a.open[aiming ? 1 : 0]); shake = Math.min(Math.max(1, a.shake), shake + a.shake); gun.muzzleAt(from); if (gift) { g.hits++; claim(gift); }
-  if (a.pellets) scatter(now, a); else if (a.pierces) pierce(now, a); else if (a.speed) lob(now, a); else if (a.jumps) zap(now, a); else if (a.cold) freeze(now, a); else {
-    const u = under(now); world.shotFrom(from, u.far, u.out?.dir, drops.on.hot > 0 ? HOT : undefined); if (u.open) board(u.far); if (u.out || u.body) tell(wound(now, u, a.body, a.head)); else if (!u.open && !u.mine && !eyes.downAt(now)) land(world.impact(false, u.far));
+  const a = arm(), gift = drops.aimed(ahead.set(0, 0, -1).applyQuaternion(view.look)); g.shotAt = now; g.nextShot = (a.spins ? Math.max(g.nextShot, now - 17) : now) + a.gap; g.ammo[g.arm]--; g.shots++; ammo(); gun.shoot(); sfx.shot(g.arm); g.spread = Math.min(16, g.spread + a.open[aiming ? 1 : 0]); shake = Math.min(Math.max(1, a.shake), shake + a.shake); gun.muzzleAt(from); if (gift) { g.hits++; claim(gift); }
+  if (a.pellets) scatter(now, a); else if (a.pierces) pierce(now, a); else if (a.speed) lob(now, a); else if (a.jumps) zap(now, a); else if (a.cold) freeze(now, a); else if (a.hole || a.blade) { const u = under(now); (a.hole ? hole : blades).send(from, way, u.far, a, u.body ? film.cutout.dist : 0); } else {
+    // The shots of the minigun stray a little, and only every second one is heard and leaves a mark: there are 18 in a second.
+    const r = a.loose ? a.loose[aiming ? 1 : 0] * Math.sqrt(Math.random()) : 0, w = Math.random() * 6.283, u = under(now, Math.cos(w) * r, Math.sin(w) * r), dir = r ? way.clone() : null, light = a.loose && g.shots % 2; world.shotFrom(from, u.far, dir ?? u.out?.dir, drops.on.hot > 0 ? HOT : undefined); if (u.open && !light) board(u.far, dir ?? way);
+    if (u.out || u.body) tell(wound(now, u, a.body, a.head, dir, light)); else if (!u.open && !u.mine && !light && !eyes.downAt(now)) land(world.impact(false, u.far, dir, dir ? .85 : 1));
   }
 }
 // The shotgun: a handful of pellets, each on its own way. They lose force with distance.
@@ -296,12 +308,25 @@ function raid() {
   sfx.strike(); let first = true; const hit = world.foes.filter(f => f.alive && !f.doomed && !f.strong), pts = worth(hit.reduce((s, f) => s + PTS[f.fire ? 'furnace' : f.kind], 0));
   world.airstrike((d, dead) => { shake = 3; if (d && !d.strong) { sfx.gone(d.pos); leaves(d); } sfx.boom(d?.pos, first); first = false; if (dead && d.strong && playing) down(d); }); g.drones += hit.length; g.kills += hit.length; g.score += pts; score(); say('Airstrike', 1400, pts ? '+' + pts : '');
 }
+// Something went off at a place. `dead` are those it destroyed; people who are near feel it too. Returns how it went, like `wound`.
+function blown(at, dead, wide) {
+  const now = performance.now(); let best = dead.length ? 4 : dead.touched ? 2 : 0; for (const f of dead) down(f);
+  for (const p of eyes.people) if (p.hp > 0 && eyes.visible(p, now) && eyes.whereIs(p, way).multiplyScalar(howFar(p)).distanceTo(at) < wide) { p.hp -= 100; best = Math.max(best, 2); if (p.hp <= 0) { fell(p, now, false); best = 4; } } return best;
+}
+// Where a place, or a direction, is on the screen's plane at 1 m: [x, y], or null behind the player.
+const seenAt = new THREE.Vector3(), turnBack = new THREE.Quaternion(), seen = at => { seenAt.copy(at).applyQuaternion(turnBack.copy(view.look).invert()); return seenAt.z < 0 ? [seenAt.x / -seenAt.z, seenAt.y / -seenAt.z] : null; };
 const events = {
   clank: sfx.clank, broke(f) { down(f); }, hint() { say('Shoot it to take it', 3600); },
   grenade(at, dead, a) {
-    sfx.boom(at, true); shake = Math.min(4, shake + 3.2 / (1 + at.length() * .3)); const now = performance.now(); let best = dead.length ? 4 : dead.touched ? 2 : 0; for (const f of dead) down(f);
-    for (const p of eyes.people) if (p.hp > 0 && eyes.visible(p, now) && eyes.whereIs(p, way).multiplyScalar(howFar(p)).distanceTo(at) < a.wide) { p.hp -= 100; best = Math.max(best, 2); if (p.hp <= 0) { fell(p, now, false); best = 4; } } tell(best);
+    sfx.boom(at, true); shake = Math.min(4, shake + 3.2 / (1 + at.length() * .3)); tell(blown(at, dead, a.wide));
   },
+  // the black hole wears down who is in it, and when it gives way everything near feels it. first: its first damage, o: the hole itself
+  worn(dead, first) { if (first) g.hits++; dead ? tell(4, false) : hud.hitMark(''); },
+  collapse(at, dead, wide, o) { sfx.gone(o.p); sfx.more.caves(at); shake = Math.min(4, shake + 3.4 / (1 + at.length() * .25)); tell(blown(at, dead, wide), !o.hit); },
+  // the saw blades: o is the blade
+  sliced(f, o, dir, dist) { trick = o.bounced ? 'Ricochet' : ''; const how = wound(performance.now(), { out: { foe: f, part: f.part, dist, dir, way: o.v.clone().normalize() } }, o.arm.body, o.arm.head); trick = ''; tell(how, !o.told); o.told = true; if (how > 1) sfx.more.cuts(o.p, f.kind === 'zombie'); return how; },
+  person(o) { const now = performance.now(), at = seen(o.p), body = at && eyes.strike(now, ...at); if (body) { trick = o.bounced ? 'Ricochet' : ''; tell(wound(now, { body, far: film.cutout.dist }, o.arm.body, o.arm.head, o.p.clone().normalize()), !o.told); trick = ''; o.told = true; } },
+  mine(dir) { const at = seen(dir); return !!at && eyes.isSelf(performance.now(), ...at); },
   charge: sfx.charge, fire: sfx.fire, near: sfx.pass, ...sfx.more,
   thump(at, n) { sfx.more.thump(at, n); shake = Math.min(2, shake + .5 + n * .3); }, breach(at, big) { sfx.more.breach(at, big); shake = big ? 4 : 3; }, down(at) { sfx.boom(at, true); shake = 4; }, pop(at) { sfx.boom(at); shake = Math.min(3, shake + .8); }, crash(at, hard, small) { sfx.more.crash(at, small); shake = Math.min(3, shake + (small ? .6 : 1.4)); },
   // the night with the dead
@@ -339,7 +364,7 @@ function run(dt) {
 const howFar = p => eyes.howFar(p) * (walls.shape.on ? walls.shape.scale : 1);
 eyes.watchSelf(film.setSelf);
 eyes.watchOutline((o, p) => { film.setCutout(o.mask, o.box, o.q, howFar(p)); film.cutout.id = p.id; film.cutout.at = o.seen; });
-const spot = new THREE.Vector4(), display = { people: [], contacts: world.contacts, incoming: world.incoming, gifts: drops.marks, gifted: drops.on, lasts: drops.KINDS, gift: false, reach: 9, arm: 0, mag: 30, low: 8, full: 100, strikeOf: 8, inks: ARMS.map(a => hud.color(a.ink)), mags: ARMS.map(a => a.mag), ammo: ARMS.map(a => a.mag), next: 0, shot: 9, hint: false }, frames = [], badges = {}; let hiding = false;
+const spot = new THREE.Vector4(), display = { people: [], contacts: world.contacts, incoming: world.incoming, gifts: drops.marks, gifted: drops.on, lasts: drops.KINDS, gift: false, reach: 9, arm: 0, mag: 30, low: 8, full: 100, strikeOf: 8, inks: ARMS.map(a => hud.color(a.ink)), mags: ARMS.map(a => a.mag), ammo: ARMS.map(a => a.mag), carried: rack.carried, next: 0, shot: 9, hint: false }, frames = [], badges = {}; let hiding = false;
 function overlay(now, t) {
   const W = view.size.w, H = view.size.h, list = display.people; list.length = 0; hiding = false; const sonar = battle.state.phase === 'play' ? battle.state.sonar : null; world.survey(t, sonar, walls.DEEP); drops.survey(); display.gift = !!drops.aimed(ahead.set(0, 0, -1).applyQuaternion(view.look)); for (const k of ['twice', 'hot']) { const on = drops.on[k] > 0; if (on !== badges[k]) { badges[k] = on; $(k).classList.toggle('on', on); } }
   for (const p of eyes.people) {
@@ -347,7 +372,7 @@ function overlay(now, t) {
     const f = frames[list.length] ??= {}, d = howFar(p), x = .5 + spot.x / film.view.x / 2, y = .5 + spot.y / film.view.y / 2, w = spot.z / film.view.x / 2, h = spot.w / film.view.y / 2; if (world.behind(x - w, y - h, x + w, y + h, d) || breach.behind(x - w, y - h, x + w, y + h, d)) hiding = true;
     f.x = x * W; f.y = (1 - y) * H; f.w = w * W; f.h = h * H; f.hp = Math.max(0, p.hp / 100); f.down = p.hp <= 0; f.dist = d; f.angle = Math.atan(spot.x); list.push(f);
   }
-  Object.assign(display, { t, yaw: world.yaw(), front: view.field.half ? view.field.front + world.yaw() : null, sees: Math.atan(film.view.x), reach: walls.shape.on ? walls.DEEP : 9, aiming, sonar, on: !!(under(now).out && !(aimed.out.foe?.cloak > .5) || aimed.body || arm().jumps && world.reachOut(null, arm().near, 0, 0).length), scan: battle.state.phase === 'scan' ? battle.state.around : null, boss: battle.state.boss?.alive ? battle.state.boss : null, left: battle.state.phase === 'play' && !battle.state.over && g.t >= g.calling ? battle.state.left : 0, size: battle.state.size, last: battle.state.hard, strikeOf: g.needs, words: !!$('status').textContent, spread: g.spread, firing, arm: g.arm, mag: arm().mag, low: arm().low, cone: arm().cone ? coneOf(arm()) : arm().near ?? 0, wait: Math.max(0, Math.min(1, (g.nextShot - now) / arm().gap)), away: g.stow, rounds: g.ammo[g.arm], reloading: g.reloadAt ? Math.min(1, (now - g.reloadAt) / arm().reload) : 0, need: g.ammo[g.arm] <= arm().low && !g.reloadAt, strike: g.strike, strikeAt: g.needs - g.toStrike, health: Math.max(0, g.health), ammo: g.ammo, next: g.next, shot: (now - g.shotAt) / 1000 });
+  Object.assign(display, { t, yaw: world.yaw(), front: view.field.half ? view.field.front + world.yaw() : null, sees: Math.atan(film.view.x), reach: walls.shape.on ? walls.DEEP : 9, aiming, sonar, on: !!(under(now).out && !(aimed.out.foe?.cloak > .5) || aimed.body || arm().jumps && world.reachOut(null, arm().near, 0, 0).length), scan: battle.state.phase === 'scan' ? battle.state.around : null, boss: battle.state.boss?.alive ? battle.state.boss : null, left: battle.state.phase === 'play' && !battle.state.over && g.t >= g.calling ? battle.state.left : 0, size: battle.state.size, last: battle.state.hard, strikeOf: g.needs, words: !!$('status').textContent, spread: g.spread, firing, arm: g.arm, mag: arm().mag, low: arm().low, cone: arm().cone ? coneOf(arm()) : arm().loose ? arm().loose[aiming ? 1 : 0] : arm().near ?? 0, wait: Math.max(0, Math.min(1, (g.nextShot - now) / arm().gap)), away: g.stow, rounds: g.ammo[g.arm], reloading: g.reloadAt ? Math.min(1, (now - g.reloadAt) / arm().reload) : 0, need: g.ammo[g.arm] <= arm().low && !g.reloadAt, strike: g.strike, strikeAt: g.needs - g.toStrike, health: Math.max(0, g.health), ammo: g.ammo, next: g.next, shot: (now - g.shotAt) / 1000 });
 }
 
 // ---- how much detail to draw: dots per point of the screen, smoothing, sizes of glow, and how often shadows are drawn again.
@@ -387,10 +412,10 @@ function frame(now) {
   zoom += ((aiming ? arm().zoom : 1) - zoom) * (1 - Math.exp(-dt * 14)); shake *= Math.exp(-dt * 8); hurt *= Math.exp(-dt * 3.2); revived *= Math.exp(-dt * 2.6); const s = calm ? 0 : shake * 3; shakeX += ((Math.random() - .5) * s - shakeX) * .7; shakeY += ((Math.random() - .5) * s - shakeY) * .7; film.aim(zoom * MARGIN, shakeX, shakeY);
   eyes.ask(now, hiding); if (walls.shape.on) walls.step(); walls.ask(now, film.survey, eyes.inPicture(now), battle.state.phase === 'scan', detail > 1); foes.before(); world.step(dt, t, events); foes.after(); if (walls.shape.on) breach.step(dt, t); if (playing) run(dt); if (!playing) return; sfx.step(world.foes, dt);
   const w = arm(); if (g.reloadAt && now - g.reloadAt >= w.reload) { g.reloadAt = 0; g.dry = false; g.ammo[g.arm] = w.mag; ammo(); guns(); }
-  handle(dt); if (firing && ready_(now)) shoot(now);
+  handle(dt); { const s = arm().spins, on = s && turning(); if (s) g.spin = Math.max(0, Math.min(1, g.spin + dt / (on ? s[0] : -s[1]))); sfx.barrels(g.spin, on && g.spin >= 1); } if (firing && ready_(now)) shoot(now);
   if ((g.want || !g.ammo[g.arm]) && now - g.shotAt >= Math.min(w.gap, 450)) reload();      // a pump gun is pumped first
   g.spread *= Math.exp(-dt * 9); text($('status'), status()); overlay(now, t); const a = arm(), r = g.reloadAt ? Math.max(.001, (now - g.reloadAt) / a.reload) : 0; if (r) gun.showAmmo(r > .62 ? a.mag : 0, a.mag, r < .62 ? r / .62 : 0);
-  gun.draw(t, dt, { reload: r, turn: view.turning, aiming: aiming ? 1 : 0, dry: g.dry || !g.ammo[g.arm], stow: g.stow, full: g.ammo[g.arm] / a.mag });
+  gun.draw(t, dt, { reload: r, turn: view.turning, aiming: aiming ? 1 : 0, dry: g.dry || !g.ammo[g.arm], stow: g.stow, full: g.ammo[g.arm] / a.mag, spin: g.spin });
   const target = eyes.people.find(p => p.id === film.cutout.id); if (film.cutout.on && now - film.cutout.at > Math.max(500, eyes.pace() * 5)) film.cutout.on = false; if (now - film.own.seen > Math.max(500, eyes.pace() * 5)) film.own.on = false;
   film.mood.hurt = hurt; film.mood.low = Math.max(0, 1 - g.health / 45) * .9; film.mood.flash = calm ? 0 : Math.min(1, world.blastGlow() + battle.state.flash * .3 + revived * .5);
   film.present(true, now, dt, { hidden: hiding, fallen: target && target.hp <= 0 ? 1 : 0 }); hud.draw(display, dt);
@@ -410,7 +435,7 @@ press('reload', () => { g.want = true; }); press('aim', () => aim(!aiming)); pre
 press('fire', e => { try { $('fire').setPointerCapture(e.pointerId); } catch { /* pointer already gone */ } trigger(true); const now = performance.now(); if (g.reloadAt) sfx.dry(); else if (ready_(now)) shoot(now); });
 for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) $('fire').addEventListener(ev, () => trigger(false));
 addEventListener('blur', () => trigger(false));
-addEventListener('keydown', e => { if (!playing || e.repeat) return; const k = e.code; if (k === 'Escape' && $('shop').hidden) pause(!paused); if (paused) return; if (k === 'Space') { e.preventDefault(); trigger(true); } if (k === 'KeyR') g.want = true; if (k === 'KeyE') aim(!aiming); if (k === 'KeyF') airstrike(); if (/^Digit[1-6]$/.test(k)) change(+k[5] - 1); });
+addEventListener('keydown', e => { if (!playing || e.repeat) return; const k = e.code; if (k === 'Escape' && $('shop').hidden) pause(!paused); if (paused) return; if (k === 'Space') { e.preventDefault(); trigger(true); } if (k === 'KeyR') g.want = true; if (k === 'KeyE') aim(!aiming); if (k === 'KeyF') airstrike(); if (/^Digit[1-6]$/.test(k)) change(rack.carried[+k[5] - 1]); });
 addEventListener('keyup', e => { if (e.code === 'Space') trigger(false); });
 for (const ev of ['contextmenu', 'dblclick', 'gesturestart']) document.addEventListener(ev, e => e.preventDefault());
 document.addEventListener('touchmove', e => e.preventDefault(), { passive: false });

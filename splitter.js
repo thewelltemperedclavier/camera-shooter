@@ -73,6 +73,9 @@ export class Splitter extends Foe {
     for (const o of all) if (!o.alive && made < RULES.parts) { const a = Math.atan2(x, z) + from + (made - 1) * 1.45, v = rand(1.3, 2.1); o.start({ small: true, hp: full * .3, x: x + Math.sin(a) * .12, y: Math.max(y, .05) + .1, z: z + Math.cos(a) * .12, vx: Math.sin(a) * v, vy: rand(2.3, 3.1), vz: Math.cos(a) * v, turn: a, act: 'bounce', until: 1.1 + made * .7 }); made++; }
   }
 
+  // In the pull of a black hole (hole.js) it lifts off and is drawn in.
+  drawn(at, k, axis, dt) { if (this.outside) return; const U = ground.unit, x = at.x / U - this.x, z = at.z / U - this.z, y = (at.y - this.floor) / U - this.y - this.R, l = Math.hypot(x, y, z) || 1, h = 1 - Math.exp(-dt * 10), go = 4.2 * k * Math.min(1, l / .35); if (this.act !== 'bounce') { this.act = 'bounce'; this.hot = false; } this.t = 0; this.vx += (x / l * go - z / l * go * .5 - this.vx) * h; this.vz += (z / l * go + x / l * go * .5 - this.vz) * h; this.vy += (y / l * go + 9.4 * dt / h - this.vy) * h; this.y = Math.max(this.y, this.under + .012); }
+
   // ---- what it does
   step(dt, t, events) { tell = events; this.t += dt; this.age += dt; this.sore = Math.max(0, this.sore - dt * 6); this.until -= dt; if (this.spun) { this.rolled += this.spun * dt; this.spun *= Math.exp(-dt * 3); } this[this.act](dt); if (this.alive) this.draw(dt); }
   get facing() { return Math.atan2(-this.x, -this.z); }

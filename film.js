@@ -119,10 +119,14 @@ let hitAge = 9; export function hitPerson(x, y, head) { cut.uHit.value.set(x, y,
 const waves = Array.from({ length: 3 }, () => ({ pos: new V3(), age: 9, big: 1 })); let waveAt = 0;
 export function wave(pos, big = 1) { if (calm) return; const w = waves[waveAt++ % 3]; w.pos.copy(pos); w.age = 0; w.big = big; }
 
+// ---- black holes bend what is seen round them (hole.js): where they are, and how large, in the game's metres; 0 for none. The gun is nearer
+// than they are and stays as it is: it has written 0 into the fourth channel of the picture.
+export const bends = [new V4(), new V4()];
+
 // ---- the last passes
 const KINDS = [[THREE.HalfFloatType, 4], [THREE.HalfFloatType, 0], [THREE.UnsignedByteType, 0]]; let kind = 0;      // colour depth, and samples per dot for smooth edges
 let frame = null, steps = [], W = 0, H = 0, W0 = 2, H0 = 2;
-const pick = pass(`uniform sampler2D t; uniform vec2 p; vec3 g(vec2 o) { vec3 c = min(texture2D(t, vUv + o * p).rgb, vec3(40.)); float l = max(c.r, max(c.g, c.b)), k = clamp(l - 1.0, 0., 1.6); k = max(k * k / 3.2, l - 2.6); c *= max(k, 0.) / max(l, 1e-4); return c / (1. + dot(c, vec3(.25))); }
+const pick = pass(`uniform sampler2D t; uniform vec2 p; vec3 g(vec2 o) { vec3 c = min(max(vec3(0.), texture2D(t, vUv + o * p).rgb), vec3(40.)); float l = max(c.r, max(c.g, c.b)), k = clamp(l - 1.0, 0., 1.6); k = max(k * k / 3.2, l - 2.6); c *= max(k, 0.) / max(l, 1e-4); return c / (1. + dot(c, vec3(.25))); }
 void main() { vec3 c = g(vec2(-1., -1.)) + g(vec2(1., -1.)) + g(vec2(-1., 1.)) + g(vec2(1., 1.)); c *= .25; gl_FragColor = vec4(c / (1. - min(.96, dot(c, vec3(.25)))), 1.); }`, { t: { value: null }, p: { value: new V2() } });
 const down = pass(`uniform sampler2D t; uniform vec2 p; vec3 g(float x, float y) { return texture2D(t, vUv + vec2(x, y) * p).rgb; }
 void main() { vec3 a = g(-1., -1.) + g(1., -1.) + g(-1., 1.) + g(1., 1.), b = g(-2., 0.) + g(2., 0.) + g(0., -2.) + g(0., 2.); gl_FragColor = vec4(a * .165 + b * .085, 1.); }`, { t: { value: null }, p: { value: new V2() } });
@@ -139,12 +143,14 @@ vec3 graded(vec3 c, float far) {
   c = pow(max(toFilm(c), 0.), vec3(.4545)); float l = dot(c, vec3(.299, .587, .114));
   c = mix(c, c * c * (3. - 2. * c), .2 * uFilm); c = mix(vec3(l), c, 1. + .06 * uFilm);
   return c + uFilm * (vec3(-.012, .003, .014) * (1. - smoothstep(0., .5, l)) + vec3(.02, .006, -.018) * smoothstep(.45, 1., l)); }\n`;
-export const last = { t: { value: null }, b: { value: null }, uAspect: shown.uAspect, uTime: shown.uTime, uWave: { value: waves.map(() => new V4(.5, .5, 0, 0)) }, uHurt: { value: 0 }, uLow: { value: 0 }, uBloom: { value: 1 }, uFlash: { value: 0 }, uFilm: { value: 1 } };
-const finish = pass(GRADE + `uniform vec4 uWave[3];
+export const last = { t: { value: null }, b: { value: null }, uAspect: shown.uAspect, uTime: shown.uTime, uWave: { value: waves.map(() => new V4(.5, .5, 0, 0)) }, uHole: { value: bends.map(() => new V4()) }, uHurt: { value: 0 }, uLow: { value: 0 }, uBloom: { value: 1 }, uFlash: { value: 0 }, uFilm: { value: 1 } };
+const finish = pass(GRADE + `uniform vec4 uWave[3], uHole[2];
 float rnd(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main() {
   vec2 uv = vUv, a = vec2(uAspect, 1.); float bend = 0.;
   for (int i = 0; i < 3; i++) { vec4 w = uWave[i]; if (w.w <= 0.) continue; vec2 d = (uv - w.xy) * a; float r = length(d), k = (r - w.z) / (.03 + w.z * .16); float s = w.w * exp(-k * k) * sign(k + .001) * min(1., abs(k) * 1.6); uv -= d / max(r, .001) / a * s; bend += abs(s); }
+  vec2 was = uv; for (int i = 0; i < 2; i++) { vec4 w = uHole[i]; if (w.z <= 0.) continue; vec2 d = (uv - w.xy) * a; float r = length(d) / w.z; if (r > 7. || r < .5) continue; float m = smoothstep(1.5, 2.3, r) * (1. - smoothstep(3.2, 7., r)), t = m * 1.15 / r; uv = w.xy + mat2(cos(t), sin(t), -sin(t), cos(t)) * d * (1. - m * 1.6 / (r * r)) / a; bend += m * .007; }
+  if (uHole[0].z + uHole[1].z > 0.) { float k = texture2D(t, was).a * step(.5, texture2D(t, uv).a); uv = mix(was, uv, k); bend *= k; }
   vec2 e = uv - .5; float edge = outward(uv), split = (.0011 + uHurt * .012) * edge * 2. + bend * .35;
   vec3 c = split > .0006 ? vec3(texture2D(t, uv + e * split).r, texture2D(t, uv).g, texture2D(t, uv - e * split).b) : texture2D(t, uv).rgb;
   c = graded(c + texture2D(b, uv).rgb * uBloom, edge); float l = dot(c, vec3(.299, .587, .114));
@@ -269,6 +275,8 @@ export function present(live, now, dt, { hidden = false, fallen = 0, rehearse = 
   hitAge += dt; cut.uHit.value.z = hitAge / .55; cut.uDown.value += (fallen - cut.uDown.value) * (1 - Math.exp(-dt * 9)); person.visible = !!(live && cutout.on && (hidden || hitAge < .55 || cut.uDown.value > .02)); if (rehearse) picture.visible = person.visible = selfMesh.visible = true;
   if (person.visible) { const b = cutout.box, d = cutout.dist; cut.uAway.value = d; K.set(1 / b.z, 0, b.x / b.z, 0, -1 / b.w, -1 - b.y / b.w, 0, 0, -1); across(cutout.look, cut.uOn.value); cut.uDepth.value = Math.min(.9999, (e[10] * -d + e[14]) / d); }
   waves.forEach((w, i) => { w.age += dt; const u = last.uWave.value[i], life = .55; if (w.age > life) { u.w = 0; return; } onScreen(w.pos, p); if (p.z < 0) { u.w = 0; return; } const s = 1 / p.z / view.y / 2; u.set(p.x, p.y, (.4 + w.age * 11) * s * w.big, .05 * w.big * Math.pow(1 - w.age / life, 2) * Math.min(1, s * 6)); });
+
+  bends.forEach((o, i) => { const u = last.uHole.value[i]; u.z = 0; if (!o.w) return; p.set(o.x, o.y, o.z); onScreen(p, p); if (p.z > .2) u.set(p.x, p.y, o.w / p.z / view.y / 2, 0); });
 
   renderer.setRenderTarget(frame); renderer.setClearColor(0, 1); renderer.clear(); renderer.render(stage, lens);
   let from = frame.texture, m = pick; for (const s of steps) { m.uniforms.t.value = from; m.uniforms.p.value.set(1 / (s.width * 2), 1 / (s.height * 2)); run(m, s); from = s.texture; m = down; }

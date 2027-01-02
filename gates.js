@@ -131,6 +131,7 @@ export function step(dt) {
   if (!wood?.visible) return; const U = ground.unit; let moved = !wood.userData.set; wood.userData.set = true;
   list.forEach((l, i) => {
     if (l.wait > 0) { l.wait -= dt; if (l.wait <= 0) { l.wait = 0; l.was = ''; if (l.events) { l.joltV = (Math.random() < .5 ? -1 : 1) * rand(3, 6); l.events.nail?.(l.p); for (const x of [-1, 1]) { a.set(x * (l.size.x / 2 - .06) * U, 0, .03 * U).applyQuaternion(l.q).add(l.p); puff(a, rand(.08, .15) * U, { v: V().copy(l.gate.n).multiplyScalar(U * rand(.1, .3)), life: rand(.4, .7), alpha: .4, tint: [.2, .17, .14] }); } l.events = null; } } else { if (l.was !== 'waits') { l.was = 'waits'; wood.setMatrixAt(i, M.makeScale(0, 0, 0)); moved = true; } return; } }
+    if (l.loose && l.lost > 8) { l.loose = false; l.act = 'off'; }      // a black hole has swallowed it (bodies.js)
     if (l.act === 'nailed') { if (Math.abs(l.jolt) + Math.abs(l.joltV) > .001) { l.joltV += (-l.jolt * 260 - l.joltV * 14) * dt; l.jolt = clamp(l.jolt + l.joltV * dt, -.5, .5); fix(l); moved = true; } }
     else if (l.act === 'flies') { moved = true; const hard = roll(l, dt) / U / 1.4; if (hard > .3 && l.knocks++ < 3) breaches.at(-1)?.events.plank?.(l.p, hard); if (!l.awake || l.lost > .6) { l.act = 'lies'; l.awake = false; l.age = 0; } }
     else if (l.act === 'lies') { l.age += dt; if (l.awake) l.act = 'flies'; }      // it lies there until a shot or a blast moves it

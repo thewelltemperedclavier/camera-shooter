@@ -69,6 +69,14 @@ const planeAt = (way, p, out) => { const l = surface(way, out); return out.dot(p
 export function shove(at, wide, speed) {
   const U = unit(); for (const list of lists) for (const o of list) { if (!o.loose) continue; u.copy(o.p).sub(at); const l = u.length(); if (l > wide) continue; const k = (1 - l / wide) * speed * U * rand(.6, 1.1); u.divideScalar(l || 1); u.y = Math.abs(u.y) * .6 + .45; o.v.addScaledVector(u, k); o.w.add(t.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(k / (o.r + .2 * U) * 1.2)); o.awake = true; o.still = 0; o.age = Math.min(o.age, 3); }
 }
+// The pull of a black hole (hole.js), `force` in the game's metres: loose things are drawn towards it and round it, and what gets as close as `mouth` is gone.
+// Returns how many that were. What belongs to somebody is moved by them.
+export function drag(at, wide, force, mouth, axis, dt) {
+  let gone = 0; for (const list of lists) for (const o of list) {
+    if (!o.loose || o.owner) continue; u.copy(at).sub(o.p); const l = u.length(); if (l > wide) continue; if (l < mouth + o.r * .25) { o.awake = false; o.lost = 9; gone++; continue; }
+    const k = force * (.45 + 1.1 * (1 - l / wide)); u.divideScalar(l); o.v.addScaledVector(u, k * dt).addScaledVector(t.crossVectors(axis, u), k * .55 * dt).multiplyScalar(Math.exp(-dt * 1.9)); o.v.y += FALLS * unit() * .85 * dt; o.w.addScaledVector(axis, 22 * dt).add(t.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(26 * dt)); o.awake = true; o.still = 0; o.age = Math.min(o.age, 3); }
+  return gone;
+}
 // A shot that goes `way` from the player and ends `far` away. The first loose thing in its way jumps, and so do those close to where it ends.
 // Returns what it hit, with the place in `at`, or null.
 const hitAt = V(); export function poke(way, far, speed, at) {

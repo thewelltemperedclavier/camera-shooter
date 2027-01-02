@@ -44,6 +44,12 @@ def colours():
         pt.CHIP[:] = [.7, .8]; q('tank', (.5, .515, .535), 1., .2, .1, (.7, .7, .72), grain=(40, .004), scratches=.35, dirt=(.05, .06, .07), dirt_amt=.35, vary=.14, over=frost); q('fin', (.55, .57, .6), 1., .25, .1, dirt_amt=.3, over=frost); q('white', (.6, .635, .655), .0, .4, .78, (.3, .3, .31), marks=marked, dirt=(.09, .085, .075), dirt_amt=.8, vary=.1, scratches=.55, accent=(.02, .12, .28), white=(.7, .06, .03), over=frost)
         pt.CHIP[:] = [.5, .6]; q('blue', (.022, .145, .33), .0, .38, .8, (.45, .45, .46), dirt=(.03, .03, .03), dirt_amt=.6, vary=.2, scratches=.6, over=frost); q('gunmetal', (.07, .073, .08), .9, .36, .5, (.5, .5, .51), marks=marked, dirt_amt=.5, vary=.25, over=frost); q('steel', (.42, .43, .45), 1., .28, .3, (.6, .6, .62), dirt=(.03, .025, .02), dirt_amt=.6, over=frost)
         q('dial', (.7, .69, .64), .0, .4, 0., scratches=.15, dirt_amt=.4); q('accent', (.55, .02, .012), .0, .4, .2, dirt_amt=.3)
+    if gun == 'minigun':      # desert paint, chipped to the metal, and barrels that have been hot
+        q('sand', (.335, .24, .13), .0, .56, .82, (.37, .36, .34), marks=marked, dirt=(.07, .05, .03), dirt_amt=.85, vary=.2, scratches=.85, accent=(.03, .027, .025), white=(.56, .06, .025)); q('barrel', (.032, .031, .035), .9, .33, .75, (.42, .42, .43), dirt=(.06, .035, .02), dirt_amt=.7, vary=.3, scratches=.6); q('accent', (.6, .05, .02), .0, .45, .4, (.4, .38, .36), dirt_amt=.5)
+    if gun == 'gravgun':      # plum lacquer over metal, brushed titanium
+        q('hull', (.066, .0165, .078), .45, .25, .8, (.44, .42, .44), marks=marked, dirt=(.035, .03, .035), dirt_amt=.55, vary=.16, scratches=.6, accent=(.86, .3, .6), white=(.62, .58, .62)); q('titan', (.4, .375, .365), 1., .28, .4, (.62, .6, .6), grain=(50, .006), marks=marked, dirt=(.05, .04, .04), dirt_amt=.6, vary=.16, scratches=.5)
+    if gun == 'bladegun':     # the orange of a power tool, with sawdust in its corners
+        q('orange', (.64, .145, .01), .0, .43, .8, (.33, .32, .31), marks=marked, dirt=(.16, .11, .06), dirt_amt=.75, vary=.14, scratches=.7, accent=(.02, .02, .022), white=(.72, .7, .64)); q('blade', (.5, .5, .515), 1., .2, .35, (.75, .75, .77), grain=(60, .005), dirt=(.06, .03, .02), dirt_amt=.45, vary=.2, scratches=.6); q('accent', (.7, .67, .58), .0, .45, .4, (.4, .38, .36), dirt_amt=.5)
 # more of the picture for what the player looks at: the back, the top and the left, close to the eye
 def weight(c, n):
     near = 1.35 if c.y < 1.0 else 1.1 if c.y < 2. else .85 if c.y < 3.8 else .66

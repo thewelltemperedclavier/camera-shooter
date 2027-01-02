@@ -57,15 +57,15 @@ h1{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:ins
 /* the guns: a panel on the main screen, two short columns under the left thumb while playing */
 .guns{display:flex;gap:5px}
 .guns button{position:relative;flex:1;min-width:0;padding:0;color:#fff;background:#0b0f0e73;clip-path:polygon(9px 0,100% 0,100% calc(100% - 9px),calc(100% - 9px) 100%,0 100%,0 9px)}
-/* pictures of the guns, of what they fire and of their magazines: strips of six, one below the other. --g: which one */
-.gunpic,.round i{display:block;background:0 calc(var(--g,0)*20%)/100% 600% no-repeat}
-.gunpic{aspect-ratio:2.4;background-image:url(art/btn_guns.webp)}.guns .gunpic{position:absolute;left:6%;top:50%;width:88%;transform:translateY(-50%)}
+/* pictures of the guns, of what they fire and of their magazines: strips of nine, one below the other. --g: which one */
+.gunpic,.round i{display:block;background:0 calc(var(--g,0)*12.5%)/100% 900% no-repeat}
+.gunpic{aspect-ratio:2.4;background-image:url(art/btn_guns-2.webp)}.guns .gunpic{position:absolute;left:6%;top:50%;width:88%;transform:translateY(-50%)}
 .guns button[aria-pressed=true]{background:#efece0e6;color:#1a1d18}
 .guns button:focus-visible{outline-offset:-4px}
 .arming #menu,.arming #tip,.arming #mygun,.arming #kit,.arming #modes{display:none}
-#armory{position:absolute;left:max(7.14*var(--vw),14px + var(--l));bottom:calc(18px + var(--b));width:min(330px,42*var(--vw));display:flex;flex-direction:column;gap:14px}#armory[hidden]{display:none}
+#armory{position:absolute;left:max(7.14*var(--vw),14px + var(--l));bottom:calc(14px + var(--b));width:min(372px,45*var(--vw));display:flex;flex-direction:column;gap:7px}#armory[hidden]{display:none}
 #armory p{line-height:1.150;text-shadow:0 1px 2px #0008}#gunname{display:block;font-size:44px;line-height:1;font-weight:700}#gunnote{font-size:19px}
-#armory .guns{display:grid;grid-template-columns:repeat(2,1fr)}#armory .guns button{height:62px;background:#0a0d0cb8}#armory .guns button[aria-pressed=true]{background:linear-gradient(0deg,#ef6a26cc,#ef6a2640)}#armory .gunpic{left:9%;width:82%}
+#armory .guns{display:grid;grid-template-columns:repeat(3,1fr)}#armory .guns button{height:54px;background:#0a0d0cb8}#armory #rest button{background:#0a0d0c7a}#armory #rest .gunpic{opacity:.75}#armory #armed{margin-top:5px}#armory .guns button[aria-pressed=true]{background:linear-gradient(0deg,#ef6a26cc,#ef6a2640)}#armory .gunpic{left:12%;width:76%;top:41%}#armory .guns b{position:absolute;left:10px;right:auto;bottom:4px;font-size:15px;line-height:1;font-weight:600;color:var(--paint)}#armory .guns .new::after{content:'New';position:absolute;right:13px;bottom:4px;font-size:15px;line-height:1;font-weight:700;color:var(--amber)}
 /* covers the picture while the phone itself turns the page, see view.js */
 #veil{position:absolute;inset:-50%;background:#000;opacity:0;pointer-events:none;transition:opacity .4s ease-out}#veil.on{opacity:1;transition:none}
 /* ---- the upgrades: eight cards on two shelves. One tap on a price buys. */
@@ -128,9 +128,9 @@ h1{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:ins
 .round{position:absolute;color:#fff;border-radius:50%;background:none;padding:0;display:grid;place-items:center;text-shadow:none}
 .round>*{grid-area:1/1;transition:transform .07s}.round.down>*{transform:scale(.93)}
 #fire{right:calc(26px + var(--r));bottom:calc(34px + var(--b));width:108px;height:108px}
-#fire i{width:64px;height:64px;background-image:url(art/btn_rounds.webp)}
+#fire i{width:64px;height:64px;background-image:url(art/btn_rounds-2.webp)}
 #reload{right:calc(150px + var(--r));bottom:calc(24px + var(--b));width:62px;height:62px}
-#reload i{width:46px;height:46px;background-image:url(art/btn_mags.webp)}
+#reload i{width:46px;height:46px;background-image:url(art/btn_mags-2.webp)}
 #aim{right:calc(44px + var(--r));bottom:calc(158px + var(--b));width:72px;height:72px}
 #aim svg{width:58px;height:58px;stroke-width:1.300;filter:drop-shadow(0 1px 1px #000a)}#aim .fat{stroke-width:3}#aim .dot{fill:var(--signal);stroke:none}#aim.down svg{color:var(--glass)}
 #strike{right:calc(150px + var(--r));bottom:calc(112px + var(--b));width:62px;height:62px}

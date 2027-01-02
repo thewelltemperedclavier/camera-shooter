@@ -116,7 +116,7 @@ export function step(dt, t) {
   });
   if (!bricks?.visible) return; let moved = false; const slowly = pace(13);
   lumps.forEach((l, i) => {
-    const awake = l.awake; if (awake) { const hard = roll(l, dt) / slowly; if (hard > 2.2 && l.knocks++ < 3) { breaches.at(-1)?.events.brick?.(l.p, hard); if (hard > 4 && Math.random() < .35) puff(l.p, rand(.2, .4), { v: V(rand(-.3, .3), rand(.1, .3), rand(-.3, .3)), life: rand(.6, 1.2), alpha: .35, tint: dust() }); } if (l.lost > .5) l.loose = l.awake = false; }
+    const awake = l.awake || l.loose && l.lost > .5; if (awake) { const hard = roll(l, dt) / slowly; if (hard > 2.2 && l.knocks++ < 3) { breaches.at(-1)?.events.brick?.(l.p, hard); if (hard > 4 && Math.random() < .35) puff(l.p, rand(.2, .4), { v: V(rand(-.3, .3), rand(.1, .3), rand(-.3, .3)), life: rand(.6, 1.2), alpha: .35, tint: dust() }); } if (l.lost > .5) l.loose = l.awake = false; }
     if (awake || l.set !== l.loose) { bricks.setMatrixAt(i, M.compose(l.p, l.q, l.loose ? l.size : S.set(0, 0, 0))); l.set = l.loose; moved = true; }
   });
   if (moved) bricks.instanceMatrix.needsUpdate = true;

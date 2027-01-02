@@ -82,6 +82,12 @@ export class Doll {
   }
   // A blast: away from its middle and up, harder the closer
   blown(x, y, z, speed) { const { p, v } = this; for (let j = 0; j < N * 3; j += 3) { const X = p[j] - x, Y = p[j + 1] - y, Z = p[j + 2] - z, l = Math.hypot(X, Y, Z) || 1, k = speed * Math.min(1.15, 1.25 / (.55 + l * .6)) * rand(.9, 1.1), m = Math.hypot(X, Z) || 1, f = Math.min(1, m / l + .35); v[j] += X / m * f * k; v[j + 1] += (.3 + .25 * Math.max(0, Y / l)) * k; v[j + 2] += Z / m * f * k; } this.wakes(); }
+  // In the pull of a black hole (hole.js), at most `wide` metres away: what holds it down is not enough any more. k: how strong
+  drawn(x, y, z, wide, k, axis, dt) {
+    const { p, v } = this, near = Math.hypot(p[0] - x, p[1] - y, p[2] - z); if (near > wide) return; const force = 19 * k * (.55 + .9 * (1 - near / wide)), held = Math.exp(-dt * 2.6 * k);
+    for (let j = 0; j < N * 3; j += 3) { const X = x - p[j], Y = y - p[j + 1], Z = z - p[j + 2], l = Math.hypot(X, Y, Z) || 1, f = force * Math.min(1, l / .3) * dt / l, s = f * .5; v[j] = (v[j] + X * f + (axis.y * Z - axis.z * Y) * s) * held; v[j + 1] = (v[j + 1] + Y * f + (axis.z * X - axis.x * Z) * s + FALLS * .8 * Math.min(1, k * 1.5) * dt) * held; v[j + 2] = (v[j + 2] + Z * f + (axis.x * Y - axis.y * X) * s) * held; }
+    this.lies = false; this.landed = 0; this.wakes();
+  }
   // Not towards the player: at least this fast away
   away(speed) { const { p, v } = this, l = Math.hypot(p[3], p[5]) || 1, x = p[3] / l, z = p[5] / l, k = speed - v[3] * x - v[5] * z; if (k > 0) for (let j = 0; j < N * 3; j += 3) { v[j] += x * k; v[j + 2] += z * k; } }
   // Can shots and blasts find it?
