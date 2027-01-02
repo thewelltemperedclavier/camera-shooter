@@ -1,7 +1,7 @@
 // Runs in the background, away from the drawing: finds people in small copies of the camera picture, traces the outline of
 // one of them and of the player's own body, and measures how far the picture moved since the last copy. The game never waits for any of it.
 // A copy is 320 x 180 dots of the whole picture. Beside it, when an outline is wanted, 256 x 256 dots round that person.
-importScripts('engine.js?v=25', 'body.js?v=25');
+importScripts('engine.js?v=26', 'body.js?v=26');
 
 const W = 320, H = 180, CROP = 256, SCORE = .4; let finder = null, tracer = null;
 async function load() {

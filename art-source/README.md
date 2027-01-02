@@ -16,6 +16,7 @@ Scripts that make the models and textures in `art/`. They run in Blender as a Py
 - `drops/`: what the zombies leave behind. `drops.py` builds and paints the seven things, `packdrops.py` packs them, `badges.py` renders the pictures shown next to the health while one of them works, and `packbadges.py` packs those
 - `splitter/`: the ball. `splitter.py` builds it, `paint_split.py 1536 .5` paints it, `packsplit.py` packs it. `see.py` and `look.py` show it closed and open
 - `bake_hands.py`, `export.py`: textures and the packed `.bin` files the game reads
+- `lighter.mjs`: makes the packed guns and machines cheaper to draw, by taking away the triangles nobody sees: `MESHOPT=<the npm package meshoptimizer> node lighter.mjs <folder with the full .bin files> ../art gun shotgun railgun launcher arcgun freezer drone foes` writes the `*-2.bin` files the game loads
 
 The hand shape under the gloves is the WebXR generic hand model, MIT licence, © 2019 Amazon.
 
