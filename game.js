@@ -16,11 +16,12 @@ import * as battle from './battle.js';
 import * as drops from './drops.js';
 import * as cover from './cover.js';
 import { LEVELS } from './levels.js';
-import { ARMS } from './arms.js';
+import { ARMS, FREEZER } from './arms.js';
 import { rack, take, isNew, news, look as lookAt, CARRY } from './rack.js';
 import * as hole from './hole.js';
 import * as blades from './blades.js';
-import { purse, value, earn, found, canBuy, catchUp } from './upgrades.js';
+import * as fire from './fire.js';
+import { purse, value, special, earn, found, canBuy, catchUp } from './upgrades.js';
 import * as shop from './shop.js';
 import { canvas, room, setRoom, loadRooms, stepRoom, lens, calm } from './scene.js';
 import { loadEffects } from './effects.js';
@@ -40,8 +41,8 @@ const video = $('cam'), feed = $('feed');
 let stream = null, playing = false, last = 0, g = null;      // g: the round being played
 let firing = false, aiming = false, zoom = 1, shake = 0, hurt = 0, revived = 0, shakeX = 0, shakeY = 0, low = false;      // low: the phone holds the game to 30 pictures a second
 // The guns as the player's upgrades have made them.
-const fit = () => { const more = value('mags'), quick = value('hands'), hit = value('rounds'); return ARMS.map(a => ({ ...a, mag: Math.round(a.mag * more), low: Math.round(a.low * more), reload: a.reload * quick, body: a.body * hit, head: a.head * hit, ...a.cold && { cold: a.cold * hit } })); };
-const fresh = (level, arms = fit(), full = value('armor'), strikeOf = value('strike')) => ({ level, arms, full, strikeOf, heal: value('stim'), spare: value('chance'), safe: -1, going: false, t: 0, score: 0, health: full, hurtAt: -99, arm: rack.hand, next: rack.hand, stow: 1, spin: 0, ammo: arms.map(a => a.mag), nextShot: 0, shotAt: 0, reloadAt: 0, want: false, spread: 0, shots: 0, hits: 0, kills: 0, heads: 0, drones: 0, chain: 0, chainAt: -99, bestChain: 1, needs: strikeOf, toStrike: strikeOf, strike: false, beep: 5, flips: view.flips.count, old: best.get(level), top: false, paid: 0, coins: 0, found: 0, extra: [], calling: 0, taught: {} });      // level: which one, from 1. going: everything it needs is here. full: all of their health. strikeOf: kills that earn an airstrike, needs: and that earn the next one. spare: the health they get up with once, safe: until when nothing hurts them after that. old: the high score so far, top: it has been passed. paid: points that coins were paid for already, coins: how many, found: how many of them were lying about, extra: what else they were for. spin: how fast the barrels of the minigun turn, from 0 to 1. calling: until when large words are on their way
+const fit = () => { const more = value('mags'), quick = value('hands'), hit = value('rounds'); return ARMS.map((a, i) => ({ ...a, ...special(i) && a.special.with, mag: Math.round(a.mag * more), low: Math.round(a.low * more), reload: a.reload * quick, body: a.body * hit, head: a.head * hit, ...a.cold && { cold: a.cold * hit } })); };
+const fresh = (level, arms = fit(), full = value('armor'), strikeOf = value('strike')) => ({ level, arms, full, strikeOf, heal: value('stim'), spare: value('chance'), safe: -1, going: false, t: 0, score: 0, health: full, hurtAt: -99, arm: rack.hand, next: rack.hand, stow: 1, spin: 0, heat: 0, ammo: arms.map(a => a.mag), nextShot: 0, shotAt: 0, reloadAt: 0, want: false, spread: 0, shots: 0, hits: 0, kills: 0, heads: 0, drones: 0, chain: 0, chainAt: -99, bestChain: 1, needs: strikeOf, toStrike: strikeOf, strike: false, beep: 5, flips: view.flips.count, old: best.get(level), top: false, paid: 0, coins: 0, found: 0, extra: [], calling: 0, taught: {} });      // level: which one, from 1. going: everything it needs is here. full: all of their health. strikeOf: kills that earn an airstrike, needs: and that earn the next one. spare: the health they get up with once, safe: until when nothing hurts them after that. old: the high score so far, top: it has been passed. paid: points that coins were paid for already, coins: how many, found: how many of them were lying about, extra: what else they were for. spin: how fast the barrels of the minigun turn, and heat: how hot they are, from 0 to 1. calling: until when large words are on their way
 
 // ---- pictures and models load first, people detection while the start screen is up
 let ready = false, arming = false, loadText = 'Loading people detection';      // arming: the player is picking a gun
@@ -139,7 +140,7 @@ function begin(level = 1, again = false) {
   (battle.state.loaded ? Promise.resolve() : prepare()).then(() => battle.fetch(L)).then(go).catch(e => { console.error('the level could not load', e); if (g === mine && playing) stop('The level could not load. Check your connection, then try again.'); });
 }
 // What the display needs to know about the upgrades.
-function equip() { $('hp').style.width = g.full * .9 - 3 + 'px'; battle.state.lamp = value('light'); display.full = g.full; display.mags = g.arms.map(a => a.mag); $('spare').hidden = !g.spare; hud.layout(); ammo(); guns(); health(); }
+function equip() { $('hp').style.width = g.full * .9 - 3 + 'px'; battle.state.lamp = value('light'); display.full = g.full; display.mags = g.arms.map(a => a.mag); world.force.chains = !!g.arms[FREEZER].chains; $('spare').hidden = !g.spare; hud.layout(); ammo(); guns(); health(); }
 function stop(words = '') {
   if (playing && g.t) keepBest(); pause(false); stream?.getTracks().forEach(t => t.stop()); stream = null; video.srcObject = null;
   playing = firing = false; battle.end(); sfx.hush(true); film.forgetVideo(); view.keepLens(); awake?.release(); show('menu'); picture(); lit(); gun.setPlaying(false); inHand(); world.reset(); setRoom('studio'); notice = words; tellHome(); showBest(); showCoins(); tip(); if (W) gun.resize(W, H);
@@ -238,35 +239,43 @@ function wound(now, { out, body, far }, hurts, head, dir = null, quiet = false) 
 const land = at => sfx.wall(at, world.landed);      // the sound of a shot that hit something real
 const board = (far, dir = way) => { const at = nick(dir, far); if (at) sfx.wall(at, 'boards'); };      // and of one that goes out through a boarded window
 function fell(p, now, head) { p.hp = 0; p.downUntil = now + DOWN_FOR; if (head) g.heads++; killed(head ? 'head' : 'person', head ? 'Headshot' : 'Down'); }
-const ahead = new THREE.Vector3(), HOT = { color: [13, 2.6, .5], wide: .017, long: 3.2 };      // HOT: what shots look like while every hit kills
+const ahead = new THREE.Vector3(), HOT = { color: [13, 2.6, .5], wide: .017, long: 3.2 }, RED = { color: [11, 2.1, .35], wide: .013, long: 3 };      // HOT: what shots look like while every hit kills, RED: those of glowing barrels
 const MARK = ['', 'weak', '', 'head', 'kill'], tell = (best, counts = true) => { if (!best) return; if (counts) g.hits++; hud.hitMark(MARK[best]); if (best > 1) sfx.mark(best === 2 ? '' : MARK[best]); };
 function shoot(now) {
   const a = arm(), gift = drops.aimed(ahead.set(0, 0, -1).applyQuaternion(view.look)); g.shotAt = now; g.nextShot = (a.spins ? Math.max(g.nextShot, now - 17) : now) + a.gap; g.ammo[g.arm]--; g.shots++; ammo(); gun.shoot(); sfx.shot(g.arm); g.spread = Math.min(16, g.spread + a.open[aiming ? 1 : 0]); shake = Math.min(Math.max(1, a.shake), shake + a.shake); gun.muzzleAt(from); if (gift) { g.hits++; claim(gift); }
   if (a.pellets) scatter(now, a); else if (a.pierces) pierce(now, a); else if (a.speed) lob(now, a); else if (a.jumps) zap(now, a); else if (a.cold) freeze(now, a); else if (a.hole || a.blade) { const u = under(now); (a.hole ? hole : blades).send(from, way, u.far, a, u.body ? film.cutout.dist : 0); } else {
     // The shots of the minigun stray a little, and only every second one is heard and leaves a mark: there are 18 in a second.
-    const r = a.loose ? a.loose[aiming ? 1 : 0] * Math.sqrt(Math.random()) : 0, w = Math.random() * 6.283, u = under(now, Math.cos(w) * r, Math.sin(w) * r), dir = r ? way.clone() : null, light = a.loose && g.shots % 2; world.shotFrom(from, u.far, dir ?? u.out?.dir, drops.on.hot > 0 ? HOT : undefined); if (u.open && !light) board(u.far, dir ?? way);
-    if (u.out || u.body) tell(wound(now, u, a.body, a.head, dir, light)); else if (!u.open && !u.mine && !light && !eyes.downAt(now)) land(world.impact(false, u.far, dir, dir ? .85 : 1));
+    const r = a.loose ? a.loose[aiming ? 1 : 0] * Math.sqrt(Math.random()) : 0, w = Math.random() * 6.283, u = under(now, Math.cos(w) * r, Math.sin(w) * r), dir = r ? way.clone() : null, light = a.loose && g.shots % 2, k = 1 + (a.hotter ?? 0) * g.heat, on = a.through && u.out?.foe; if (!on) world.shotFrom(from, u.far, dir ?? u.out?.dir, drops.on.hot > 0 ? HOT : g.heat > .4 && a.heats ? RED : undefined); if (u.open && !light) board(u.far, dir ?? way);
+    if (on) tell(onward(now, a, { ...u }, wound(now, u, a.body, a.head), (u.out.dir ?? way).clone())); else if (u.out || u.body) tell(wound(now, u, a.body * k, a.head * k, dir, light)); else if (!u.open && !u.mine && !light && !eyes.downAt(now)) land(world.impact(false, u.far, dir, dir ? .85 : 1));
   }
+}
+// The rifle's special: a shot goes on through whoever it hits to those behind, each time with less force, and into the wall at the end.
+const KEEN = { color: [9, 7.4, 5.6], wide: .015, long: 4.5 };      // what such shots look like
+function onward(now, a, { out, open, far }, how, dir) {
+  const stop = open ? 40 : walls.shape.on ? walls.reach(dir) : 9, next = how === 1 ? [] : world.inLine(dir).filter(o => o.foe !== out.foe && o.dist > far && o.dist < stop).slice(0, a.through); let k = 1, end = how === 1 ? far : stop, best = how;
+  for (const o of next) { k *= a.keeps; o.how = ''; const h = wound(now, { out: o, far: o.dist }, a.body * k, a.head * k, dir, true); best = Math.max(best, h); if (h === 1) { end = o.dist; break; } }
+  world.shotFrom(from, end, dir, drops.on.hot > 0 ? HOT : KEEN); if (end === stop) { if (open) board(60, dir); else if (!eyes.downAt(now)) world.impact(false, stop, dir, .7); } return best;
 }
 // The shotgun: a handful of pellets, each on its own way. They lose force with distance.
 const coneOf = a => a.cone[aiming ? 1 : 0] * (walls.shape.on ? .74 : 1);
 function scatter(now, a) {
-  const wide = coneOf(a), turn = Math.random() * 6.28, dir = new THREE.Vector3(); let best = 0, marks = 0, walls_ = 0, deep = 0;
+  const wide = coneOf(a), turn = Math.random() * 6.28, dir = new THREE.Vector3(); let best = 0, marks = 0, walls_ = 0, deep = 0; const met = a.burns ? new Map() : null; if (met) fire.breath(from, ahead);
   for (let i = 0; i < a.pellets; i++) {
-    const r = wide * Math.sqrt(i / (a.pellets - .5)) * (.9 + Math.random() * .2), t = turn + i * 2.39996, u = under(now, Math.cos(t) * r, Math.sin(t) * r); dir.copy(way); if (u.out || u.body) deep = Math.max(deep, u.far); else if (!walls.shape.on && deep) u.far = Math.max(u.far, deep + 1.2); world.shotFrom(from, u.far, dir, { wide: .006, long: 1.1, color: drops.on.hot > 0 ? HOT.color : [7, 3.8, 1.3] });
-    if (u.out || u.body) { const k = Math.max(.4, Math.min(1, 1 - (u.far / walls.span() - a.near) * .12)); best = Math.max(best, wound(now, u, a.body * k, a.head * k, dir, marks++ > 2)); if (u.open && marks < 3) board(u.far, dir); } else if (u.open) { if (walls_++ < 3) board(60, dir); } else if (!u.open && !u.mine && !eyes.downAt(now)) { const at = world.impact(false, u.far, dir, .62); if (walls_++ < 2) land(at); }
+    const r = wide * Math.sqrt(i / (a.pellets - .5)) * (.9 + Math.random() * .2), t = turn + i * 2.39996, u = under(now, Math.cos(t) * r, Math.sin(t) * r); dir.copy(way); if (u.out || u.body) deep = Math.max(deep, u.far); else if (!walls.shape.on && deep) u.far = Math.max(u.far, deep + 1.2); world.shotFrom(from, u.far, dir, { wide: .006, long: met ? 1.7 : 1.1, color: drops.on.hot > 0 ? HOT.color : met ? [10, 2.9, .5] : [7, 3.8, 1.3] });
+    if (u.out || u.body) { const k = Math.max(.4, Math.min(1, 1 - (u.far / walls.span() - a.near) * .12)); const f = u.out?.foe, how = wound(now, u, a.body * k, a.head * k, dir, marks++ > 2); best = Math.max(best, how); if (met && f && how > 1) met.set(f, (met.get(f) ?? 0) + 1); if (u.open && marks < 3) board(u.far, dir); } else if (u.open) { if (walls_++ < 3) board(60, dir); } else if (!u.open && !u.mine && !eyes.downAt(now)) { const at = world.impact(false, u.far, dir, .62); if (walls_++ < 2) land(at); if (met && i % 3 === 0) fire.spot(dir, u.far); }
   }
-  tell(best);
+  if (met) for (const [f, n] of met) if (fire.light(f, a.burns * Math.min(1, .4 + n * .15))) sfx.more.ignites?.(f.pos); tell(best);
 }
 // The rail gun: through everything in line, and through the furniture it hides behind.
 function pierce(now, a) {
   const u = under(now), open = u.open || u.mine, dir = way.clone(), stop = walls.shape.on ? open ? 40 : walls.reach(dir) : 4.2, list = world.inLine(dir), body = eyes.strike(now), marks = []; let best = 0, end = walls.shape.on ? stop : 9;
   for (const out of list) { const how = wound(now, { out, far: out.dist }, a.body, a.head, dir, marks.length > 3); best = Math.max(best, how); if (how < 4) marks.push(out.dist); end = Math.max(end, out.dist); } if (body) best = Math.max(best, wound(now, { body, far: film.cutout.dist }, a.body, a.head, dir));
-  if (!open && !eyes.downAt(now) && (walls.shape.on || !best)) { land(world.impact(false, stop, dir, 1.35, 1)); marks.push(stop); if (!walls.shape.on) end = stop; } if (u.open) board(60, dir); world.rail(from, end, dir, marks, aiming ? .55 : 1); tell(best);
+  if (!open && !eyes.downAt(now) && (walls.shape.on || !best)) { land(world.impact(false, stop, dir, 1.35, 1)); marks.push(stop); if (!walls.shape.on) end = stop; } if (u.open) board(60, dir); world.rail(from, end, dir, marks, aiming ? .55 : 1);
+  if (a.banks && !open && walls.shape.on) { const list = world.bank(dir.clone().multiplyScalar(stop), dir); trick = 'Ricochet'; for (const [i, out] of list.entries()) best = Math.max(best, wound(now, { out, far: out.dist }, a.body * a.banks, a.head * a.banks, out.dir, i > 1)); trick = ''; if (list.length) sfx.more.pings?.(list[0].foe.pos); } tell(best);
 }
 // The arc gun: lightning to whoever is nearest to the crosshair, and on from one to the next.
 function zap(now, a) {
-  const u = under(now), far = u.far, { open, mine, body } = u, list = body ? [] : world.reachOut(u.out && { ...u.out }, a.near, a.jumps, a.leap); let best = 0; world.lightning(from, list, open ? 14 : far);
+  const u = under(now), far = u.far, { open, mine, body } = u, list = body ? [] : world.reachOut(u.out && { ...u.out }, a.near, a.jumps, a.leap, a.forks); let best = 0; world.lightning(from, list, open ? 14 : far);
   if (body) best = wound(now, u, a.body, a.head); else if (!list.length) { if (!open && !mine && !eyes.downAt(now)) sfx.more.singe(world.singe(far), world.landed); return; }
   for (const [i, out] of list.entries()) { const k = a.fades ** i, f = out.foe; best = Math.max(best, wound(now, { out, far: out.dist }, a.body * k, a.head * k, null, true)); if (f?.alive) world.shock(f, k); else f?.shaken?.(k); if (i < 3) sfx.more.zapped(out.at, i); } tell(best);
 }
@@ -319,9 +328,11 @@ function blown(at, dead, wide) {
 const seenAt = new THREE.Vector3(), turnBack = new THREE.Quaternion(), seen = at => { seenAt.copy(at).applyQuaternion(turnBack.copy(view.look).invert()); return seenAt.z < 0 ? [seenAt.x / -seenAt.z, seenAt.y / -seenAt.z] : null; };
 const events = {
   clank: sfx.clank, broke(f) { down(f); }, hint() { say('Shoot it to take it', 3600); },
-  grenade(at, dead, a) {
-    sfx.boom(at, true); shake = Math.min(4, shake + 3.2 / (1 + at.length() * .3)); tell(blown(at, dead, a.wide));
+  // bit: one of the three that a grenade breaks into. told: shared by all of them, so that they count as one hit
+  grenade(at, dead, a, bit, told) {
+    bit ? sfx.more.cracks?.(at) : sfx.boom(at, true); shake = Math.min(4, shake + (bit ? 1.2 : 3.2) / (1 + at.length() * .3)); const how = blown(at, dead, a.wide); tell(how, !told.on); told.on ||= how > 0;
   },
+  burnt(f) { trick = 'Burned'; down(f); trick = ''; tell(4, false); },
   // the black hole wears down who is in it, and when it gives way everything near feels it. first: its first damage, o: the hole itself
   worn(dead, first) { if (first) g.hits++; dead ? tell(4, false) : hud.hitMark(''); },
   collapse(at, dead, wide, o) { sfx.gone(o.p); sfx.more.caves(at); shake = Math.min(4, shake + 3.4 / (1 + at.length() * .25)); tell(blown(at, dead, wide), !o.hit); },
@@ -432,10 +443,10 @@ function frame(now) {
   zoom += ((aiming ? arm().zoom : 1) - zoom) * (1 - Math.exp(-dt * 14)); shake *= Math.exp(-dt * 8); hurt *= Math.exp(-dt * 3.2); revived *= Math.exp(-dt * 2.6); const s = calm ? 0 : shake * 3; shakeX += ((Math.random() - .5) * s - shakeX) * .7; shakeY += ((Math.random() - .5) * s - shakeY) * .7; film.aim(zoom * MARGIN, shakeX, shakeY);
   eyes.ask(now, hiding); if (walls.shape.on) walls.step(); walls.ask(now, film.survey, eyes.inPicture(now), battle.state.phase === 'scan', detail > 1); foes.before(); world.step(dt, t, events); foes.after(); if (walls.shape.on) breach.step(dt, t); if (playing) run(dt); if (!playing) return; sfx.step(world.foes, dt);
   const w = arm(); if (g.reloadAt && now - g.reloadAt >= w.reload) { g.reloadAt = 0; g.dry = false; g.ammo[g.arm] = w.mag; ammo(); guns(); }
-  handle(dt); { const s = arm().spins, on = s && turning(); if (s) g.spin = Math.max(0, Math.min(1, g.spin + dt / (on ? s[0] : -s[1]))); sfx.barrels(g.spin, on && g.spin >= 1); } if (firing && ready_(now)) shoot(now);
+  handle(dt); { const s = arm().spins, on = s && turning(); if (s) g.spin = Math.max(0, Math.min(1, g.spin + dt / (on ? s[0] : -s[1]))); sfx.barrels(g.spin, on && g.spin >= 1); const h = arm().heats; g.heat = Math.max(0, Math.min(1, g.heat + dt / (h && on && g.spin >= 1 ? h[0] : -(h?.[1] ?? .9)))); } if (firing && ready_(now)) shoot(now);
   if ((g.want || !g.ammo[g.arm]) && now - g.shotAt >= Math.min(w.gap, 450)) reload();      // a pump gun is pumped first
   g.spread *= Math.exp(-dt * 9); text($('status'), status()); overlay(now, t); const a = arm(), r = g.reloadAt ? Math.max(.001, (now - g.reloadAt) / a.reload) : 0; if (r) gun.showAmmo(r > .62 ? a.mag : 0, a.mag, r < .62 ? r / .62 : 0);
-  gun.draw(t, dt, { reload: r, turn: view.turning, aiming: aiming ? 1 : 0, dry: g.dry || !g.ammo[g.arm], stow: g.stow, full: g.ammo[g.arm] / a.mag, spin: g.spin });
+  gun.draw(t, dt, { reload: r, turn: view.turning, aiming: aiming ? 1 : 0, dry: g.dry || !g.ammo[g.arm], stow: g.stow, full: g.ammo[g.arm] / a.mag, spin: g.spin, heat: g.heat });
   const target = eyes.people.find(p => p.id === film.cutout.id); if (film.cutout.on && now - film.cutout.at > Math.max(500, eyes.pace() * 5)) film.cutout.on = false; if (now - film.own.seen > Math.max(500, eyes.pace() * 5)) film.own.on = false;
   film.mood.hurt = hurt; film.mood.low = Math.max(0, 1 - g.health / 45) * .9; film.mood.flash = calm ? 0 : Math.min(1, world.blastGlow() + battle.state.flash * .3 + revived * .5);
   film.present(true, now, dt, { hidden: hiding, fallen: target && target.hp <= 0 ? 1 : 0 }); hud.draw(display, dt);

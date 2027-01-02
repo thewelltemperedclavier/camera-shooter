@@ -2,7 +2,7 @@
 // Positions are in metres round the phone. Turning the phone turns the view.
 import * as THREE from './vendor/three.module.js';
 import { stage, lens, painted, pictureOf, model, light, calm } from './scene.js';
-import { frosty, fireball, puff, flare, spark, sparks, tracer, beam, arc, clearEffects, stepEffects, rand } from './effects.js';
+import { frosty, fireball, puff, flare, spark, sparks, tracer, beam, arc, flame, clearEffects, stepEffects, rand } from './effects.js';
 import * as cold from './cold.js';
 import { lamp, glow, shade, wave, onScreen, view, spot as wallColor } from './film.js';
 import { look } from './view.js';
@@ -45,9 +45,12 @@ export class Foe {
   frozen(down, dt) { const m = this.mesh; m.position.y += down; if (down) { m.rotateX(dt * 1.6); m.rotateZ(dt * .9); } m.updateMatrixWorld(true); }
 }
 // Ends something that is frozen solid. What breaks makes others close to it colder.
-function crumble(f, dir = null) { cold.shatter(f, dir); f.crumbles?.(); const at = f.pos.clone(); f.gone(); f.broken = true; for (const o of foes) if (o !== f && o.alive && !o.doomed && o.pos.distanceTo(at) < cold.RULES.near * (f.size + o.size)) cold.chill(o, cold.RULES.spreads); }
+function crumble(f, dir = null) { cold.shatter(f, dir); f.crumbles?.(); const at = f.pos.clone(), { near, spreads } = force.chains ? CHAINS : cold.RULES; f.gone(); f.broken = true; if (force.chains) burstOfCold(at, near * f.size); for (const o of foes) if (o !== f && o.alive && !o.doomed && !(o.iced > 0) && o.pos.distanceTo(at) < near * (f.size + o.size)) cold.chill(o, spreads); }
+// What the freeze gun's special does: a wave of cold runs out from what shatters.
+const CHAINS = { near: 2.5, spreads: 1.5 }, burstOfCold = (at, wide) => { flare({ pos: at, size: wide * .2, grow: 9, kind: 2, life: .45, ease: 1.6, color: [.5, 1.1, 1.6] }); for (let i = 0; i < (calm ? 4 : 9); i++) { const w = i * .698 + rand(-.3, .3); puff(at, wide * rand(.3, .5), { v: V(Math.cos(w), rand(-.1, .3), Math.sin(w)).multiplyScalar(wide * 1.7), drag: 2.6, life: rand(.6, 1), alpha: .42, lift: -.4, tint: frosty(.95), from: .35 }); } };
 // Damage from a shot or a blast. Returns true when that is the end of it. force: while `kills` is on, any hit does, and large ones take a lot more.
-export const force = { kills: false }, LARGE = 3;
+// chains: the player has the freeze gun's special.
+export const force = { kills: false, chains: false }, LARGE = 3;
 // While it is dealt with, `blow` says where it was hit and which way that went. how: 'through' for what goes through armor, 'saw' for a saw blade.
 export const harm = (f, damage, at, part, dir = null, how = '') => { if (f.iced > 0) { crumble(f, dir); return true; } if (force.kills) damage = f.strong || f.kind === 'heavy' ? damage * LARGE : Math.max(damage, f.full * 3); f.blow = { at: at.clone(), dir: dir ? dir.clone() : f.pos.clone().normalize(), part, how }; const dead = f.hurt(damage * (1 + f.cold * cold.RULES.brittle), at, part); f.blow = null; return dead; };
 // What the pull of a black hole does to something in the air: in towards it, and round it at `rest` real metres. k: how strong, quick: how soon it gives in.
@@ -99,10 +102,10 @@ export function bolt(pos, eye, speed = 8.5, what = 'bolt') {
 
 // ---- explosions
 export const r3 = s => V(rand(-s, s), rand(-s, s), rand(-s, s));
-export function explode(pos, big = 1, light = 1) {
+export function explode(pos, big = 1, light = 1, many = 46) {
   booms.push({ pos: pos.clone(), t: 0, big, light }); if (booms.length > 3) booms.shift(); wave(pos, big);
   fireball(pos, 1.75 * big, { v: V(0, .25, 0) }); flare({ pos, size: 3 * big, life: .13, color: [2.6, 1.7, .85] }); flare({ pos, size: 4.6 * big, kind: 1, life: .2, color: [1.6, .8, .3] }); flare({ pos, size: .5 * big, grow: 6, kind: 2, life: .3, color: [.4, .2, .08], ease: 2 });
-  sparks(pos, calm ? 14 : 46, 8.5 * big, { fall: 6.5, drag: 1.5, long: .035, wide: .009, color: [9, 3.6, .8], push: V(0, 1.2, 0) }); sparks(pos, 10, 3.2, { fall: 4, drag: .8, life: 1.3, wide: .013, long: .02, color: [6, 1.8, .3], push: V(0, 1.5, 0) });
+  sparks(pos, calm ? 14 : many, 8.5 * big, { fall: 6.5, drag: 1.5, long: .035, wide: .009, color: [9, 3.6, .8], push: V(0, 1.2, 0) }); sparks(pos, 10, 3.2, { fall: 4, drag: .8, life: 1.3, wide: .013, long: .02, color: [6, 1.8, .3], push: V(0, 1.5, 0) });
 }
 // Something goes off right in front of the player: sparks and smoke, without a fireball in the face.
 export function smack(pos, big = 1) { flare({ pos, size: .8 * big, life: .15, color: [5, 1.9, .5] }); flare({ pos, size: 1.5 * big, kind: 1, life: .12, color: [3, 1.2, .35] }); sparks(pos, calm ? 8 : 26, 6, { life: rand(.3, .6), fall: 5, color: [8, 3.4, .8], wide: .006 }); for (let i = 0; i < 4; i++) puff(pos, rand(.4, .7) * big, { v: r3(.7), life: rand(.5, .9), alpha: .5, ember: 1.2, tint: [.2, .185, .17], from: .4 }); }
@@ -137,20 +140,34 @@ export function rail(from, dist, dir = null, marks = [], big = 1) {
   setRay(dir); aimRay.at(dist, p); beam(from, p); rays.push({ t: 0, a: aimRay.at(dist * .55, V()), b: p.clone() }); if (rays.length > 2) rays.shift();
   for (const m of marks) { aimRay.at(m, q); flare({ pos: q, size: 1.1 * big, kind: 1, life: .13, turn: rand(0, 1), color: [.8, 2.4, 2.8] }); flare({ pos: q, size: .16 * big, grow: 6, kind: 2, life: .3, color: [.5, 2, 2.3] }); flare({ pos: q, size: .5 * big, life: .7, ease: 2, color: [1.6, 1.5, 1.2] }); sparks(q, calm ? 8 : 22, 6, { life: rand(.3, .7), fall: 5, color: [2.4, 6, 7], push: aimRay.direction.clone().multiplyScalar(-1.6) }); }
 }
+// The rail gun's special. From the place where it meets the wall it goes on to somebody else, if there is one near the way a mirror would send it,
+// and through everyone in line again. Returns what it meets, as inLine() does, and draws it. at: where, dir: how it got there
+const BANK = { turns: .8, far: 15 };
+export function bank(at, dir) {
+  const U = unit(), off = V().copy(dir).addScaledVector(facing(dir, n0), -2 * dir.dot(n0)).normalize(), from = at.clone().addScaledVector(n0, .05 * U); let best = null, low = BANK.turns;
+  for (const f of foes) { if (!f.alive || f.doomed || f.outside || f.mesh?.visible === false) continue; q.copy(f.pos).sub(from); const l = q.length(); if (l < .3 * U || l > BANK.far * U || q.dot(n0) < 0) continue; const w = q.angleTo(off) * (.75 + .25 * l / (BANK.far * U)); if (w < low && free_(from, f.pos)) { low = w; best = f; } }
+  if (best) off.copy(best.pos).sub(from).normalize(); const end = from.clone(); let far = 0; for (; far < BANK.far * U; far += .12 * U) { q.copy(from).addScaledVector(off, far + .12 * U); const l = q.length(); if (far > .3 * U && l > 1 && l > reach(s.copy(q).divideScalar(l)) + .02 * U && !opening(s)) break; end.copy(q); }
+  const list = []; for (const f of foes) { if (!f.alive || f.doomed || f.outside) continue; q.copy(f.pos).sub(from); const t = q.dot(off); if (t < .2 * U || t > far + f.r || q.addScaledVector(off, -t).length() > f.r * .8 + .06 * U) continue; list.push({ foe: f, part: f.main, t, dist: f.pos.length(), dir: f.pos.clone().normalize(), way: off, how: 'through' }); }
+  beam(from, end); rays.push({ t: 0, a: from.clone().lerp(end, .5), b: end.clone() }); if (rays.length > 3) rays.shift(); flare({ pos: from, size: .9 * U, kind: 1, life: .14, turn: rand(0, 1), color: [1.2, 3.2, 3.6] }); for (const at of [...list.map(o => o.foe.pos), end]) { flare({ pos: at, size: .5 * U, kind: 1, life: .13, turn: rand(0, 1), color: [.8, 2.4, 2.8] }); sparks(at, calm ? 5 : 12, 5, { life: rand(.25, .6), fall: 5, color: [2.4, 6, 7], push: off.clone().multiplyScalar(1.4) }); }
+  return list.sort((x, y) => x.t - y.t);
+}
+// Is there nothing real between two places in the room?
+const free_ = (a, b) => { const n = Math.min(14, Math.ceil(a.distanceTo(b) / (.3 * unit()))); for (let i = 1; i < n; i++) { s.copy(a).lerp(b, i / n); const l = s.length(); if (l > .8 && !open_(s.divideScalar(l), l - .1 * unit())) return false; } return true; };
 // ---- the arc gun. It finds whoever is nearest to the crosshair by itself, up to `wide` (radians) off it, as long as some of them can be
-// seen, and goes on from there to others close by. Returns them in that order, as strike() does.
+// seen, and goes on from there to others close by. forks: from any of those it has reached, and not only from the last one. Returns them in that
+// order, as strike() does, each with the number of the one it came `from`.
 const see = (f, l) => { for (const [x, y] of [[0, 0], [0, .5], [.5, 0], [-.5, 0], [0, -.5]]) { s.copy(f.pos).addScaledVector(acrossIt, x * f.r); s.y += y * f.r; if (!shape.on || open_(s.normalize(), l - f.r * .5)) return true; } return false; };
-export function reachOut(first, wide, hops, leap) {
+export function reachOut(first, wide, hops, leap, forks = false) {
   setRay(); let a = first, off = wide; acrossIt.set(-aimRay.direction.z, 0, aimRay.direction.x).normalize();
   if (!a) { for (const f of foes) if (f.alive && !f.doomed && f.mesh?.visible) { const l = f.pos.length(), way = Math.max(0, q.copy(f.pos).divideScalar(l).angleTo(aimRay.direction) - f.r * .5 / l); if (way < off && see(f, l)) { off = way; a = { foe: f, dist: l, part: f.main, dir: f.pos.clone().normalize() }; } } for (const b of bolts) if (b.visible) { const l = b.position.length(), way = q.copy(b.position).divideScalar(l).angleTo(aimRay.direction); if (way < off * .7) { off = way; a = { bolt: b, dist: l, dir: b.position.clone().normalize() }; } } }
   if (!a) return []; a.how = 'through'; const list = [a], at = V(); a.at = aimRay.direction.clone(); (a.dir ? a.at.copy(a.dir) : a.at).multiplyScalar(a.dist); at.copy(a.at); if (a.foe) at.lerp(a.foe.pos, .5);
-  while (list.length <= hops) { let next = null, near = leap * further(); for (const f of foes) { if (!f.alive || f.doomed || !f.mesh?.visible || list.some(o => o.foe === f)) continue; const d = f.pos.distanceTo(at) - f.r * .5; if (d < near) { near = d; next = f; } } if (!next) break; at.copy(next.pos); list.push({ foe: next, dist: at.length(), part: next.main, how: 'through', dir: at.clone().normalize(), at: at.clone() }); } return list;
+  while (list.length <= hops) { let next = null, near = leap * further(), from = 0; for (const f of foes) { if (!f.alive || f.doomed || !f.mesh?.visible || list.some(o => o.foe === f)) continue; for (let i = forks ? 0 : list.length - 1; i < list.length; i++) { const d = f.pos.distanceTo(i ? list[i].at : at) - f.r * .5; if (d < near) { near = d; next = f; from = i; } } } if (!next) break; const p = next.pos; list.push({ foe: next, dist: p.length(), part: next.main, how: 'through', dir: p.clone().normalize(), at: p.clone(), from }); } return list;
 }
 // Draws the lightning: from the gun to the first of them, or to `far` straight ahead, and on from one to the next.
 const flashes = [];
 export function lightning(from, list, far = 0) {
   let a = from, i = 0; if (!list.length) { setRay(); aimRay.at(far, p); list = [{ at: p.clone() }]; }
-  for (const { at, foe } of list) { const l = a.distanceTo(at), w = i ? Math.min(.95, .12 + l * .2) : Math.min(.8, .1 + l * .055); for (let n = 0; n < (i ? 1 : 2); n++) arc(a, at, { t: -i * .035, life: i ? .2 : .17, wide: [i ? w : .05, w], power: i || n ? .75 : 1.15 }); const k = foe ? Math.min(.8, foe.r * .8) : .5; flare({ pos: at, size: 1.2 * k, kind: 1, life: .13, turn: rand(0, 3), color: [1, .95, 2.7] }); flare({ pos: at, size: 1.3 * k, life: .16, color: [.24, .22, .95] }); sparks(at, calm ? 5 : i ? 8 : 14, 4.5, { life: rand(.2, .5), fall: 6, color: [3.6, 3.8, 9], wide: .007 }); flashes.push({ pos: at, t: -i * .035, k: i ? .3 : .45 }); a = at; i++; }
+  for (const { at, foe, from: o } of list) { if (i) a = list[o].at; const l = a.distanceTo(at), w = i ? Math.min(.95, .12 + l * .2) : Math.min(.8, .1 + l * .055); for (let n = 0; n < (i ? 1 : 2); n++) arc(a, at, { t: -i * .035, life: i ? .2 : .17, wide: [i ? w : .05, w], power: i || n ? .75 : 1.15 }); const k = foe ? Math.min(.8, foe.r * .8) : .5; flare({ pos: at, size: 1.2 * k, kind: 1, life: .13, turn: rand(0, 3), color: [1, .95, 2.7] }); flare({ pos: at, size: 1.3 * k, life: .16, color: [.24, .22, .95] }); sparks(at, calm ? 5 : i ? 8 : 14, 4.5, { life: rand(.2, .5), fall: 6, color: [3.6, 3.8, 9], wide: .007 }); flashes.push({ pos: at, t: -i * .035, k: i ? .3 : .45 }); i++; }
   while (flashes.length > 5) flashes.shift();
 }
 // Where it goes into something real: a burnt spot, and light that runs over it.
@@ -180,17 +197,26 @@ export function blast(pos, wide, damage) {
 }
 // ---- grenades: they fly to where the crosshair was, bounce off the real room where its shape is known, and go off beside
 // whatever they reach, or when their time is up
-const DROP = 5, further = () => shape.on ? 1.4 : 1, shellMat = painted({}, { color: new THREE.Color(.13, .15, .06), roughness: .5, metalness: .1 }), noseMat = painted({}, { color: new THREE.Color(.8, .52, .06), roughness: .32, metalness: .9 }), nades = Array.from({ length: 5 }, () => {
+const DROP = 5, further = () => shape.on ? 1.4 : 1, shellMat = painted({}, { color: new THREE.Color(.13, .15, .06), roughness: .5, metalness: .1 }), noseMat = painted({}, { color: new THREE.Color(.8, .52, .06), roughness: .32, metalness: .9 }), nades = Array.from({ length: 9 }, () => {
   const g = new THREE.Group(), a = new THREE.Mesh(new THREE.CylinderGeometry(.058, .058, .12, 18).rotateX(Math.PI / 2), shellMat), b = new THREE.Mesh(new THREE.SphereGeometry(.056, 18, 10, 0, 6.2832, 0, Math.PI / 2).rotateX(Math.PI / 2).translate(0, 0, .06), noseMat); g.add(a, b); Object.assign(g, { visible: false, v: V(), spin: V() }); stage.add(g); return g; });
 // far: how far away the thing under the crosshair is. stopAt: how far away a person in its way is, or 0.
 export function lob(from, far, arm, stopAt = 0) {
-  const n = nades.find(o => !o.visible) ?? nades[0]; setRay(); aimRay.at(far, p); const time = p.distanceTo(from) / (arm.speed * further()); n.position.copy(from); n.v.copy(p).sub(from).divideScalar(time); n.v.y += DROP * time / 2; n.lookAt(q.copy(from).add(n.v)); n.spin.set(rand(-2, 2), rand(-1, 1), rand(4, 9)); Object.assign(n, { visible: true, t: 0, arm, stopAt, trail: 0, blink: 0 }); return n;
+  const n = nades.find(o => !o.visible) ?? nades[0]; setRay(); aimRay.at(far, p); const time = p.distanceTo(from) / (arm.speed * further()); n.position.copy(from); n.v.copy(p).sub(from).divideScalar(time); n.v.y += DROP * time / 2; n.lookAt(q.copy(from).add(n.v)); n.spin.set(rand(-2, 2), rand(-1, 1), rand(4, 9)); Object.assign(n, { visible: true, t: 0, arm, stopAt, trail: 0, blink: 0, bit: false, told: { on: false } }); n.scale.setScalar(1); return n;
 }
-function goOff(n, events) { n.visible = false; const at = n.position.clone(); if (at.length() < 1.8) at.setLength(1.8); explode(at, 1.12 * further()); scorch(at); events.grenade(n.position, blast(n.position, n.arm.wide * further(), n.arm.body), n.arm); }
+// The launcher's special: each grenade breaks into smaller ones, which fly apart and go off a moment later. wide, hurts: next to those of a whole one.
+const BITS = { size: .62, wide: .66, hurts: .5, fuse: [.42, .72], flies: .17 };      // flies: seconds before they go off beside somebody
+function goOff(n, events) {
+  const { bit, arm } = n; n.visible = false; const at = n.position.clone(); if (at.length() < 1.8) at.setLength(1.8); explode(at, (bit ? .66 : 1.12) * further(), bit ? .6 : 1, bit ? 16 : 46); if (!bit) scorch(at); events.grenade(n.position, blast(n.position, arm.wide * further(), arm.body), arm, bit, n.told);
+  if (bit || !arm.breaks) return; const wide = arm.wide * further(), near = foes.filter(f => f.alive && !f.doomed && !f.outside && f.pos.distanceTo(n.position) < wide * 2.4).sort((x, y) => x.pos.distanceTo(n.position) - y.pos.distanceTo(n.position));
+  for (let i = 0, w = rand(0, 6.28); i < arm.breaks; i++, w += 6.283 / arm.breaks) {      // one to each of those who are near, the others anywhere
+    const o = nades.find(x => !x.visible); if (!o) return; const fuse = rand(...BITS.fuse), f = near[i]; if (f) o.v.copy(f.pos).sub(n.position).divideScalar(fuse); else o.v.set(Math.cos(w), 0, Math.sin(w)).multiplyScalar(wide * rand(.7, 1.15) / fuse); o.v.y += DROP * fuse * .5; if (o.v.dot(at) < 0) o.v.multiplyScalar(.7);
+    o.position.copy(n.position).addScaledVector(o.v, .03); o.spin.set(rand(-9, 9), rand(-9, 9), rand(-9, 9)); o.scale.setScalar(BITS.size); Object.assign(o, { visible: true, t: 0, stopAt: 0, trail: 0, blink: 0, bit: true, told: n.told, arm: { ...arm, wide: arm.wide * BITS.wide, body: arm.body * BITS.hurts, fuse } });
+  }
+}
 function fly(n, dt, events) {
   n.t += dt; for (let left = dt; left > 0; left -= .012) {
     const h = Math.min(left, .012), at = n.position; n.v.y -= DROP * h; at.addScaledVector(n.v, h); const l = at.length(); if (n.stopAt && l > n.stopAt) { goOff(n, events); return; }
-    for (const f of foes) if (f.alive && !f.doomed) { const d = at.distanceTo(f.pos) - f.r; if (d < .22 || (d < n.arm.wide * .5 * further() && q.copy(f.pos).sub(at).dot(n.v) < 0)) { goOff(n, events); return; } }      // touching it, or just past it
+    if (!n.bit || n.t > BITS.flies) for (const f of foes) if (f.alive && !f.doomed) { const d = at.distanceTo(f.pos) - f.r; if (d < .22 || (d < n.arm.wide * .5 * further() && q.copy(f.pos).sub(at).dot(n.v) < 0)) { goOff(n, events); return; } }      // touching it, or just past it
     if (!shape.on) { if (l > 9) { goOff(n, events); return; } continue; }
     if (opening(q.copy(at).divideScalar(l || 1))) { if (l > 36) { goOff(n, events); return; } continue; }
     if (bounce(at, .07, n0)) { const into = n.v.dot(n0); if (into < 0) { const made = madeOf(q.copy(at).normalize()), [gives, holds] = bounces(made); n.v.addScaledVector(n0, -into); n.v.multiplyScalar(1 - .5 * holds).addScaledVector(n0, -into * (gives + .12)); n.spin.set(rand(-16, 16), rand(-16, 16), rand(-9, 9)).multiplyScalar(made === 'soft' ? .2 : 1); if (into < -.9) { if (made === 'soft' || made === 'cloth') events.muffled?.(at); else events.clank(at, -into); sparks(at, 4, 2.2, { life: .25, color: [7, 3.4, 1], push: n0.clone() }); } } }
@@ -285,7 +311,7 @@ export function step(dt, t, events) {
 export const blastGlow = () => boom;
 // Shows one of everything for a single picture while the game loads, so the phone has it all prepared and nothing stutters the first time.
 export function rehearse(on) {
-  for (const m of [...bolts, ...nades]) { m.visible = on; m.position.set(0, 0, -6); } for (const o of thrown) o.rehearse(on); if (!on) { reset(); return; } wrecks.rehearse(); explode(V(0, 0, -6)); mark('wall', V(0, 0, -4), V(0, 0, 1)); burst('soft', V(0, 0, -4), V(0, 0, 1)); stepMarks(.02); tracer(V(0, 0, -1), V(0, 0, -5), 95); puff(V(0, 0, -5), 1); beam(V(.3, -.3, -1), V(0, 0, -6)); boomLight.intensity = boltLight.intensity = 1; stepEffects(.02);
+  for (const m of [...bolts, ...nades]) { m.visible = on; m.position.set(0, 0, -6); } for (const o of thrown) o.rehearse(on); if (!on) { reset(); return; } wrecks.rehearse(); explode(V(0, 0, -6)); flame(V(0, 0, -5), .3, 1, V()); mark('wall', V(0, 0, -4), V(0, 0, 1)); burst('soft', V(0, 0, -4), V(0, 0, 1)); stepMarks(.02); tracer(V(0, 0, -1), V(0, 0, -5), 95); puff(V(0, 0, -5), 1); beam(V(.3, -.3, -1), V(0, 0, -6)); boomLight.intensity = boltLight.intensity = 1; stepEffects(.02);
 }
 // The same for what is only seen in a room that has been measured.
 export function rehearseRoom() { const at = V(0, 0, -4), n = V(0, 0, 1); mark('wall', at, n); blacken(at, n, .5); rime(at, n, .5); burst('soft', at, n); arc(V(-.3, -.3, -1), at); cold.rehearse(true); explode(V(0, 0, -6)); stepMarks(.02); stepEffects(.02); }

@@ -114,7 +114,25 @@ void main() {
 // life: seconds; wide: half the width at both ends; power: how bright; hold: stays in one shape. a and b may go on moving.
 export const arc = (a, b, o = {}) => arcs.add({ t: 0, life: .2, wide: [.06, .3], power: 1, seed: Math.random() * 90, a: a.clone(), b: b.clone(), ...o });
 
-export function clearEffects() { for (const q of [blasts, puffs, gunPuffs, glows, gunGlows, streaks, beams, arcs]) q.clear(); }
+// ---- flames: tongues of fire that stand up straight, however the phone is held. They are cut out of a cloudy picture that runs upwards through them,
+// which is worked out here once. iForm: how wide and how high, which part of that picture, and how far it has burnt down, 0 to 1.
+const clouds = () => {
+  const W = 64, H = 128, d = new Uint8Array(W * H), r = new Map(), at = (x, y, k) => { const i = ((x % k) + k) % k + (((y % (k * 2)) + k * 2) % (k * 2)) * 64 + k * 65536; if (!r.has(i)) r.set(i, Math.random()); return r.get(i); }, soft = x => x * x * (3 - 2 * x);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let v = 0; for (const [k, share] of [[4, .5], [8, .3], [16, .2]]) { const u = x / W * k, w = y / H * k * 2, i = Math.floor(u), j = Math.floor(w), f = soft(u - i), g = soft(w - j); v += share * ((at(i, j, k) * (1 - f) + at(i + 1, j, k) * f) * (1 - g) + (at(i, j + 1, k) * (1 - f) + at(i + 1, j + 1, k) * f) * g); } d[y * W + x] = v * 255; }
+  const t = new THREE.DataTexture(d, W, H, THREE.RedFormat); t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true; return t; };
+const flames = new Pool(64, [['iPos', 3], ['iForm', 4]], `
+varying vec2 vUv, vForm;
+void main() { vec4 p = modelViewMatrix * vec4(iPos, 1.); vec2 up = normalize((modelViewMatrix * vec4(0., 1., 0., 0.)).xy + vec2(0., 1e-3)); vUv = vec2(position.x, position.y * .5 + .5); vForm = iForm.zw; p.xy += vec2(up.y, -up.x) * position.x * iForm.x + up * (vUv.y - .14) * iForm.y; gl_Position = show(p); }`, RAMP + `
+varying vec2 vUv, vForm; uniform sampler2D uClouds;
+void main() {
+  float s = vForm.x, t = vForm.y, y = vUv.y, sway = texture2D(uClouds, vec2(vUv.x * .16 + s, y * .22 - t * .34 + s * 3.1)).r - .5, lick = texture2D(uClouds, vec2(vUv.x * .42 + s * 2.3, y * .46 - t * .72 + s)).r;
+  float x = vUv.x + sway * 2.1 * y, wide = (.34 + .42 * smoothstep(0., .2, y)) * pow(max(0., 1. - y), .72), body = 1. - abs(x) / max(wide, .002);
+  float k = smoothstep(-.1, .8, body + (lick - .52) * 2.3 * (.3 + y)) * smoothstep(0., .13, y) * smoothstep(1., .8, abs(vUv.x)), h = k * smoothstep(0., .14, t) * (1. - t * t) * (1.25 - y * .6); if (h < .015) discard; gl_FragColor = vec4(burn(h) * 2.5, min(.8, h * .6)); }`, { uClouds: { value: clouds() } }, OVER, false, 13);
+const flameOn = o => { o.t += dt; if (o.t >= o.life) return false; o.pos.addScaledVector(o.v, dt); return true; }, flameWrite = (o, at, n) => { const k = o.t / o.life, g = .55 + .45 * Math.min(1, k * 3); put3(at[0], n, o.pos.x, o.pos.y, o.pos.z); put4(at[1], n, o.wide * g, o.high * (.5 + .5 * Math.sqrt(k)), o.seed, k); };
+// wide, high: half its width and its height, in metres. v: how it moves along with whatever burns.
+export const flame = (pos, wide, high, v, life = rand(.4, .7)) => flames.add({ t: 0, life, seed: Math.random() * 7, wide, high, pos: pos.clone(), v: v.clone() });
+
+export function clearEffects() { for (const q of [blasts, puffs, gunPuffs, glows, gunGlows, streaks, beams, arcs, flames]) q.clear(); }
 let dt = 0; const farFirst = (a, b) => b.pos.lengthSq() - a.pos.lengthSq(), flipOn = o => flipStep(dt, o), glowOn = o => glowStep(dt, o), blastWrite = flipWrite(1.55), puffWrite = flipWrite(1.5);
 const beamOn = o => (o.t += dt) < .75, beamWrite = (o, at, n) => { put3(at[0], n, o.a.x, o.a.y, o.a.z); put3(at[1], n, o.b.x, o.b.y, o.b.z); at[2][n * 2] = o.t / .75; at[2][n * 2 + 1] = o.seed; };
 const arcOn = o => (o.t += dt) < o.life, arcWrite = (o, at, n) => { const k = o.t / o.life, beat = calm ? 0 : Math.floor(o.t * 24); put3(at[0], n, o.a.x, o.a.y, o.a.z); put3(at[1], n, o.b.x, o.b.y, o.b.z); put4(at[2], n, o.seed + beat * 5.37, o.t < 0 ? 0 : o.power * (1 - k) ** 1.4 * (calm ? .7 : .8 + .4 * Math.abs(Math.sin(o.seed + beat * 2.1))), o.wide[0], o.wide[1]); };
@@ -129,7 +147,7 @@ const streakWrite = (o, at, n) => {
 };
 export function stepEffects(time) {
   dt = time; air.value.setRGB(1.5, 1.44, 1.36).multiply(room.tint).multiplyScalar(room.level * .95 * (.18 + .82 * room.dim)); blasts.live.sort(farFirst); puffs.live.sort(farFirst);
-  blasts.update(flipOn, blastWrite); puffs.update(flipOn, puffWrite); gunPuffs.update(flipOn, puffWrite); glows.update(glowOn, glowWrite); gunGlows.update(glowOn, glowWrite); streaks.update(streakOn, streakWrite); beams.update(beamOn, beamWrite); arcs.update(arcOn, arcWrite);
+  blasts.update(flipOn, blastWrite); puffs.update(flipOn, puffWrite); gunPuffs.update(flipOn, puffWrite); glows.update(glowOn, glowWrite); gunGlows.update(glowOn, glowWrite); streaks.update(streakOn, streakWrite); beams.update(beamOn, beamWrite); arcs.update(arcOn, arcWrite); flames.update(flameOn, flameWrite);
 }
 // Loose things glance off a ball round the player, so nothing fills the whole view on its way down.
 export function keepOff(p, v, r) { const l = p.length(); if (l > r || l < .01) return; const into = p.dot(v) / l; if (into < 0) v.addScaledVector(p, -into * 1.5 / l); p.multiplyScalar(1 + (r - l) / l * .25); }

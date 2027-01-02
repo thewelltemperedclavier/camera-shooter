@@ -101,6 +101,10 @@ void main() {
 // The small black hole between the prongs of the gravity gun, the same one that it throws. It always faces the eye, like the real thing would.
 const core = { uTime: clock, uRing, uOpen: { value: 1 }, uHot: { value: 1 } }, CORE = .25, hole = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), nearShader(core, `varying vec2 vAt; uniform float uOpen; void main() { vAt = position.xy * 3.; vec4 p = modelViewMatrix * vec4(0., 0., 0., 1.); p.xy += position.xy * ${(CORE * 3).toFixed(3)} * length(modelMatrix[0].xyz) * uOpen; gl_Position = throughGunLens(p); }`, HOLE + 'void main() { float r = length(vAt); if (r > 3.) discard; vec4 c = hole(vAt); c.rgb *= smoothstep(3., 2.2, r); gl_FragColor = c; }', CLEAR)); hole.frustumCulled = false; hole.renderOrder = 29;
 
+// The minigun glows when it has its special and fires for a while: dark red at the muzzle first, then brighter and further back. What can be seen of it
+// from behind is the inside of the ring that the barrels turn in, through its holes.
+const red = { value: 0 }, RED = { id: 41, uniforms: { uRed: red }, pars: 'varying vec3 vWall; uniform float uRed;', code: '', end: 'if (uRed > .01 && vWall.z < -3.) { float k = clamp(uRed * 1.8 - smoothstep(-6.2, -4., vWall.z) * .8, 0., 1.) * smoothstep(-3.2, -3.9, vWall.z) * mix(1., .16, smoothstep(.52, .575, length(vWall.xy - vec2(0., .05)))); outgoingLight += (vec3(1.7, .15, .012) * k + vec3(2.6, .95, .16) * k * k * k) * (.55 + .45 * abs(dot(normal, normalize(vViewPosition)))); }' };
+
 const muzzle = new THREE.Object3D(); held.add(muzzle); muzzle.add(flashLight); flashLight.position.set(-.5, .9, 1.4);
 export async function load(carried) {
   const pic = async (n, get = loose) => { const [base, orm, normal] = await Promise.all([get(n + '_base', { color: true }), get(n + '_orm'), get(n + '_normal')]); return { base, orm, normal }; }, own = m => painted(m, { nearby: true, shade: shadeGun });
@@ -112,7 +116,7 @@ export async function load(carried) {
     add(hands, 'right', g.right, painted(h, { nearby: true, shade: shadeRight, cloth: .9 }), held); add(hands, 'left', g.left, painted(h, { nearby: true, shade: shadeLeft, bend, cloth: .9 }), left).customDepthMaterial = bendingShadow(bend);
     unpack(m.info.hold, hip); unpack(m.info.left, grip.hold); unpack(m.info.leftMag, grip.mag);
   })(), ...[SHOTGUN, RAILGUN, LAUNCHER, ARCGUN, FREEZER, MINIGUN, GRAVGUN, BLADEGUN].map(async i => {
-    const r = rigs[i], [m, maps] = await Promise.all([model(r.arm.id + '-2.bin'), pic(r.arm.id)]), g = m.parts, skin = own(maps); r.info = m.info; r.pics = Object.values(maps);
+    const r = rigs[i], [m, maps] = await Promise.all([model(r.arm.id + '-2.bin'), pic(r.arm.id)]), g = m.parts, skin = i === MINIGUN ? painted(maps, { nearby: true, shade: shadeGun, look: RED }) : own(maps); r.info = m.info; r.pics = Object.values(maps);
     for (const n of ['body', 'slide', 'bolt', 'trigger', 'mag', 'drum']) if (g[n]) add(r.parts, n, g[n], skin, n === 'mag' || n === 'drum' && i === LAUNCHER ? r.mag : r.g);
     if (r.parts.drum) r.parts.drum.position.set(0, r.info.drum, -(r.info.ahead ?? 0)); if (i === BLADEGUN) blades.load(g.drum, maps, .93); if (i === GRAVGUN) { r.parts.hole = hole; hole.position.set(...r.info.muzzle); r.g.add(hole); } pane(r, 'glass', g.glass, ...MARKS[i]); if (g.glass2) pane(r, 'glass2', g.glass2, -1, [0, 0, 0]);
     const bare = (name, mat, parent = r.g, order = 0) => { const q = add(r.parts, name, g[name], mat, parent); q.castShadow = q.receiveShadow = false; q.renderOrder = order; }; if (g.glow) { bare('glow', lights(charge, LIT[i])); bare('magglow', lights(cells, LIT[i]), r.mag); } if (g.gauge) bare('gauge', lights(cells, LIT[i])); if (g.ball) bare('ball', ballLook(), r.g, 28); if (g.ice) bare('ice', iceLook(), r.g, 27);
@@ -199,13 +203,13 @@ export function shoot() {
 const smooth = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); }, ramp = (x, a, b) => smooth((x - a) / (b - a)), easeIn = x => { x = Math.min(1, Math.max(0, x)); return x * x; };
 const from = new V3(), to = new V3();
 // reload: 0, or progress from 0 to 1. turn: how fast the view is turning {x, y}. aiming: 0 to 1. dry: the magazine is empty.
-// stow: 0 in the hands, 1 lowered out of sight, for changing guns. full: how much of the magazine is left, 0 to 1. spin: how fast the minigun's barrels turn, 0 to 1.
-export function draw(t, dt, { reload = 0, turn = { x: 0, y: 0 }, aiming = 0, dry = false, stow = 0, full = 1, spin = 0 } = {}) {
+// heat: how hot the minigun's barrels are, 0 to 1. stow: 0 in the hands, 1 lowered out of sight, for changing guns. full: how much of the magazine is left, 0 to 1. spin: how fast the minigun's barrels turn, 0 to 1.
+export function draw(t, dt, { reload = 0, turn = { x: 0, y: 0 }, aiming = 0, dry = false, stow = 0, full = 1, spin = 0, heat = 0 } = {}) {
   hold.visible = ready; if (!ready) return; clock.value = t % 1000; const aspect = W / H, P = cur.parts, info = cur.info; near.quaternion.copy(lens.quaternion); shotAge += dt; const busy = reload || stow || shotAge < .6;
   hands.left.visible = hands.right.visible = left.visible = playing; if (every && (++shadowAge >= every || busy)) { shadowAge = 0; renderer.shadowMap.needsUpdate = true; }
   if (!playing) { menuPose(t, dt, aspect); return; }
   gunLens.aspect = aspect; aimK += (aiming - aimK) * (1 - Math.exp(-dt * 13)); if (aiming && aimK > .995) aimK = 1; const k = smooth(aimK), live = calm ? 0 : 1; gunLens.fov = 50 - 9 * k; gunLens.updateProjectionMatrix(); uSize.value = (cur.arm.cone?.[1] ?? .05) / view.y * Math.tan(gunLens.fov * Math.PI / 360);
-  key.color.setRGB(1, .955, .89).multiply(room.tint); key.intensity = room.level * 2.1 * room.dim; rim.intensity = 0; light.uGain.value = room.dim;
+  key.color.setRGB(1, .955, .89).multiply(room.tint); key.intensity = room.level * 2.1 * room.dim; rim.intensity = cur === rigs[MINIGUN] ? heat * heat * .8 : 0; light.uGain.value = room.dim;
 
   // from the hip: lower right. Aiming: the sight sits on the middle of the screen.
   const wide = Math.max(0, Math.min(1.5, aspect / .46 - 1)); from.copy(hip.pos); from.x += wide * .62; from.y -= wide * .1; from.z += .75; to.set(0, -info.sight, -2.5); hold.position.lerpVectors(from, to, k); q1.identity(); hold.quaternion.copy(hip.rot).slerp(q1, k); hold.position.y -= Math.sin(k * Math.PI) * .12;
@@ -241,7 +245,7 @@ export function draw(t, dt, { reload = 0, turn = { x: 0, y: 0 }, aiming = 0, dry
   } else if (P.glow) {      // the rail gun fills up again after every shot, and needs its battery for that
     charge.value = r ? r < .2 ? 1.05 : r < .64 ? Math.max(0, 1.05 - (r - .2) * 14) : (r - .64) / .3 * 1.05 : Math.min(1.05, shotAge / .98); cells.value = (r > .4 ? 1 : full) + .05; burst.value = Math.max(0, 1 - shotAge / .11);
     if (!calm && shotAge < 1 && (steam += dt * 14) > 1) { steam = 0; const i = Math.random() * 5 | 0; near.worldToLocal(held.localToWorld(tmp.set(rand(-.2, .2), .34, -4.12 - i * .55))); gunSmoke(tmp, rand(.7, 1.1) * UNIT, { v: new V3(rand(-.2, .2), rand(.7, 1.2), 0), life: rand(.4, .7), alpha: .2 * (1 - shotAge), drag: .8, bright: 1.4, tint: [.6, .68, .7] }); }
-  } else if (cur === rigs[MINIGUN]) { P.drum.rotation.z -= spin * dt * 19; if (spin > .05 && live) { held.position.x += Math.sin(t * 61) * .006 * spin; held.position.y += Math.sin(t * 73 + 1) * .007 * spin; } }      // six barrels, three times round a second
+  } else if (cur === rigs[MINIGUN]) { red.value = heat; if (!calm && heat > .3 && !stow && (steam += dt * 11 * heat) > 1) { steam = 0; near.worldToLocal(held.localToWorld(tmp.set(rand(-.3, .3), .5, rand(-4.2, -3.5)))); gunSmoke(tmp, rand(.7, 1.2) * UNIT, { v: new V3(rand(-.15, .15), rand(.7, 1.2), 0), life: rand(.5, .9), alpha: .2 * heat, drag: .8, tint: [.5, .47, .45] }); } P.drum.rotation.z -= spin * dt * 19; if (spin > .05 && live) { held.position.x += Math.sin(t * 61) * .006 * spin; held.position.y += Math.sin(t * 73 + 1) * .007 * spin; } }      // six barrels, three times round a second
   else if (cur === rigs[BLADEGUN]) {      // the next blade comes up from the magazine, and runs faster for a moment when one has left
     const up = r ? r < .2 ? +!dry : ramp(r, .66, .78) : dry ? 0 : ramp(shotAge, .15, .3); P.drum.visible = up > .02; P.drum.position.y = info.drum - (1 - up) * .3; P.drum.rotation.y += dt * (3 + 34 * Math.exp(-shotAge * 2.4)) * (r ? .3 : 1);
   } else if (P.drum) { if (r > .37 && r < .43) drumS.x = drumS.v = turns = 0; P.drum.rotation.z = drumS.step(dt, turns * Math.PI / 3); }      // one sixth of a turn for the next grenade
