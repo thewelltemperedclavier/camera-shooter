@@ -87,7 +87,7 @@ export const LEVELS = [
       { come: { bomber: 1, run: 3, scout: 1 }, every: 1.5, hp: 115, apart: 1.2 },
       { come: { bulwark: 1, splitter: 2, run: 2 }, every: 1.5, hp: 120, apart: 1.1 },
       { come: { cloaker: 2, crawler: 3, bomber: 1 }, every: 1.4, hp: 125, apart: 1, hole: true },
-      { come: { alpha: 1, splitter: 1, dart: 2 }, every: 2, hp: 130, apart: .9, alpha: 1700, calls: [{ dart: 3, run: 2 }, { cloaker: 1, splitter: 1 }] },
+      { come: { alpha: 1, splitter: 1, dart: 2 }, every: 2, hp: 130, apart: .9, alpha: 1450, calls: [{ dart: 3, run: 2 }, { cloaker: 1, splitter: 1 }] },
     ],
   },
 ];
