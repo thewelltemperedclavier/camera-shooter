@@ -89,11 +89,11 @@ float zn(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3. - 2. * f); r
     outgoingLight = mix(outgoingLight, vec3(.055, .08, .11) * mix(.1, 1., uMoon), uVeil); outgoingLight = mix(outgoingLight, uFogColor + vec3(.05) * torch, misty(there, far)); }` };
 
 // ---- one of them
-export const all = [], p = V(), q = V(), s = V(), toward = [0, 0], axis = V(), tmp = new Float32Array(4), UPRIGHT = { shamble: 1, reach: 1, drag: 1, bang: 1, swipe: 1 };
+export const all = [], p = V(), q = V(), s = V(), toward = [0, 0], axis = V(), tmp = new Float32Array(4), UPRIGHT = { shamble: 1, reach: 1, drag: 1, bang: 1, swipe: 1 }, STANDS = { walk: 1, swipe: 1, stand: 1, wind: 1, spew: 1, choke: 1 };
 let clock = 0, struckAt = -9; const striking = () => { let n = 0; for (const z of all) if (z.alive && z.act === 'swipe' && !(z.iced > 0)) n++; return n; };
 let tell = {};      // what the rest of the game wants to hear about: see `events` in game.js
 export class Zombie extends Foe {
-  kind = 'zombie'; name = 'Zombie'; main = 'torso'; skin = .02; grain = 8; tone = [.10, .105, .085]; act = 'off'; layers = []; l = new Float32Array(92); w = new Float32Array(92); at = new Float32Array(69); rows = new Float32Array(276); lost = {}; limb = {}; tip = { L: V(), R: V() }; top = V(); before = new Float32Array(69); past = [0, 0, 0, 0, 1]; shoved = V(); doll = new Doll(); limp = false;
+  kind = 'zombie'; sort = 'zombie'; name = 'Zombie'; gaze = [1.35, .36, .03]; main = 'torso'; skin = .02; grain = 8; tone = [.10, .105, .085]; act = 'off'; layers = []; l = new Float32Array(92); w = new Float32Array(92); at = new Float32Array(69); rows = new Float32Array(276); lost = {}; limb = {}; tip = { L: V(), R: V() }; top = V(); before = new Float32Array(69); past = [0, 0, 0, 0, 1]; shoved = V(); doll = new Doll(); limp = false;
   u = { uBones: { value: this.rows }, uWound: { value: Array.from({ length: 5 }, () => new THREE.Vector4()) }, uWounds: { value: 0 }, uGone: { value: 0 }, uSore: { value: 0 }, uTint: { value: new THREE.Color(1, 1, 1) }, uMoon: night.uMoon, uVeil: { value: 0 }, uEmber: { value: 0 }, uBelly: { value: new THREE.Vector3() }, uCold: this.chill, ...haze };
   make() {
     if (this.mesh) return; HIT ??= HITS(); const { uBones, ...rest } = this.u; const m = painted({ base: looks[0].color, normal: looks[0].bumps }, { metalness: 0, alphaTest: .5, side: THREE.DoubleSide, cloth: .45, skin: { uBones }, look: { ...LOOK, uniforms: rest } });
@@ -161,7 +161,7 @@ export class Zombie extends Foe {
     if (veil > .5 || (this.smoke -= dt) > 0) return; this.smoke = (calm ? .34 : .13) / (1 + k * 2); this.out(this.place(B.chest, q.set(rand(-.16, .16), b.x + rand(.1, .42), rand(-.12, .14)), p)); puff(p, rand(.16, .30) * U, { v: V(rand(-.06, .06), rand(.24, .44), rand(-.06, .06)).multiplyScalar(U), life: rand(1, 1.7), alpha: .42, ember: rand(0, .5), tint: [.05, .045, .042], from: .35 });
     for (let i = k ? 3 : 1; i--;) spark({ pos: p, v: V(rand(-.22, .22), rand(.25, .8), rand(-.22, .22)).multiplyScalar(U), life: rand(.6, 1.3), fall: -.1 * U, drag: .8, long: .012, wide: rand(.003, .006) * U, color: [5, 1.5, .2] });
   }
-  eyes(U) { for (const k of ['eyeL', 'eyeR']) { this.place(B.head, this.look.mark[k], p); this.out(p); const l = p.length(), near = clamp(l / U * .34, .42, 1); p.multiplyScalar(1 - .05 * U / l); const z = .036 * U * (this.hot ? 1.2 : 1) * near, g = (.8 + .2 * Math.sin(this.seed + this.t * 7)) * (this.hot ? 1.4 : 1); flare({ pos: p, size: z, once: true, hold: true, color: [1.35 * g, .36 * g, .03] }); flare({ pos: p, size: z * 3.6, once: true, hold: true, color: [.1 * g, .024 * g, .002] }); } }
+  eyes(U) { for (const k of ['eyeL', 'eyeR']) { this.place(B.head, this.look.mark[k], p); this.out(p); const l = p.length(), near = clamp(l / U * .34, .42, 1); p.multiplyScalar(1 - .05 * U / l); const z = .036 * U * (this.hot ? 1.2 : 1) * near, g = (.8 + .2 * Math.sin(this.seed + this.t * 7)) * (this.hot ? 1.4 : 1), c = this.gaze; flare({ pos: p, size: z, once: true, hold: true, color: [c[0] * g, c[1] * g, c[2]] }); flare({ pos: p, size: z * 3.6, once: true, hold: true, color: [c[0] * .074 * g, c[1] * .067 * g, c[2] * .07] }); } }
 
   // ---- frozen, or with a shock running through it (cold.js)
   point(out) {      // some place on its skin
@@ -229,7 +229,7 @@ export class Zombie extends Foe {
   shaken(k) { if (this.limp) this.doll.shake(.5 + .5 * k); }
   // A blast close by, or somebody thrown against it: it reels, and falls on its hands when that was hard enough. way: length 1; k: how fast, in the game's metres a second
   push(way, k) {
-    if (this.outside || !UPRIGHT[this.now?.c.name] && !this.low) return; const v = k / ground.unit * (this.strong ? HEAVY * .6 : 1), a = Math.sin(this.turn), c = Math.cos(this.turn); this.vx += way.x * v * .7; this.vz += way.z * v * .7; this.kickV.x += (a * way.x + c * way.z) * v * 5; this.kickV.z -= (c * way.x - a * way.z) * v * 4; this.slow = 1; if (v > DOWN && this.kind === 'zombie' && !this.strong && !this.low && (this.act === 'walk' || this.act === 'swipe')) { this.hot = false; this.knocked = true; this.act = 'fall'; this.t = 0; this.stride = .55; this.play('down', { fade: .14, speed: 2.3, at: .15 }); }
+    if (this.outside || !UPRIGHT[this.now?.c.name] && !this.low) return; const v = k / ground.unit * (this.strong ? HEAVY * .6 : 1), a = Math.sin(this.turn), c = Math.cos(this.turn); this.vx += way.x * v * .7; this.vz += way.z * v * .7; this.kickV.x += (a * way.x + c * way.z) * v * 5; this.kickV.z -= (c * way.x - a * way.z) * v * 4; this.slow = 1; if (v > DOWN && this.kind === 'zombie' && !this.strong && !this.low && STANDS[this.act]) { this.hot = false; this.knocked = true; this.act = 'fall'; this.t = 0; this.stride = .55; this.play('down', { fade: .14, speed: 2.3, at: .15 }); }
   }
 
   // ---- what it does
@@ -314,7 +314,7 @@ export class Zombie extends Foe {
 for (let i = 0; i < SLOTS; i++) all.push(new Zombie(i)); others.push(step);
 // The sun is up: whoever is still about burns to ash.
 export function sunrise() { for (const z of all) if (z.alive) { z.fire = false; z.die(1); z.wait = rand(-.7, -.2); } }
-export const free = (kind = 'zombie') => all.find(z => z.act === 'off' && z.kind === kind);
+export const free = (sort = 'zombie') => all.find(z => z.act === 'off' && z.sort === sort);
 // One more, standing in the room. See Zombie.start.
 export const spawn = o => { const z = free(o.as)?.start(o) ?? null; z?.here(); return z; };
 // One more, that comes together out of ash on the floor. Where is up to `o`.

@@ -15,6 +15,7 @@ def owner(h, b):       # which of the few game bones a MakeHuman bone goes with
 def few(h, W): out = np.zeros((len(W), len(NAMES)), np.float32); [out.__setitem__((slice(None), NAMES.index(owner(h, b))), out[:, NAMES.index(owner(h, b))] + W[:, i]) for i, b in enumerate(h.bones)]; return out
 CUTS = dict(      # ragged ends: bone, how far along it the cloth stops, how uneven (m)
     suit=[('lowerarm01.L', .35, .05), ('upperleg02.R', 1.5, .05), ('lowerarm01.R', 1.8, .02)], worker=[('lowerleg01.L', .35, .06), ('upperarm01.R', .9, .05)], drifter=[('lowerarm01.R', .2, .06), ('lowerleg01.R', 1.0, .06)], gown=[])
+CUTS['spitter'] = [('lowerleg01.L', .3, .07), ('upperleg02.R', .85, .06)]
 def boundary(V, F):
     from collections import Counter
     c = Counter(); [c.update([tuple(sorted((f[i], f[(i + 1) % len(f)])))]) for f in F for i in range(len(f))]; return np.unique(np.array([e for e, n in c.items() if n == 1]).ravel())
@@ -53,10 +54,11 @@ def turned(h, spec):     # chained turns: each bone's own, carried by its parent
         else: R, at = np.eye(3), h.head[b]
         out[b] = (R @ spec[b] if b in spec else R, at); return out[b]
     [get(b) for b in h.bones]; return out
+from sick import trim, grow
 def pieces(name, tall=None):
     h, w = build(name); H = h.V[h.body][:, 2].max(); k = (tall or 1.78) / H; P = turned(h, claw(h)); out = []; hid = []; far = np.full(len(h.V), 9.)
     for n in w['wear']:
-        c = h.wear(n); hid.append(c['hides']); b = boundary(c['V'], c['F']); first, inv = weld(c['V'], c['F']); F2 = [tuple(inv[list(f)]) for f in c['F']]; Vw = c['V'][first]; b2 = ends(Vw, F2, name); hem = nearest(c['V'], Vw[b2]) if len(b2) else np.full(len(c['V']), 9.)
+        c = trim(name, h, h.wear(n)); hid.append(c['hides']); b = boundary(c['V'], c['F']); first, inv = weld(c['V'], c['F']); F2 = [tuple(inv[list(f)]) for f in c['F']]; Vw = c['V'][first]; b2 = ends(Vw, F2, name); hem = nearest(c['V'], Vw[b2]) if len(b2) else np.full(len(c['V']), 9.)
         if not n.startswith('shoes'):
             low = c['V'][:, 2] < h.head['neck01'][2] - .12; cut = np.full(len(c['V']), 9.); E = Vw[b2]; E = E[E[:, 2] < h.head['neck01'][2] - .1]; hem = nearest(c['V'], E) if len(E) else hem; far = np.minimum(far, nearest(h.V, E)) if len(E) else far
             for bone, t, rough in CUTS[name]:
@@ -72,4 +74,4 @@ def pieces(name, tall=None):
         if n: c = h.wear(n); out.append(dict(kind=kd, hem=np.full(len(c['V']), 9.), **c))
     for p in out: p['V'] = h.skin(p['V'], p['W'], P) * k; p['G'] = few(h, p['W']); p['hem'] = p['hem'] * k
     J = {g: P[m][1] * k for g, m in BONES}; mark = {m: h.where(P, m, 'tail') * k for m in ('head', 'jaw', 'wrist.L', 'wrist.R', 'foot.L', 'foot.R', 'finger3-3.L', 'finger3-3.R', 'eye.L', 'eye.R')}; mark['mouth'] = (P['jaw'][1] * k + mark['jaw']) / 2
-    return h, w, out, J, mark
+    grow(name, h, P, k, out, J, mark); return h, w, out, J, mark

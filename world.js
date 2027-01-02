@@ -74,7 +74,8 @@ export async function load() {
   for (const d of drones) { const q = d.mesh = new THREE.Object3D(), lit = (...c) => ({ c: { value: new THREE.Color(...c) } }); q.scale.setScalar(SIZE); q.visible = false; q.turn = 0; q.eye = lit(1, .1, .02); q.glow = lit(1, .2, .03); d.body = wrecks.PARTS.map(n => ({ geometry: g[n], matrixWorld: q.matrixWorld })); }
 }
 const boltGeo = new THREE.CapsuleGeometry(.028, .5, 6, 12).rotateX(Math.PI / 2), boltMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(16, 5.5, 2.2) });
-const bolts = Array.from({ length: 12 }, () => { const m = new THREE.Mesh(boltGeo, boltMat); m.visible = false; stage.add(m); return m; });
+// Shots at the player on their way. Others can put theirs in here as well (spitter.js): with step(dt, events) and pop(), and `wide`, how close a shot has to come.
+export const bolts = Array.from({ length: 12 }, () => { const m = new THREE.Mesh(boltGeo, boltMat); m.visible = false; stage.add(m); return m; });
 const boomLight = new THREE.PointLight(0xff8a3a, 0, 40, 1.5), boltLight = new THREE.PointLight(0xff4a20, 0, 14, 1.8); stage.add(boomLight, boltLight); let boom = 0; const booms = [];
 
 const ahead = V(); export const yaw = () => { ahead.set(0, 0, -1).applyQuaternion(look); return Math.atan2(-ahead.x, -ahead.z); };
@@ -93,7 +94,7 @@ export function spawn(fireEvery, hp) {
 // A shot at the player. eye: where it leaves the machine, for the flash.
 // what: 'bolt'; 'burst', small and many; or 'core', large and slow.
 export function bolt(pos, eye, speed = 8.5, what = 'bolt') {
-  const b = bolts.find(q => !q.visible); if (!b) return null; const k = b.big = what === 'core' ? 2.4 : what === 'burst' ? .55 : 1; b.what = what; b.position.copy(pos); b.speed = speed; b.lookAt(0, 0, 0); b.scale.setScalar(k); b.visible = true; b.dot = 0; b.near = false; flare({ pos: eye, size: 1.5 * Math.min(1.3, k), life: .13, color: [9, 2.6, .7] }); flare({ pos: eye, size: 2.4 * Math.min(1.3, k), kind: 1, life: .1, color: [6, 1.8, .5] }); return b;
+  const b = bolts.find(q => !q.visible && !q.step); if (!b) return null; const k = b.big = what === 'core' ? 2.4 : what === 'burst' ? .55 : 1; b.what = what; b.position.copy(pos); b.speed = speed; b.lookAt(0, 0, 0); b.scale.setScalar(k); b.visible = true; b.dot = 0; b.near = false; flare({ pos: eye, size: 1.5 * Math.min(1.3, k), life: .13, color: [9, 2.6, .7] }); flare({ pos: eye, size: 2.4 * Math.min(1.3, k), kind: 1, life: .1, color: [6, 1.8, .5] }); return b;
 }
 
 // ---- explosions
@@ -122,13 +123,13 @@ function shows(f, dist) {
 export function strike(dir = null) {
   setRay(dir); let best = null, close = 1e9;
   for (const f of foes) if (f.alive && !f.doomed) { const at = f.meets(aimRay); if (at && at < close && shows(f, at)) { close = at; best = { foe: f, dist: at, part: f.part, dir: where }; } }
-  for (const b of bolts) { if (!b.visible || aimRay.direction.dot(b.position) <= 0 || aimRay.distanceToPoint(b.position) > .38) continue; const l = b.position.length(); if (l < close && (!shape.on || open_(aimRay.direction, l))) { close = l; best = { bolt: b, dist: l }; } }
+  for (const b of bolts) { if (!b.visible || aimRay.direction.dot(b.position) <= 0 || aimRay.distanceToPoint(b.position) > (b.wide ?? .38)) continue; const l = b.position.length(); if (l < close && (!shape.on || open_(aimRay.direction, l))) { close = l; best = { bolt: b, dist: l }; } }
   return best;
 }
 // Everything a shot meets that nothing stops, nearest first.
 export function inLine(dir = null) {
   setRay(dir); const list = []; for (const f of foes) if (f.alive && !f.doomed) { const at = f.meets(aimRay); if (at) list.push({ foe: f, dist: at, part: f.part }); }
-  for (const b of bolts) if (b.visible && aimRay.direction.dot(b.position) > 0 && aimRay.distanceToPoint(b.position) < .38) list.push({ bolt: b, dist: b.position.length() }); return list.sort((x, y) => x.dist - y.dist);
+  for (const b of bolts) if (b.visible && aimRay.direction.dot(b.position) > 0 && aimRay.distanceToPoint(b.position) < (b.wide ?? .38)) list.push({ bolt: b, dist: b.position.length() }); return list.sort((x, y) => x.dist - y.dist);
 }
 // The rail gun's shot: a beam that lights the room along its way, and burns where it ends or goes into something.
 const rays = [];
@@ -172,7 +173,7 @@ export function hit(target, damage, dir = null, quiet = false) {
   const way = target.way ?? aimRay.direction; if (f.struck) f.struck(p, way, quiet); else if (!quiet) { flare({ pos: p, size: rand(.7, 1.0), kind: 1, life: .09, turn: rand(0, 3), color: [9, 6, 3] }); sparks(p, 11, 5, { life: rand(.25, .5), color: [9, 4.6, 1.4], push: p.clone().normalize().multiplyScalar(-1.6) }); puff(p, .32, { life: .5, alpha: .5, tint: [.3, .29, .28] }); }
   return harm(f, damage, p, target.part, way);
 }
-function popBolt(b) { b.visible = false; flare({ pos: b.position, size: 1.1, life: .2, color: [9, 2.6, .8] }); flare({ pos: b.position, size: .2, grow: 5, kind: 2, life: .25, color: [3, .9, .3] }); sparks(b.position, 16, 4.5, { color: [8, 2, .5] }); }
+function popBolt(b) { if (b.pop) { b.pop(); return; } b.visible = false; flare({ pos: b.position, size: 1.1, life: .2, color: [9, 2.6, .8] }); flare({ pos: b.position, size: .2, grow: 5, kind: 2, life: .25, color: [3, .9, .3] }); sparks(b.position, 16, 4.5, { color: [8, 2, .5] }); }
 // Everything a blast at `pos` reaches. Returns those it destroyed.
 export function blast(pos, wide, damage) {
   const dead = []; dead.touched = 0; for (const b of bolts) if (b.visible && b.position.distanceTo(pos) < wide) { popBolt(b); dead.touched++; } for (const f of foes) { if (!f.alive || f.doomed) continue; const d = f.pos.distanceTo(pos) - f.r * .7; if (d >= wide) continue; dead.touched++; if (harm(f, damage * Math.min(1, 1.25 - Math.max(0, d) / wide), pos, 'blast', q.copy(f.pos).sub(pos).normalize())) dead.push(f); } jolt(pos, wide * 1.35, 5.5); return dead;
@@ -255,7 +256,7 @@ function incomingShots(dt, events) {
   // incoming shots: a hot core with a glow, a tail, and light that grows on the room as they close in
   let nearest = 99; boltLight.intensity = 0;
   for (const b of bolts) if (b.visible) {
-    const l = b.position.length() - dt * b.speed; if (!b.near && l < .7 + b.speed * .24) { b.near = true; if (b.what !== 'burst') events.near(b.position); } if (l < .7) { b.visible = false; events.struck(yawTo(b.position), b.what); flare({ pos: b.position, size: 1.6 * Math.min(1, b.big * b.big), life: .16, color: [8, 2, .5] }); continue; } b.position.setLength(l); const f = .85 + Math.random() * .3;
+    if (b.step) { b.step(dt, events); continue; } const l = b.position.length() - dt * b.speed; if (!b.near && l < .7 + b.speed * .24) { b.near = true; if (b.what !== 'burst') events.near(b.position); } if (l < .7) { b.visible = false; events.struck(yawTo(b.position), b.what); flare({ pos: b.position, size: 1.6 * Math.min(1, b.big * b.big), life: .16, color: [8, 2, .5] }); continue; } b.position.setLength(l); const f = .85 + Math.random() * .3;
     flare({ pos: b.position, size: .5 * f * b.big, once: true, hold: true, color: [5.5, 1.15, .22] }); q.copy(b.position).normalize(); s.copy(q).multiplyScalar(.75).add(b.position); flare({ pos: s, size: .3 * f * b.big, once: true, hold: true, color: [2.6, .5, .08] });
     b.dot -= dt; if (b.dot < 0) { b.dot = .03; s.copy(q).multiplyScalar(rand(.2, .7)).add(b.position); spark({ pos: s, v: r3(.5).addScaledVector(q, 1), life: rand(.2, .4), fall: 1, long: .05, wide: .008, color: [6, 1.4, .25] }); }
     if (b.what !== 'burst') shineAt(b.position, .5 + 1.2 / l, .5 * Math.min(1, 2.4 / l) * Math.min(1.6, b.big), 1, .26, .09, 1.5); if (l < nearest) { nearest = l; boltLight.position.copy(b.position); boltLight.intensity = 2.6 * f; }

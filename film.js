@@ -143,16 +143,34 @@ vec3 graded(vec3 c, float far) {
   c = pow(max(toFilm(c), 0.), vec3(.4545)); float l = dot(c, vec3(.299, .587, .114));
   c = mix(c, c * c * (3. - 2. * c), .2 * uFilm); c = mix(vec3(l), c, 1. + .06 * uFilm);
   return c + uFilm * (vec3(-.012, .003, .014) * (1. - smoothstep(0., .5, l)) + vec3(.02, .006, -.018) * smoothstep(.45, 1., l)); }\n`;
-export const last = { t: { value: null }, b: { value: null }, uAspect: shown.uAspect, uTime: shown.uTime, uWave: { value: waves.map(() => new V4(.5, .5, 0, 0)) }, uHole: { value: bends.map(() => new V4()) }, uHurt: { value: 0 }, uLow: { value: 0 }, uBloom: { value: 1 }, uFlash: { value: 0 }, uFilm: { value: 1 } };
-const finish = pass(GRADE + `uniform vec4 uWave[3], uHole[2];
+// ---- slime on the glass: what a spitter hits the player with (spitter.js). It bends the picture, runs down and thins out within about three
+// seconds. uGoo: how much of it there is, how far it has run, and which part of its picture this is. Costs nothing while there is none.
+const SPLAT = [176, 88]; let gooAge = 99, gooK = 0;
+function splatPicture() {
+  const [w, h] = SPLAT, a = new Uint8Array(w * h), blobs = []; let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, blob = (x, y, r, k = 1) => blobs.push([x, y, r, k]);
+  for (let i = 0; i < 7; i++) {      // large ones, each with smaller ones flung out from it and a run below
+    const x = (i + .15 + rnd() * .7) / 7 * 2, y = .30 + rnd() * .55, r = .085 + rnd() * .10; blob(x, y, r); for (let k = 0; k < 9; k++) { const t = rnd() * 6.283, d = r * (1 + rnd() * 1.5); blob(x + Math.cos(t) * d, y + Math.sin(t) * d, r * (.16 + rnd() * .34)); } for (let k = 0; k < 9; k++) blob(x + r * .25 * Math.sin(k * .9 + i), y - r * (.5 + k * .33), r * (.42 - k * .03)); }
+  for (let i = 0; i < 46; i++) blob(rnd() * 2, rnd(), .008 + rnd() * .02);
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const x = (i + .5) / w * 2, y = (j + .5) / h; let v = 0; for (const [X, Y, r, k] of blobs) { let dx = Math.abs(x - X); if (dx > 1) dx = 2 - dx; const q = (dx * dx + (y - Y) * (y - Y)) / (r * r); if (q < 1) v += k * (1 - q) * (1 - q); } a[j * w + i] = 255 * Math.min(1, v * .8); }
+  const t = new THREE.DataTexture(a, w, h, THREE.RedFormat); t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapS = THREE.RepeatWrapping; t.unpackAlignment = 1; t.needsUpdate = true; return t;
+}
+// k: how much of it. 0 wipes it off.
+export function goo(k = 1) { if (!k) { gooAge = 99; gooK = 0; last.uGoo.value.x = 0; return; } const u = last.uGoo.value; if (!u.x) { u.z = Math.random() < .5 ? -1 : 1; u.w = Math.random(); } gooK = Math.min(1.15, k + u.x * .3); gooAge = 0; }
+export const last = { uGoo: { value: new V4(0, 0, 1, 0) }, uSplat: { value: splatPicture() }, t: { value: null }, b: { value: null }, uAspect: shown.uAspect, uTime: shown.uTime, uWave: { value: waves.map(() => new V4(.5, .5, 0, 0)) }, uHole: { value: bends.map(() => new V4()) }, uHurt: { value: 0 }, uLow: { value: 0 }, uBloom: { value: 1 }, uFlash: { value: 0 }, uFilm: { value: 1 } };
+const finish = pass(GRADE + `uniform vec4 uWave[3], uHole[2], uGoo; uniform sampler2D uSplat;
 float rnd(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main() {
   vec2 uv = vUv, a = vec2(uAspect, 1.); float bend = 0.;
   for (int i = 0; i < 3; i++) { vec4 w = uWave[i]; if (w.w <= 0.) continue; vec2 d = (uv - w.xy) * a; float r = length(d), k = (r - w.z) / (.03 + w.z * .16); float s = w.w * exp(-k * k) * sign(k + .001) * min(1., abs(k) * 1.6); uv -= d / max(r, .001) / a * s; bend += abs(s); }
   vec2 was = uv; float bent = 0.; for (int i = 0; i < 2; i++) { vec4 w = uHole[i]; if (w.z <= 0.) continue; vec2 d = (uv - w.xy) * a; float r = length(d) / w.z; if (r > 7. || r < .5) continue; float m = smoothstep(1.5, 2.3, r) * (1. - smoothstep(3.2, 7., r)), t = m * 1.15 / r; uv = w.xy + mat2(cos(t), sin(t), -sin(t), cos(t)) * d * (1. - m * 1.6 / (r * r)) / a; bent += m * .007; }
   if (bent > 0.) { float k = texture2D(t, was).a * step(.5, texture2D(t, uv).a); uv = mix(was, uv, k); bend += bent * k; }
+  float goo = 0.; vec3 wet = vec3(0., 0., 1.);
+  if (uGoo.x > 0.) {      // it runs faster in some places than in others, and where it is thin it goes first
+    vec2 g = vec2(vUv.x * uGoo.z + uGoo.w, vUv.y); float r = .5 + .5 * sin(g.x * 37.7) * sin(g.x * 12.57 + 1.3); g.y += uGoo.y * (.15 + r * r) + .004 * sin(g.x * 90. + g.y * 30.); vec2 o = vec2(.0062, .0125); float h = texture2D(uSplat, g).r, far = length((vUv - .5) * vec2(1., .8));
+    vec2 d = vec2(texture2D(uSplat, g + vec2(o.x, 0.)).r - texture2D(uSplat, g - vec2(o.x, 0.)).r, texture2D(uSplat, g + vec2(0., o.y)).r - texture2D(uSplat, g - vec2(0., o.y)).r); d.x *= uGoo.z; h *= .62 + .75 * smoothstep(.05, .42, far); float cut = 1. - uGoo.x; goo = smoothstep(cut * .9 + .05, cut * .9 + .22, h); wet = normalize(vec3(-d * 2.4, 1.)); uv += d * goo * .055; }
   vec2 e = uv - .5; float edge = outward(uv), split = (.0011 + uHurt * .012) * edge * 2. + bend * .35;
   vec3 c = split > .0006 ? vec3(texture2D(t, uv + e * split).r, texture2D(t, uv).g, texture2D(t, uv - e * split).b) : texture2D(t, uv).rgb;
+  if (goo > 0.) { float rim = 1. - wet.z, s = max(0., dot(wet, normalize(vec3(-.45, .62, .64)))); c = mix(c, c * vec3(.50, .92, .10) * (1. - .35 * goo) + vec3(.030, .085, .003) * (1. + 1.4 * goo), goo * .86) * (1. - .55 * goo * smoothstep(.06, .5, rim)); c += vec3(.72, 1., .42) * (pow(s, 46.) * 1.1 + pow(s, 9.) * .05) * goo; }
   c = graded(c + texture2D(b, uv).rgb * uBloom, edge); float l = dot(c, vec3(.299, .587, .114));
   c += (rnd(vUv * vec2(1709., 2237.) + fract(uTime) * 91.) - .5) * .045 * uFilm * (1. - l * .75);
   gl_FragColor = vec4(c, 1.); }`, last);
@@ -278,9 +296,10 @@ export function present(live, now, dt, { hidden = false, fallen = 0, rehearse = 
 
   bends.forEach((o, i) => { const u = last.uHole.value[i]; u.z = 0; if (!o.w) return; p.set(o.x, o.y, o.z); onScreen(p, p); if (p.z > .2) u.set(p.x, p.y, o.w / p.z / view.y / 2, 0); });
 
+  if (gooK) { gooAge += dt; const k = gooAge / 3.1; if (k >= 1) goo(0); else { last.uGoo.value.x = gooK * Math.min(1, gooAge / .05) * (1 - Math.max(0, (k - .3) / .7) ** 1.5); last.uGoo.value.y = .30 * (1 - Math.exp(-gooAge * .9)); } } if (rehearse) last.uGoo.value.x = .5;
   renderer.setRenderTarget(frame); renderer.setClearColor(0, 1); renderer.clear(); renderer.render(stage, lens);
   let from = frame.texture, m = pick; for (const s of steps) { m.uniforms.t.value = from; m.uniforms.p.value.set(1 / (s.width * 2), 1 / (s.height * 2)); run(m, s); from = s.texture; m = down; }
   for (let i = steps.length - 1; i > 0; i--) { up.uniforms.t.value = steps[i].texture; up.uniforms.p.value.set(1 / steps[i].width, 1 / steps[i].height); up.uniforms.k.value = .92; run(up, steps[i - 1]); }
   last.t.value = frame.texture; last.b.value = steps[0].texture; last.uBloom.value = .42; last.uHurt.value = mood.hurt; last.uLow.value = mood.low; last.uFilm.value = mood.film; last.uFlash.value = mood.flash; if (!quiet) run(finish, null); lampN = 0; touch.uniforms.t.value = frame.texture;
-  if (rehearse) for (const w of waves) w.age = 9;      // what was only tried out must not bend the first pictures of the game
+  if (rehearse) goo(0); if (rehearse) for (const w of waves) w.age = 9;      // what was only tried out must not bend the first pictures of the game
 }

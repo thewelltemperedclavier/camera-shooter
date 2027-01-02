@@ -4,6 +4,7 @@ who = sys.argv[1]; S = int(sys.argv[2]) if len(sys.argv) > 2 else 2048; t0 = tim
 def used_box(p): U = p['UV'][np.unique(np.concatenate([np.asarray(f) for f in p['FUV']]))]; return np.clip(U.min(0) - .004, 0, 1), np.clip(U.max(0) + .004, 0, 1)
 QUAD = dict(hair=.5, teeth=.13, eye=.045)      # how long a side of their own corner of the picture is, in metres of ordinary cloth
 low, high, quads = [], [], []
+extra = [solid(p, who, mark, w) for p in ps if p['kind'] in ('spots', 'boil')]; ps = [p for p in ps if p['kind'] != 'spots']; AC = dict(cage_extrusion=.019, max_ray_distance=.042) if extra else dict(cage_extrusion=.012, max_ray_distance=.03)      # spots are only painted on
 for p in ps:
     o = light(p, who, mark); me = o.data; low.append(o)
     if p['kind'] in QUAD:
@@ -15,23 +16,24 @@ for p in ps:
         k = math.sqrt(area / ua)
         if p['kind'] == 'skin': d = (Vector(mark['mouth']) - c).length; hd = min((Vector(mark['finger3-3.L']) - c).length, (Vector(mark['finger3-3.R']) - c).length); k *= 2.5 if d < .2 else 1.35 if hd < .2 else .8
         elif p['kind'] == 'shoe': k *= .8
+        elif p['kind'] == 'boil': k *= 1.25
         near = T_ao.query(np.array([q.center for q in P]))[1]; k *= min(1., max(.3, float(np.average(p['ao'][near], weights=[q.area for q in P])) * 1.7))      # what nobody sees (inside the mouth, under a jacket) gets less
         co[loops] = (co[loops] - co[loops].mean(0)) * k
-    me.uv_layers.new(name='atlas').data.foreach_set('uv', co.ravel()); me.uv_layers.active = me.uv_layers['atlas']; me.uv_layers['atlas'].active_render = True; high.append(solid(p, who, mark, w))
+    me.uv_layers.new(name='atlas').data.foreach_set('uv', co.ravel()); me.uv_layers.active = me.uv_layers['atlas']; me.uv_layers['atlas'].active_render = True; high.append(next(o for o in extra if o.name.startswith('boil')) if p['kind'] == 'boil' else solid(p, who, mark, w))
 flat = [o for o, p in zip(low, ps) if p['kind'] not in QUAD] + [q[0] for q in quads]; select(*flat); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.select_all(action='SELECT'); bpy.ops.uv.pack_islands(rotate=True, rotate_method='ANY', scale=True, margin_method='FRACTION', margin=.003, shape_method='CONCAVE'); bpy.ops.object.mode_set(mode='OBJECT'); print('packed', round(time.time() - t0, 1), flush=True)
 s = bpy.context.scene; s.render.engine = 'CYCLES'; s.cycles.use_denoising = False; s.render.bake.margin = 0; s.render.bake.use_selected_to_active = True; s.render.bake.cage_extrusion = .012; s.render.bake.max_ray_distance = .03; s.view_settings.view_transform = 'Standard'; imgs = {}
-for kind, n in (('base', 6), ('orm', 6), ('normal', 6)):
+for kind, n in (('base', 6), ('orm', 6), *([('lamp', 4)] if extra else []), ('normal', 6)):
     im = bpy.data.images.new(kind, S, S, alpha=True, float_buffer=kind == 'base'); im.colorspace_settings.name = 'Non-Color'; im.generated_color = (0, 0, 0, 0); imgs[kind] = im; s.cycles.samples = n
     for o, hi, p in zip(low, high, ps):
         if hi is None: continue
         if kind == 'base':
             m = bpy.data.materials.new('low'); m.use_nodes = True; t = m.node_tree.nodes.new('ShaderNodeTexImage'); o.data.materials.clear(); o.data.materials.append(m); o['t'] = t.name
-        t = o.data.materials[0].node_tree.nodes[o['t']]; t.image = im; o.data.materials[0].node_tree.nodes.active = t; q = PAINTED[hi.data.materials[0].name]; g = q['g'].t
-        if kind == 'normal': g.links.new(q['bsdf'].outputs[0], q['out'].inputs[0])
-        else: g.links.new(q[kind], q['em'].inputs[0]); g.links.new(q['em'].outputs[0], q['out'].inputs[0])
-        if kind == 'normal':
-            for l in list(q['bsdf'].inputs['Alpha'].links): g.links.remove(l)
-        select(o, hi); bpy.context.view_layer.objects.active = o; bpy.ops.object.bake(type='NORMAL' if kind == 'normal' else 'EMIT', use_clear=False, margin=0, use_selected_to_active=True, cage_extrusion=.012, max_ray_distance=.03)
+        t = o.data.materials[0].node_tree.nodes[o['t']]; t.image = im; o.data.materials[0].node_tree.nodes.active = t; src = [hi, *([e for e in extra if e is not hi] if p['kind'] == 'skin' else [])]
+        for h_ in src:
+            q = PAINTED[h_.data.materials[0].name]; g = q['g'].t
+            if kind == 'normal': g.links.new(q['bsdf'].outputs[0], q['out'].inputs[0]); [g.links.remove(l) for l in list(q['bsdf'].inputs['Alpha'].links)]
+            else: g.links.new(q[kind], q['em'].inputs[0]); g.links.new(q['em'].outputs[0], q['out'].inputs[0])
+        select(o, *src); bpy.context.view_layer.objects.active = o; bpy.ops.object.bake(type='NORMAL' if kind == 'normal' else 'EMIT', use_clear=False, margin=0, use_selected_to_active=True, **AC)
     print('baked', kind, round(time.time() - t0, 1), flush=True)
 px = {k: np.array(im.pixels[:], np.float32).reshape(S, S, 4)[::-1] for k, im in imgs.items()}
 np.savez(f'/home/user/work/art/out/zom_{who}.npz', **{k: v.astype(np.float16) for k, v in px.items()})

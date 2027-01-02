@@ -53,7 +53,7 @@ const LONG = 12, streakLook = new THREE.ShaderMaterial({ transparent: true, dept
 
 let own = null, loading = null, tell = {}; const q = V(), p = V();
 export class Cloaker extends Zombie {
-  kind = 'cloaker'; name = 'Cloaker'; tone = [.05, .055, .06]; bulk = 1.16; cloak = 0; edge0 = V(); edge1 = V();
+  kind = 'cloaker'; sort = 'cloaker'; name = 'Cloaker'; tone = [.05, .055, .06]; bulk = 1.16; cloak = 0; edge0 = V(); edge1 = V();
   constructor(i) { super(i); this.wide = { value: .3 }; Object.assign(this.u, { uCloak: { value: 0 }, uEyes: { value: 1 }, uStir: { value: 0 }, uSeed: { value: i * .37 } }); }
   make() {
     if (this.mesh || !own) return; const { uBones, ...rest } = this.u, hide = m => { m.visible = m.frustumCulled = false; return m; }; this.mesh = hide(new THREE.Mesh(own.geometry, painted({ base: own.color, normal: own.bumps }, { skin: { uBones }, look: { ...SUIT, uniforms: rest } }))); stage.add(this.mesh);
