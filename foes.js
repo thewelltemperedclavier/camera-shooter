@@ -3,7 +3,7 @@
 import * as THREE from './vendor/three.module.js';
 import { stage, painted, pictureOf, model, light, calm } from './scene.js';
 import { Foe, foes, others, explode, scorch, jolt, smack, bolt, spawn, yaw, yawTo, r3, shineAt, swirl } from './world.js';
-import { addSpares, fling } from './wrecks.js';
+import { addSpares, rehearseSpares, fling } from './wrecks.js';
 import { FALLS, unit, body, sized, free, roll, touched } from './bodies.js';
 import { shape, reach, facing, cover, toward, isKnown, space, perch } from './shape.js';
 import { Walker, HIPS, SIZE, RISE, frame } from './crawl.js';
@@ -237,4 +237,4 @@ class Heavy extends Foe {
 export const heavy = new Heavy();
 export function gunship(door, hp = 1500) { heavy.start(door, hp); return heavy; }
 // One of each in view while loading, so nothing has to be prepared during play.
-export function rehearse(on) { if (!ready) return; for (const x of [darts[0], crawlers[0], heavy, rockets[0]]) { x.mesh.visible = on; x.mesh.position.set(0, 0, -6); x.mesh.updateMatrixWorld(); } legN = 0; if (on) leg(V(0, 0, -5), V(.3, -.2, -5), UP); after(); if (!on) for (const x of [...darts, ...crawlers, heavy, ...rockets]) x.gone(); }
+export function rehearse(on) { if (!ready) return; for (const x of [darts[0], crawlers[0], heavy, rockets[0]]) { x.mesh.visible = on; x.mesh.position.set(0, 0, -6); x.mesh.updateMatrixWorld(); } legN = 0; if (on) { leg(V(0, 0, -5), V(.3, -.2, -5), UP); rehearseSpares(); } after(); if (!on) for (const x of [...darts, ...crawlers, heavy, ...rockets]) x.gone(); }

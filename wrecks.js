@@ -75,7 +75,8 @@ export function step(dt, tell) {
 export function draw() { for (const o of parts) { if (!o.mask || !sees(o.p, o.r)) continue; const at = home(o), heat = o.falls ? .25 : o.heat; for (let i = 0; i < 5; i++) if (o.mask >> i & 1) put(kit.parts[i], at, heat); fans(o.mask, at, o.turn, o.falls && o.lift > .2, heat); } }
 export function clear() { for (const o of parts) drop(o); for (const o of spares) rid(o); begin(); end(); }
 // Everything there is to see of them, once, for the first picture.
-export function rehearse() { begin(); M.makeTranslation(0, 0, -6); for (const p of kit.parts) put(p, M, .5); fans(WHOLE, M, 0, true, .5); shine(kit.eye, M, { r: 1, g: .1, b: .1 }); shine(kit.glow, M, { r: 1, g: .2, b: .1 }); end(); for (const o of spares) { o.mesh.visible = true; o.mesh.matrixWorld.copy(o.mesh.matrix.copy(M)); o.heat.value = 1; } }
+export function rehearse() { begin(); M.makeTranslation(0, 0, -6); for (const p of kit.parts) put(p, M, .5); fans(WHOLE, M, 0, true, .5); shine(kit.eye, M, { r: 1, g: .1, b: .1 }); shine(kit.glow, M, { r: 1, g: .2, b: .1 }); end(); }
+export function rehearseSpares() { M.makeTranslation(0, 0, -6); for (const o of spares) { o.mesh.visible = true; o.mesh.matrixWorld.copy(o.mesh.matrix.copy(M)); o.heat.value = 1; } }      // those come later, with the machines they belong to
 
 // ---- parts of the other machines, each with its own shape. look: makes their material from { heat }.
 const spares = among([]), rid = o => { o.mesh.visible = false; o.loose = o.awake = false; }; let next = 0;

@@ -159,7 +159,7 @@ export class Zombie extends Foe {
   sight(always, wide, tall) {
     const m = this.mesh, g = this.look.geometry, f = g.userData.far, U = ground.unit, R = 1.35 * this.size_ * U; s.copy(this.pos).applyMatrix4(lens.matrixWorldInverse); const away = Math.max(0, -s.z);
     m.layers.mask = always || (-s.z > -R && Math.abs(s.x) < away * wide + R * Math.hypot(1, wide) && Math.abs(s.y) < away * tall + R * Math.hypot(1, tall)) ? 1 : 0;
-    if (!f) return; const near = this.size_ * U / tall > away * (m.geometry === f ? DETAIL * 1.14 : DETAIL); m.geometry = near ? g : f; m.material.side = near ? this.sides : THREE.FrontSide;      // three keeps the same program for both
+    if (!f) return; const near = this.size_ * U / tall > away * (m.geometry === f ? DETAIL * 1.14 : DETAIL); const met = m.material.userData; m.geometry = near ? g : f; m.material.side = near || !met.drawn ? this.sides : THREE.FrontSide; met.drawn ||= m.layers.mask > 0;      // three keeps the program of its first picture for both
   }
   // The fire in it: it flickers, lights the room, smokes, and can be seen in its mouth. swollen: 0 to 1, about to burst.
   blaze(dt, U) {
