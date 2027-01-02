@@ -22,7 +22,7 @@ export const RULES = {
   throat: 1.5,                 // what a hit in the throat does, next to one in the body
   rests: [2.2, 3.8],           // from one to the next
   flies: [.72, .17],           // how long what it spits is in the air: at least, and for each metre
-  rises: .24, wide: .085,      // how high that goes on its way, and how large it is
+  rises: .11, wide: .085,      // how high that goes on its way, and how large it is
   most: 1,                     // how many can be getting ready at the same time
 };
 GAITS.wade = { clip: 'shamble', speed: .47, arms: .1, quick: .92 };
@@ -36,8 +36,9 @@ const SICK = { id: 8, matter: LOOK.matter, end: LOOK.end, vertex: LOOK.vertex + 
 
 // ---- what it spits: a lump of slime that wobbles on its way, with drops trailing behind it
 const lump = new THREE.IcosahedronGeometry(1, 3), slime = { vertexShader: `uniform float uTime, uSeed; varying vec3 vN, vP, vO; void main() { vec3 p = position, q = p * 2.7 + uSeed; float t = uTime * 9.; p *= 1. + .15 * sin(q.x + t) * sin(q.y * 1.2 - t * .7) + .10 * sin(q.z * 1.7 + t * 1.3); p.z *= p.z < 0. ? 1.45 : .92; vO = p; vec4 a = modelViewMatrix * vec4(p, 1.); vP = a.xyz; vN = normalMatrix * normalize(p * vec3(1., 1., .6)); gl_Position = projectionMatrix * a; }`,
-  fragmentShader: ROOM_GLSL + `uniform float uTime, uSeed; varying vec3 vN, vP, vO; void main() { vec3 v = normalize(-vP), n = normalize(normalize(vN) + .28 * sin(vO.yzx * 11. + uTime * 6. + uSeed)); float f = clamp(dot(n, v), 0., 1.), e = 1. - f, c = .5 + .5 * sin(vO.x * 9. + uSeed) * sin(vO.y * 8. - uTime * 5.) * sin(vO.z * 7.); vec3 h = normalize(vec3(-.4, .75, .55));
-  vec3 a = mix(vec3(.17, .36, .012), vec3(.62, 1.05, .10), smoothstep(.2, .95, f) * (.45 + .55 * c)) * 1.15; a += roomShine(v, n, .1) * (.05 + .8 * e * e * e) + vec3(.9, 1., .6) * pow(max(dot(n, h), 0.), 40.) * .8; gl_FragColor = vec4(a, 1.); }` };
+  fragmentShader: ROOM_GLSL + `uniform float uTime, uSeed; varying vec3 vN, vP, vO; void main() { vec3 v = normalize(-vP), n = normalize(normalize(vN) + .28 * sin(vO.yzx * 11. + uTime * 6. + uSeed)); float f = clamp(dot(n, v), 0., 1.), e = 1. - f, c; vec3 w = vO * 3.1 + .9 * sin(vO.yzx * 4.3 + uSeed + uTime * 2.1); c = .5 + .5 * sin(w.x + uSeed) * sin(w.y - uTime * 2.) + .25 * sin(w.z * 2.3 + w.x); c = clamp(c, 0., 1.); vec3 h = normalize(vec3(-.4, .75, .55));
+  vec3 o = vO * 6.3 + 1.7 * sin(vO.zxy * 5.1 + uSeed * 2.) + .8 * sin(vO.yzx * 11. - uTime * 3.); float b = .5 + .5 * sin(o.x + o.y * .6) * sin(o.y - o.z * .7 + 1.), d = smoothstep(.0, .85, f); vec3 a = mix(vec3(.055, .11, .002), vec3(.44, .84, .045), d * d * (.50 + .50 * c)) * (1. - .5 * smoothstep(.55, .95, b)) + vec3(.34, .46, .02) * smoothstep(.55, 1., f) * (.35 + .65 * c);
+  a += roomShine(v, n, .12) * (.035 + .30 * e * e * e * e) + vec3(.9, 1., .6) * (pow(max(dot(n, h), 0.), 60.) * 1.5 + pow(max(dot(n, h), 0.), 9.) * .07); gl_FragColor = vec4(a, 1.); }` };
 // A splash of it. k: how large
 function splash(at, k = 1, away = null) {
   const U = ground.unit, n = calm ? 7 : 22; flare({ pos: at, size: .55 * U * k, life: .16, color: INK(.8) }); flare({ pos: at, size: .5 * U * k, kind: 1, life: .1, turn: rand(0, 3), color: INK(1.5) });
@@ -52,7 +53,7 @@ function glob(i) {
     begin(at) { this.a.copy(at); this.was.copy(at); this.t = 0; this.T = RULES.flies[0] + RULES.flies[1] * at.length() / ground.unit; this.visible = true; u.uSeed.value = rand(0, 9); this.step(0, tell); },
     step(dt, events) {
       const U = ground.unit, k = (this.t += dt) / this.T, h = RULES.rises * U * 4 * k * (1 - k); this.position.copy(this.a).multiplyScalar(1 - k).addScaledVector(up, h); const l = this.position.length(), R = RULES.wide * U * (.55 + .45 * Math.min(1, this.t * 7)); this.wide = Math.max(.42, R * 1.7); u.uTime.value = this.t;
-      if (k > .93 || l < .8) { this.visible = false; events.splat?.(yawTo(this.a)); return; }
+      if (k > .93 || l < 1.05) { this.visible = false; events.splat?.(yawTo(this.a)); return; }
       this.scale.setScalar(R); if (dt) { q.copy(this.position).sub(this.was); if (q.lengthSq() > 1e-8) this.lookAt(s.copy(this.position).add(q)); } this.was.copy(this.position); this.updateMatrixWorld();
       flare({ pos: this.position, size: R * 4.6, once: true, hold: true, color: INK(.20) }); shineAt(this.position, .4 + 1 / l, .30 * Math.min(1, 2.6 / l), ...ACID, 1.5);
       if (dt && (this.drip -= dt) < 0) { this.drip = calm ? .05 : .018; p.copy(this.position).add(s.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(R * .5)); spark({ pos: p, v: s.set(rand(-.15, .15), rand(-.1, .2), rand(-.15, .15)).multiplyScalar(U), life: rand(.3, .6), fall: 3.4 * U / 2.6, drag: .8, long: .03, wide: rand(.005, .014) * U, color: INK(rand(.6, 1.5)) }); }
@@ -68,7 +69,7 @@ export class Spitter extends Zombie {
   make() { if (this.mesh || !own) return; const { uBones, ...rest } = this.u; this.mesh = new THREE.Mesh(own.geometry, painted({ base: own.color, normal: own.bumps }, { metalness: 0, alphaTest: .5, side: THREE.DoubleSide, cloth: .3, skin: { uBones }, look: { ...SICK, uniforms: rest } })); this.mesh.visible = this.mesh.frustumCulled = false; stage.add(this.mesh); }
   pick() { return own; }
   start(o) {
-    super.start({ gait: 'wade', ...o }); this.name = 'Spitter'; this.u.uTint.value.setScalar(rand(.92, 1.06)); this.u.uSac.value.copy({ ...own.mark.sac, w: 0 });
+    super.start({ gait: 'wade', ...o }); this.name = 'Spitter'; this.u.uTint.value.setRGB(.74, .86, .70).multiplyScalar(rand(.92, 1.06)); this.u.uSac.value.copy({ ...own.mark.sac, w: 0 });
     return Object.assign(this, { post: between(RULES.stands), stoop: rand(.10, .18), lean: .14, tilt: rand(-.18, .18), sac: 0, sacTo: 0, bend: 0, bendTo: 0, bright: 1, took: 0, rest_: rand(.5, 1.3), drool: 0, steam: 0, spat: false });
   }
   get facing() { return Math.atan2(-this.x, -this.z); }

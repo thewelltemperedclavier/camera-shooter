@@ -170,7 +170,7 @@ void main() {
     vec2 d = vec2(texture2D(uSplat, g + vec2(o.x, 0.)).r - texture2D(uSplat, g - vec2(o.x, 0.)).r, texture2D(uSplat, g + vec2(0., o.y)).r - texture2D(uSplat, g - vec2(0., o.y)).r); d.x *= uGoo.z; h *= .62 + .75 * smoothstep(.05, .42, far); float cut = 1. - uGoo.x; goo = smoothstep(cut * .9 + .05, cut * .9 + .22, h); wet = normalize(vec3(-d * 2.4, 1.)); uv += d * goo * .055; }
   vec2 e = uv - .5; float edge = outward(uv), split = (.0011 + uHurt * .012) * edge * 2. + bend * .35;
   vec3 c = split > .0006 ? vec3(texture2D(t, uv + e * split).r, texture2D(t, uv).g, texture2D(t, uv - e * split).b) : texture2D(t, uv).rgb;
-  if (goo > 0.) { float rim = 1. - wet.z, s = max(0., dot(wet, normalize(vec3(-.45, .62, .64)))); c = mix(c, c * vec3(.50, .92, .10) * (1. - .35 * goo) + vec3(.030, .085, .003) * (1. + 1.4 * goo), goo * .86) * (1. - .55 * goo * smoothstep(.06, .5, rim)); c += vec3(.72, 1., .42) * (pow(s, 46.) * 1.1 + pow(s, 9.) * .05) * goo; }
+  if (goo > 0.) { float rim = 1. - wet.z, s = max(0., dot(wet, normalize(vec3(-.45, .62, .64)))); c = mix(c, c * vec3(.56, .80, .05) * (1. - .45 * goo) + vec3(.052, .092, .0015) * (1. + 1.4 * goo), goo * .9) * (1. - .6 * goo * smoothstep(.06, .5, rim)); c += vec3(.72, 1., .42) * (pow(s, 46.) * 1.1 + pow(s, 9.) * .05) * goo; }
   c = graded(c + texture2D(b, uv).rgb * uBloom, edge); float l = dot(c, vec3(.299, .587, .114));
   c += (rnd(vUv * vec2(1709., 2237.) + fract(uTime) * 91.) - .5) * .045 * uFilm * (1. - l * .75);
   gl_FragColor = vec4(c, 1.); }`, last);
