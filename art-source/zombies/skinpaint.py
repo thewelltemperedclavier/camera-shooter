@@ -1,8 +1,8 @@
 # What death does to skin, cloth, hair, teeth and eyes. Colours are linear.
 from make import *
-DYE = dict(suit=dict(sat=.7, val=1.25, tint=(1.0, .97, .9)), worker=dict(sat=.62, val=.62, tint=(.95, .92, .82)), drifter=dict(sat=.7, val=1.05, tint=(1., .96, .86)), gown=dict(sat=.22, val=.78, tint=(1., .95, .84)), spitter=dict(sat=.55, val=.8, tint=(1., .95, .8)))
-SKIN = dict(suit=(.62, .6, .5, .30), worker=(.95, 1.0, .9, .42), drifter=(.56, .58, .44, .36), gown=(.66, .72, .66, .32), spitter=(.80, .84, .60, .30))      # tint, how grey
-SEED = dict(suit=0., worker=7.3, drifter=13.1, gown=21.7, spitter=31.9)
+DYE = dict(warden=dict(sat=.25, val=.30, tint=(.86, .95, 1.1)), suit=dict(sat=.7, val=1.25, tint=(1.0, .97, .9)), worker=dict(sat=.62, val=.62, tint=(.95, .92, .82)), drifter=dict(sat=.7, val=1.05, tint=(1., .96, .86)), gown=dict(sat=.22, val=.78, tint=(1., .95, .84)), spitter=dict(sat=.55, val=.8, tint=(1., .95, .8)))
+SKIN = dict(warden=(.60, .64, .58, .40), suit=(.62, .6, .5, .30), worker=(.95, 1.0, .9, .42), drifter=(.56, .58, .44, .36), gown=(.66, .72, .66, .32), spitter=(.80, .84, .60, .30))      # tint, how grey
+SEED = dict(warden=41.3, suit=0., worker=7.3, drifter=13.1, gown=21.7, spitter=31.9)
 def tex(g, path, uv, data=False): return g.n('ShaderNodeTexImage', {'Vector': uv}, image=image(path, data), interpolation='Cubic')
 def attr(g, n): return g.n('ShaderNodeAttribute', attribute_name=n).outputs['Fac']
 def dist(g, P, c): o = g.n('ShaderNodeVectorMath', operation='DISTANCE'); g.put(P, o.inputs[0]); o.inputs[1].default_value = tuple(c); return o.outputs['Value']

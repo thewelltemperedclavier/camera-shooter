@@ -6,7 +6,9 @@ def noise(shape, cell, seed):
     r = np.random.default_rng(seed); g = r.random((shape[0] // cell + 3, shape[1] // cell + 3)).astype(np.float32); return cv2.resize(g, (g.shape[1] * cell, g.shape[0] * cell), interpolation=cv2.INTER_CUBIC)[:shape[0], :shape[1]]
 def have_near(have): return cv2.dilate(have.astype(np.float32), np.ones((9, 9), np.float32))
 def run(who, size=1024):
-    z = np.load(O + f'zom_{who}.npz'); d = pickle.load(open(O + f'zom_{who}.pkl', 'rb')); b, o, n = (z[k].astype(np.float32) for k in ('base', 'orm', 'normal')); S = b.shape[0]; have = b[..., 3] > .5; C = b[..., :3].copy(); A = np.where(have, o[..., 1], 1.); R = o[..., 0].copy(); N = np.where(have[..., None], n[..., :3], [.5, .5, 1.]).astype(np.float32)
+    z = np.load(O + f'zom_{who}.npz'); d = pickle.load(open(O + f'zom_{who}.pkl', 'rb')); b, o, n = (z[k].astype(np.float32) for k in ('base', 'orm', 'normal')); S = b.shape[0]; have = b[..., 3] > .5; C = b[..., :3].copy(); A = np.where(have, o[..., 1], 1.); R = o[..., 0].copy(); N = np.where(have[..., None], n[..., :3], [.5, .5, 1.]).astype(np.float32); Lm = z['lamp'].astype(np.float32)[..., 0] * have if 'lamp' in z else None
+    if 'p_base' in z:      # the armor was painted in pictures of its own
+        pb, po, pl, pn = (z['p_' + k].astype(np.float32) for k in ('base', 'orm', 'lamp', 'normal')); m = pb[..., 3] > .5; C[m] = pb[..., :3][m] * (.5 + .5 * po[..., :1][m]); R[m] = po[..., 1][m]; A[m] = pl[..., 1][m]; N[m] = pn[..., :3][m]; Lm = pl[..., 0] * m; have = have | m
     ij = distance_transform_edt(~have, return_distances=False, return_indices=True); C, R, A, N = C[ij[0], ij[1]], R[ij[0], ij[1]], A[ij[0], ij[1]], N[ij[0], ij[1]]
     yy, xx = np.mgrid[0:S, 0:S]; uv = np.stack([(xx + .5) / S, 1 - (yy + .5) / S], -1)
     for p in d['parts']:
@@ -22,6 +24,6 @@ def run(who, size=1024):
     # smaller: average light, not screen values
     k = S // size; dn = lambda a: cv2.resize(a.astype(np.float32), (size, size), interpolation=cv2.INTER_AREA) if k > 1 else a; w = np.clip(A, .02, 1)[..., None]; C = dn(C * w) / dn(w[..., 0])[..., None]; A = dn(A); R = dn(R); N = dn(N * 2 - 1); N /= np.linalg.norm(N, axis=-1, keepdims=True) + 1e-6
     A = np.clip((A - .5) * 1.6 + .5, 0, 1)
-    if 'lamp' in z: L = dn(z['lamp'].astype(np.float32)[..., 0][ij[0], ij[1]] * have_near(have)); A = np.where(A >= .5, .55 + .45 * np.clip(L, 0, 1), A * .9)      # from just above the edge of a hole: how much it shines
+    if Lm is not None: L = dn(Lm[ij[0], ij[1]] * have_near(have)); A = np.where(A >= .5, .55 + .45 * np.clip(L, 0, 1), A * .9)      # from just above the edge of a hole: how much it shines
     rgba = np.dstack([srgb(np.clip(C, 0, 1)), A]); Image.fromarray((np.clip(rgba, 0, 1) * 255 + .5).astype(np.uint8), 'RGBA').save(O + f'zom_{who}_c.png'); Image.fromarray((np.clip(np.dstack([N[..., :2] * .5 + .5, R]), 0, 1) * 255 + .5).astype(np.uint8)).save(O + f'zom_{who}_n.png'); print(who, 'filled', have.mean().round(2))
 if __name__ == '__main__': [run(x) for x in sys.argv[1:]]

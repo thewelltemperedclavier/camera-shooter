@@ -15,6 +15,7 @@ def owner(h, b):       # which of the few game bones a MakeHuman bone goes with
 def few(h, W): out = np.zeros((len(W), len(NAMES)), np.float32); [out.__setitem__((slice(None), NAMES.index(owner(h, b))), out[:, NAMES.index(owner(h, b))] + W[:, i]) for i, b in enumerate(h.bones)]; return out
 CUTS = dict(      # ragged ends: bone, how far along it the cloth stops, how uneven (m)
     suit=[('lowerarm01.L', .35, .05), ('upperleg02.R', 1.5, .05), ('lowerarm01.R', 1.8, .02)], worker=[('lowerleg01.L', .35, .06), ('upperarm01.R', .9, .05)], drifter=[('lowerarm01.R', .2, .06), ('lowerleg01.R', 1.0, .06)], gown=[])
+CUTS['warden'] = [('lowerarm01.L', .55, .07), ('lowerarm01.R', 1.25, .05)]
 CUTS['spitter'] = [('lowerleg01.L', .3, .07), ('upperleg02.R', .85, .06)]
 def boundary(V, F):
     from collections import Counter

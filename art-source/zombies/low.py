@@ -1,7 +1,7 @@
 # The light copy for the phone: fewer triangles, 23 bones, one picture for everything.
 from skinpaint import *
-TALL = dict(suit=1.8, worker=1.86, drifter=1.76, gown=1.68, spitter=1.74)
-TRIS = dict(suit=dict(skin=2500, cloth=2700, shoe=300, hair=900, teeth=260, eye=100), worker=dict(skin=3000, cloth=2300, shoe=300, teeth=260, eye=100), drifter=dict(skin=2700, cloth=2300, shoe=300, hair=1500, teeth=260, eye=100), gown=dict(skin=2900, cloth=2700, hair=1700, teeth=260, eye=100), spitter=dict(skin=3100, cloth=1000, teeth=240, eye=100))
+TALL = dict(warden=1.88, suit=1.8, worker=1.86, drifter=1.76, gown=1.68, spitter=1.74)
+TRIS = dict(warden=dict(skin=1900, cloth=1900, shoe=300, teeth=240, eye=100), suit=dict(skin=2500, cloth=2700, shoe=300, hair=900, teeth=260, eye=100), worker=dict(skin=3000, cloth=2300, shoe=300, teeth=260, eye=100), drifter=dict(skin=2700, cloth=2300, shoe=300, hair=1500, teeth=260, eye=100), gown=dict(skin=2900, cloth=2700, hair=1700, teeth=260, eye=100), spitter=dict(skin=3100, cloth=1000, teeth=240, eye=100))
 def light(p, who, mark):
     if p['kind'] == 'boil': return domes(p)
     V, F = p['V'], p['F']; first, inv = weld(V, F); me = bpy.data.meshes.new('low_' + p['name']); keep = [(i, tuple(inv[list(f)])) for i, f in enumerate(F)]; keep = [(i, f) for i, f in keep if len(set(f)) == len(f)]

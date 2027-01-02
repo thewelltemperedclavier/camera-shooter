@@ -20,7 +20,9 @@ for p in ps:
         near = T_ao.query(np.array([q.center for q in P]))[1]; k *= min(1., max(.3, float(np.average(p['ao'][near], weights=[q.area for q in P])) * 1.7))      # what nobody sees (inside the mouth, under a jacket) gets less
         co[loops] = (co[loops] - co[loops].mean(0)) * k
     me.uv_layers.new(name='atlas').data.foreach_set('uv', co.ravel()); me.uv_layers.active = me.uv_layers['atlas']; me.uv_layers['atlas'].active_render = True; high.append(next(o for o in extra if o.name.startswith('boil')) if p['kind'] == 'boil' else solid(p, who, mark, w))
-flat = [o for o, p in zip(low, ps) if p['kind'] not in QUAD] + [q[0] for q in quads]; select(*flat); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.select_all(action='SELECT'); bpy.ops.uv.pack_islands(rotate=True, rotate_method='ANY', scale=True, margin_method='FRACTION', margin=.003, shape_method='CONCAVE'); bpy.ops.object.mode_set(mode='OBJECT'); print('packed', round(time.time() - t0, 1), flush=True)
+if who == 'warden': import riot; ARM, AT = riot.worn(h, ps, J, mark)      # its armor lies in the same picture
+else: ARM = None
+flat = [o for o, p in zip(low, ps) if p['kind'] not in QUAD] + [q[0] for q in quads] + ([ARM] if ARM else []); select(*flat); bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.select_all(action='SELECT'); bpy.ops.uv.pack_islands(rotate=True, rotate_method='ANY', scale=True, margin_method='FRACTION', margin=.003, shape_method='CONCAVE'); bpy.ops.object.mode_set(mode='OBJECT'); print('packed', round(time.time() - t0, 1), flush=True)
 s = bpy.context.scene; s.render.engine = 'CYCLES'; s.cycles.use_denoising = False; s.render.bake.margin = 0; s.render.bake.use_selected_to_active = True; s.render.bake.cage_extrusion = .012; s.render.bake.max_ray_distance = .03; s.view_settings.view_transform = 'Standard'; imgs = {}
 for kind, n in (('base', 6), ('orm', 6), *([('lamp', 4)] if extra else []), ('normal', 6)):
     im = bpy.data.images.new(kind, S, S, alpha=True, float_buffer=kind == 'base'); im.colorspace_settings.name = 'Non-Color'; im.generated_color = (0, 0, 0, 0); imgs[kind] = im; s.cycles.samples = n
@@ -36,6 +38,7 @@ for kind, n in (('base', 6), ('orm', 6), *([('lamp', 4)] if extra else []), ('no
         select(o, *src); bpy.context.view_layer.objects.active = o; bpy.ops.object.bake(type='NORMAL' if kind == 'normal' else 'EMIT', use_clear=False, margin=0, use_selected_to_active=True, **AC)
     print('baked', kind, round(time.time() - t0, 1), flush=True)
 px = {k: np.array(im.pixels[:], np.float32).reshape(S, S, 4)[::-1] for k, im in imgs.items()}
+if ARM: px.update(riot.baked(ARM, S, t0))
 np.savez(f'/home/user/work/art/out/zom_{who}.npz', **{k: v.astype(np.float16) for k, v in px.items()})
 out = []
 for o, p in zip(low, ps):
@@ -46,4 +49,9 @@ for o, p in zip(low, ps):
         f = (U - lo) / (hi - lo); uv = Q[0] + f[:, :1] * (Q[1] - Q[0]) + f[:, 1:] * (Q[3] - Q[0]); quad = Q
     else: me.uv_layers['atlas'].data.foreach_get('uv', uv); uv = uv.reshape(-1, 2); quad = None
     vi = np.empty(len(me.loops), np.int32); me.loops.foreach_get('vertex_index', vi); V = np.array([v.co for v in me.vertices]); N = np.array([l.vector for l in me.corner_normals]); tri = np.array([list(t.loop_indices) for t in me.polygons]); out.append(dict(kind=p['kind'], P=V[vi], N=N, UV=uv, W=groups(o)[vi], I=tri, quad=quad, lo=q[1] if q else None, hi=q[2] if q else None, tex=p['mat'].get('diffuse')))
-import pickle; pickle.dump(dict(who=who, parts=out, joints=J, mark=mark, up=UP, names=NAMES), open(f'/home/user/work/art/out/zom_{who}.pkl', 'wb')); print('done', who, round(time.time() - t0, 1), 's', {p['kind']: len(p['I']) for p in out})
+names, more = NAMES, {}
+if ARM:      # each piece of armor hangs on a bone of its own, in the middle of it
+    names = riot.ALL; me = ARM.data; n = len(me.loops); uv = np.empty(n * 2, np.float32); me.uv_layers['atlas'].data.foreach_get('uv', uv); vi = np.empty(n, np.int32); me.loops.foreach_get('vertex_index', vi); V = np.array([v.co for v in me.vertices]); G = {g.index: names.index(g.name) for g in ARM.vertex_groups}; own = np.array([G[v.groups[0].group] for v in me.vertices]); W = np.zeros((len(V), len(names)), np.float32); W[np.arange(len(V)), own] = 1
+    for p in out: p['W'] = np.pad(p['W'], ((0, 0), (0, len(names) - p['W'].shape[1])))
+    out.append(dict(kind='armor', P=V[vi], N=np.array([l.vector for l in me.corner_normals]), UV=uv.reshape(-1, 2), W=W[vi], I=np.array([list(t.loop_indices) for t in me.polygons]), quad=None, lo=None, hi=None, tex=None)); J = {**J, **{k: a for k, (a, _) in AT.items() if k not in J}}; more = dict(pieces=[dict(name=k, on=b, half=[round(float(AT[k][1][i]), 4) for i in (0, 2, 1)]) for k, b in riot.PIECES])
+import pickle; pickle.dump(dict(who=who, parts=out, joints=J, mark=mark, up=UP, names=names, more=more), open(f'/home/user/work/art/out/zom_{who}.pkl', 'wb')); print('done', who, round(time.time() - t0, 1), 's', {p['kind']: len(p['I']) for p in out})
