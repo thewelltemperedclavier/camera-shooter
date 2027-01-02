@@ -227,7 +227,15 @@ def scavenge():      # a box of ammunition, done up like a present
     P = lambda n, *a, **k: paint(MATS[n], *a, **k); P('ribbon', (.86, .15, .02), 0., .5, .12, (.95, .35, .12), 0., .5, grain=(110, .03), scratches=0., dirt_amt=.35, vary=.1); P('stencil', (.72, .66, .42), 0., .6, 0., dirt_amt=.3, scratches=.0)
 AMBER, TEAL = (1, .56, .2), (.25, .95, .8)
 # name: what builds it, the colour of the light from below, yaw, rise, roll, exposure, look
-SETS = dict(vest=(vest, AMBER, -24, 12, 0, -1.35, 'AgX - High Contrast'), stim=(stim, TEAL, -14, 10, 50, -1.5, 'AgX - Punchy'), tags=(tags, AMBER, -22, 6, 0, -1.9, 'AgX - High Contrast'), light=(light, AMBER, -30, 12, 28, -.95, 'AgX - High Contrast'), rounds=(rounds, AMBER, 0, 14, 0, -1.45, 'AgX - Punchy'), drum=(drum, AMBER, -30, 16, 0, -1.1, 'AgX - High Contrast'), hands=(hands_, AMBER, -22, 8, -6, -1.5, 'AgX - High Contrast'), coin=(coin, AMBER, -20, 8, 0, -1.25, 'AgX - Punchy'),
+def grown(pts, d):      # the same outline, d further out on every side
+    out = []; n = len(pts); turn = 1 if sum(pts[i][0] * pts[(i + 1) % n][1] - pts[(i + 1) % n][0] * pts[i][1] for i in range(n)) > 0 else -1
+    for i in range(n):
+        a, b, c = (Vector((*pts[(i + k) % n], 0)) for k in (-1, 0, 1)); u, v = (b - a).normalized(), (c - b).normalized(); m, w = Vector((u.y, -u.x, 0)) * turn, Vector((v.y, -v.x, 0)) * turn; k = (m + w) / max(.35, 1 + m.dot(w)); q = b + k * d; out.append((q.x, q.y))
+    return out
+def volt():      # the badge of the shock vest, in the manner of the "×2" that stands beside it
+    shape = [(.50, 1.5), (-.98, -.26), (-.20, -.26), (-.50, -1.5), (.98, .34), (.20, .34)]; prism(grown(shape, .13), 'x', 0, .32, 'dark_', .05, 3); prism(grown(shape, -.02), 'x', .30, .56, 'shine_', .09, 4)
+    P = lambda n, *a, **k: paint(MATS[n], *a, **k); P('dark_', (.018, .014, .04), .6, .4, .5, (.12, .10, .2), dirt_amt=.2, scratches=.3); P('shine_', (.60, .55, 1.), 1., .22, .5, (.8, .76, 1.), dirt=(.10, .07, .4), dirt_amt=.25, scratches=.3, vary=.05)
+SETS = dict(volt=(volt, (.5, .42, 1.), -16, 10, 0, .15, 'AgX - Punchy'), vest=(vest, AMBER, -24, 12, 0, -1.35, 'AgX - High Contrast'), stim=(stim, TEAL, -14, 10, 50, -1.5, 'AgX - Punchy'), tags=(tags, AMBER, -22, 6, 0, -1.9, 'AgX - High Contrast'), light=(light, AMBER, -30, 12, 28, -.95, 'AgX - High Contrast'), rounds=(rounds, AMBER, 0, 14, 0, -1.45, 'AgX - Punchy'), drum=(drum, AMBER, -30, 16, 0, -1.1, 'AgX - High Contrast'), hands=(hands_, AMBER, -22, 8, -6, -1.5, 'AgX - High Contrast'), coin=(coin, AMBER, -20, 8, 0, -1.25, 'AgX - Punchy'),
     focus=(focus, AMBER, -24, 10, 0, -1.3, 'AgX - High Contrast'), shock=(shock, (.5, .42, 1.), -24, 12, 0, -1.0, 'AgX - High Contrast'), suit=(suit, AMBER, -28, 8, 0, -1.3, 'AgX - High Contrast'), wingman=(wingman, TEAL, -32, 34, -10, -1.45, 'AgX - High Contrast'), bounty=(bounty, AMBER, -8, 24, 0, -.85, 'AgX - Punchy'), scavenge=(scavenge, AMBER, -30, 22, 0, -1.1, 'AgX - High Contrast'))
 if __name__ == '__main__':
     name, path = sys.argv[1:3]; W = int(sys.argv[3]) if len(sys.argv) > 3 else 256; spp = int(sys.argv[4]) if len(sys.argv) > 4 else 24; fn, ink, yaw, rise, roll, ex, look = SETS[name]; more = [float(x) for x in sys.argv[5:8]]; yaw, rise, roll = more if more else (yaw, rise, roll)

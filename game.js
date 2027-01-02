@@ -54,7 +54,7 @@ const fresh = (level, has = kit()) => ({ level, ...has, slow: 0, slowIn: 0, vest
 let ready = false, arming = false, loadText = 'Loading people detection';      // arming: the player is picking a gun
 const lit = () => { document.body.classList.toggle('lit', arming || cover.here); }, picture = () => cover.load().then(lit, e => console.warn('the main screen stays still', e)); picture();
 // The pictures on the buttons. Kept here, so the phone has them at hand when the display first shows.
-const faces = ['btn_guns-2', 'btn_rounds-2', 'btn_mags-2', 'btn_missile', 'btn_gifts', 'gear-2', 'coin', 'shop'].map(n => { const i = new Image(); i.src = `art/${n}.webp`; return i; });
+const faces = ['btn_guns-2', 'btn_rounds-2', 'btn_mags-2', 'btn_missile', 'btn_gifts-2', 'gear-2', 'coin', 'shop'].map(n => { const i = new Image(); i.src = `art/${n}.webp`; return i; });
 const jobs = [loadRooms(), Promise.all(faces.map(i => i.decode())).catch(e => console.warn('some buttons have no picture', e)), document.fonts.load('700 40px "Barlow Condensed"').catch(() => {}), gun.load(rack.carried), world.load(), loadEffects(), loadMarks(), sfx.load().catch(e => console.warn('the sounds could not load', e)), sfx.loadShop().catch(e => console.warn('coins make no sound', e))]; let done = 0;
 for (const j of jobs) j.then(() => { $('levels').style.setProperty('--v', ++done / jobs.length); }, () => {});
 Promise.all(jobs).then(() => { view.fit(); setRoom('studio'); rehearse(); ready = true; for (const b of plays) b.disabled = false; showCoins(); $('mygun').hidden = $('kit').hidden = false; tellHome(); prepare().then(warm).catch(e => { console.warn('the levels could not load', e); if (!playing) { notice = 'The levels could not load. Check your connection, then tap to try again.'; tellHome(); } }); })
@@ -201,7 +201,7 @@ const arm = () => g.arms[g.arm], ammo = () => { const a = arm(), n = g.ammo[g.ar
 const guns = () => { $('hud').style.setProperty('--g', g.next); for (const [k, b] of onScreen.entries()) { const i = rack.carried[k]; b.setAttribute('aria-pressed', i === g.next); text(b.lastElementChild, String(g.ammo[i])); b.classList.toggle('out', !g.ammo[i]); } };
 const health = () => { const h = Math.max(0, g.health); text($('hpnum'), String(Math.ceil(h))); $('vital').classList.toggle('low', h < 35); };
 const strikeGauge = () => { $('strike').disabled = !g.strike; };
-const charged = () => { const k = g.vest ? 1 - Math.max(0, g.vestIn) / g.vest : 0, v = k.toFixed(2), e = $('vest'); if (e.dataset.k === v) return; e.dataset.k = v; e.style.setProperty('--k', v); e.classList.toggle('full', k === 1); };      // how far the shock vest is charged again
+const charged = () => { const k = display.vest = g.vest ? 1 - Math.max(0, g.vestIn) / g.vest : -1, full = k === 1; if (full !== badges.vest) { badges.vest = full; $('vest').classList.toggle('full', full); } };      // how far the shock vest is charged again
 const pop = (el, ms, from) => el.animate([{ opacity: 1, transform: from }, { opacity: 1, transform: 'none', offset: .14 }, { opacity: 1, transform: 'none', offset: .7 }, { opacity: 0, transform: 'none' }], ms);
 const say = (words, ms = 1200, pts = '') => { $('feedpts').textContent = pts; $('feedtext').textContent = words; pop(feed, ms, calm ? 'none' : pts ? 'scale(1.35)' : 'translateY(10px)'); };
 // Large words in the middle, for a new round and for the sunrise. Those of a round shrink into their place at the top.
@@ -419,7 +419,7 @@ function run(dt) {
 const howFar = p => eyes.howFar(p) * (walls.shape.on ? walls.shape.scale : 1);
 eyes.watchSelf(film.setSelf);
 eyes.watchOutline((o, p) => { film.setCutout(o.mask, o.box, o.q, howFar(p)); film.cutout.id = p.id; film.cutout.at = o.seen; });
-const spot = new THREE.Vector4(), display = { people: [], contacts: world.contacts, incoming: world.incoming, gifts: drops.marks, gifted: drops.on, lasts: drops.KINDS, gift: false, reach: 9, arm: 0, mag: 30, low: 8, full: 100, strikeOf: 8, inks: ARMS.map(a => hud.color(a.ink)), mags: ARMS.map(a => a.mag), ammo: ARMS.map(a => a.mag), carried: rack.carried, next: 0, shot: 9, hint: false }, frames = [], badges = {}; let hiding = false;
+const spot = new THREE.Vector4(), display = { people: [], contacts: world.contacts, incoming: world.incoming, gifts: drops.marks, gifted: drops.on, lasts: drops.KINDS, gift: false, reach: 9, arm: 0, mag: 30, low: 8, full: 100, strikeOf: 8, vest: -1, inks: ARMS.map(a => hud.color(a.ink)), mags: ARMS.map(a => a.mag), ammo: ARMS.map(a => a.mag), carried: rack.carried, next: 0, shot: 9, hint: false }, frames = [], badges = {}; let hiding = false;
 function overlay(now, t) {      // t: the room's own time
   const W = view.size.w, H = view.size.h, list = display.people; list.length = 0; hiding = false; const sonar = battle.state.phase === 'play' ? battle.state.sonar : null; world.survey(t, sonar, walls.DEEP); drops.survey(); display.gift = !!drops.aimed(ahead.set(0, 0, -1).applyQuaternion(view.look)); for (const k of ['twice', 'hot']) { const on = drops.on[k] > 0; if (on !== badges[k]) { badges[k] = on; $(k).classList.toggle('on', on); } }
   for (const p of eyes.people) {
