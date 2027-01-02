@@ -217,7 +217,7 @@ export class Zombie extends Foe {
   shaken(k) { if (this.limp) this.doll.shake(.5 + .5 * k); }
   // A blast close by, or somebody thrown against it: it reels, and falls on its hands when that was hard enough. way: length 1; k: how fast, in the game's metres a second
   push(way, k) {
-    if (this.outside || !UPRIGHT[this.now?.c.name] && !this.low) return; const v = k / ground.unit * (this.strong ? HEAVY * .6 : 1), a = Math.sin(this.turn), c = Math.cos(this.turn); this.vx += way.x * v * .7; this.vz += way.z * v * .7; this.kickV.x += (a * way.x + c * way.z) * v * 5; this.kickV.z -= (c * way.x - a * way.z) * v * 4; this.slow = 1; if (v > DOWN && !this.strong && !this.low && (this.act === 'walk' || this.act === 'swipe')) { this.hot = false; this.knocked = true; this.act = 'fall'; this.t = 0; this.stride = .55; this.play('down', { fade: .14, speed: 2.3, at: .15 }); }
+    if (this.outside || !UPRIGHT[this.now?.c.name] && !this.low) return; const v = k / ground.unit * (this.strong ? HEAVY * .6 : 1), a = Math.sin(this.turn), c = Math.cos(this.turn); this.vx += way.x * v * .7; this.vz += way.z * v * .7; this.kickV.x += (a * way.x + c * way.z) * v * 5; this.kickV.z -= (c * way.x - a * way.z) * v * 4; this.slow = 1; if (v > DOWN && this.kind === 'zombie' && !this.strong && !this.low && (this.act === 'walk' || this.act === 'swipe')) { this.hot = false; this.knocked = true; this.act = 'fall'; this.t = 0; this.stride = .55; this.play('down', { fade: .14, speed: 2.3, at: .15 }); }
   }
 
   // ---- what it does
@@ -315,6 +315,9 @@ export function send(gate, o = {}) {
 export function step(dt, t, events) {
   if (!looks.length) return; tell = events; clock += dt; for (const z of all) { const k = z.alive ? cold.tempo(z, dt) : 1; if (k) z.live(dt * k, t - z.lag); else z.draw(0); }
   for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) { const a = all[i], b = all[j]; if (!a.alive || !b.alive || a.act === 'climb' || b.act === 'climb' || a.outside || b.outside) continue; const x = b.x - a.x, z = b.z - a.z, l = Math.hypot(x, z), R_ = .52; if (l > R_ || l < 1e-3) continue; const k = (R_ - l) / l * Math.min(1, dt * 6) * .5, i_ = a.iced > 0 ? 0 : b.iced > 0 ? 2 : 1, j_ = b.iced > 0 ? 0 : a.iced > 0 ? 2 : 1; a.x -= x * k * i_; a.z -= z * k * i_; b.x += x * k * j_; b.z += z * k * j_; }      // they don't stand in each other
+  for (const z of all) {      // one that is thrown takes those along that it runs into
+    if (!z.limp || z.outside || z.doll.asleep) continue; const { v, met } = z.doll, go = Math.hypot(v[0], v[2]); if (go < 1.5) continue;
+    for (const o of all) if (o.alive && !o.outside && o.act !== 'climb' && !met.has(o) && !(o.iced > 0) && Math.hypot(o.x - z.x, o.z - z.z) < .55 && (o.x - z.x) * v[0] + (o.z - z.z) * v[2] > 0) { met.add(o); o.push(p.set(v[0] / go, 0, v[2] / go), go * .85 * ground.unit); for (let j = 0; j < v.length; j++) if (j % 3 !== 1) v[j] *= .55; tell.thud?.(o.pos, o); break; } }
   for (const z of all) {      // nor right in the player's face, nor, when only the room in front is played in, beside or behind the player
     if (!z.alive || z.outside || z.act === 'climb') continue; let l = z.far || .01; if (l < CLOSE) { const k = 1 + (CLOSE / l - 1) * Math.min(1, dt * 5); z.x *= k; z.z *= k; l *= k; }
     if (arc() < 9 && l < 2.2) { const a = Math.atan2(z.x, -z.z), off = wrap(a - field.front), most = arc() - .3 / l; if (Math.abs(off) > most) { const to = a - (off - Math.sign(off) * most) * Math.min(1, dt * 4); z.x = Math.sin(to) * l; z.z = -Math.cos(to) * l; } }

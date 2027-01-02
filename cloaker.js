@@ -94,6 +94,8 @@ export class Cloaker extends Zombie {
   struck(at, dir, quiet) {      // sparks off the armour, and a crackle where it was out of sight
     const U = ground.unit; this.stir = 1; if (!quiet) flare({ pos: at, size: .15 * U, kind: 1, life: .07, turn: rand(0, 3), color: [3.4, 2.4, 1.4] }); const n = quiet ? 3 : 9; for (let i = 0; i < n; i++) spark({ pos: at, v: V(rand(-1, 1), rand(-.3, 1.2), rand(-1, 1)).multiplyScalar(U * rand(.4, 1.1)).addScaledVector(dir ?? p.copy(at).normalize(), -.5 * U), life: rand(.15, .45), fall: 4 * U / 2.6, drag: .8, long: .016, wide: rand(.002, .005) * U, color: this.cloak > .3 && i % 2 ? [.9, 2.8, 3.8] : [5.2, 2.5, .7] });
   }
+  // A blast close by: that shows where it is, and throws it off.
+  push(way, k) { this.shown = Math.max(this.shown, RULES.hit * (this.strong ? .5 : 1)); this.stir = 1; super.push(way, k * .7); if (!this.strong && k > 1.4 * ground.unit && ['walk', 'poise', 'wind'].includes(this.act)) { this.act = 'reel'; this.t = 0; this.hot = false; this.play('ready', { fade: .1 }); } }
   lose() {}      // nothing comes off
   hurt(damage, at, where) {
     if (!this.alive) return false; const act = this.act, mark = this.strong && this.called < RULES.calls.length ? this.full * RULES.calls[this.called] : 0; if (mark) damage = Math.min(damage, Math.max(0, this.hp - mark)); if (super.hurt(damage, at, where)) return true; this.jaw = 0; this.shown = Math.max(this.shown, RULES.hit * (this.strong ? .5 : 1)); this.stir = 1;

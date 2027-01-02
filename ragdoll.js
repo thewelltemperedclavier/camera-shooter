@@ -3,15 +3,17 @@
 // `pose` turns the points back into the turns of the bones, for zombies.js. Real metres and seconds: x to the right, y up from the floor it
 // stood on, z behind the player.
 import { FALLS, body, among, unit } from './bodies.js';
-import { thing, wall, STEP, HALF } from './floor.js';
+import * as THREE from './vendor/three.module.js';
+import { wall } from './floor.js';
+import { surface } from './shape.js';
 import { gates } from './gates.js';
 import { mul, turned, R, arc, about, stood, change, between } from './turns.js';
 
-const PI = Math.PI, rand = (a, b) => a + Math.random() * (b - a), smooth = v => { v = Math.min(1, Math.max(0, v)); return v * v * (3 - 2 * v); };
+const PI = Math.PI, way = new THREE.Vector3(), n = new THREE.Vector3(), rand = (a, b) => a + Math.random() * (b - a), smooth = v => { v = Math.min(1, Math.max(0, v)); return v * v * (3 - 2 * v); };
 
 // ---- Rules, easy to change
 const LEGS = [.55, .95], ARMS = [.3, .65], BACK = [.5, .8];      // for how long each of them still holds on to the way it was: the longer, the more it falls like a tree, the shorter, the more it drops where it stands
-const GRIP = .8, SCRAPE = .35, AIR = .25;                   // how well the floor holds on to it, and a wall, and how much the air slows it
+const SCRAPE = .35, AIR = .25;                              // how well a wall holds on to it, and how much the air slows it
 const NEAR = .58, FACE = .8;                                // how close to the player it comes, and how close to the phone
 const OUT = 1.6;                                            // how fast what is inside of something gets out of it
 const BENDS = 60;                                           // how hard a knee, the back and the neck resist being bent the wrong way, in metres a second, a second
@@ -24,6 +26,7 @@ const BONE = [0, 3, 4, 5, 8, 9, 10, 10, 16, 17, 18, 18, 12, 13, 14, 14, 20, 21, 
 const THICK = [.11, .125, .06, .095, .07, .05, .035, .022, .07, .05, .035, .022, .09, .06, .05, .03, .09, .06, .05, .03];
 const LIGHT = [.7, .7, 1, 1.1, 1, 1.6, 2.2, 3, 1, 1.6, 2.2, 3, .8, 1.2, 1.8, 3, .8, 1.2, 1.8, 3];
 const JOINT = [-1, -1, -1, -1, -1, 4, 5, 6, -1, 8, 9, 10, -1, 12, 13, 14, -1, 16, 17, 18];      // the one before it on the same arm or leg
+const HOLD = [.8, .8, .6, .35, .6, .15, .15, .15, .6, .15, .15, .15, .7, .3, .8, .8, .7, .3, .8, .8];      // how well the floor holds on to each: arms slide apart instead of propping it up
 const other = i => i < 4 ? i : i - 4 & 4 ? i - 4 : i + 4;
 
 // What holds two of them together: always as far apart as they are on the body at rest, or between two limits. how: 'rest', times that;
@@ -56,14 +59,14 @@ const TICK = 2 * PI / 256, edge = a => { const f = a / TICK - .5, i = Math.floor
 const probes = among([]), T = new Float32Array(4), F0 = new Float32Array(4), F1 = new Float32Array(4), q = new Float32Array(N * 3);
 export class Doll {
   p = new Float32Array(N * 3); o = new Float32Array(N * 3); v = new Float32Array(N * 3); d = new Float32Array(N * 3); w0 = new Float32Array(92); D = new Float32Array(92); low = new Float32Array(LINKS.length); high = new Float32Array(LINKS.length); was = new Float32Array(HOLDS.length); until = [0, 0, 0, 0];
-  on = new Float32Array(N); nx = new Float32Array(N); nz = new Float32Array(N); nd = new Float32Array(N); rub = new Float32Array(N); scrape = new Float32Array(N); side = new Int8Array(N); fx = new Float32Array(N); fz = new Float32Array(N); clear = new Uint8Array(N); gone = new Uint8Array(N); met = new Set();
+  on = new Float32Array(N); nx = new Float32Array(N); ny = new Float32Array(N); nz = new Float32Array(N); nd = new Float32Array(N); wx = new Float32Array(N); wz = new Float32Array(N); wd = new Float32Array(N); rub = new Float32Array(N); scrape = new Float32Array(N); side = new Int8Array(N); gone = new Uint8Array(N); met = new Set();
   // Three places where shots and blasts find it while it falls and lies there (bodies.js)
   parts = [[CHEST, .2], [HIPS, .19], [KNEE, .13]].map(([i, r]) => { const b = body({ made: 'flesh', i_: i, r_: r }); probes.push(b); return b; });
 
   // z: whose body it is. gate: the one it is at, if any. part: what was hit last; what is not hit holds on for longer
   start(z, gate, part = 'torso') {
     const { at, w, before, past, look, size_: S, lost } = z, m = this.look = built(look), s = Math.sin(z.turn), c = Math.cos(z.turn), s0 = Math.sin(past[3]), c0 = Math.cos(past[3]), dt = past[4] > 0 ? Math.max(past[4], 1 / 120) : 1e9, { p, v, d, side } = this;
-    Object.assign(this, { S, t: 0, still: 0, landed: 0, down: 0, asleep: false, calm: false, gate: null }); this.w0.set(w); this.met.clear(); const hold = part === 'head' ? .35 : part === 'blast' ? .5 : part === 'torso' ? .6 : 1, leg = rand(...LEGS) * hold; this.until = [part === 'legL' ? .05 : leg, part === 'legR' ? .05 : leg * rand(.7, 1.05), rand(...ARMS) * hold, rand(...BACK) * hold]; this.gone.fill(0); this.clear.fill(1); this.rub.fill(0);
+    Object.assign(this, { S, t: 0, still: 0, landed: 0, down: 0, asleep: false, calm: false, gate: null }); this.w0.set(w); this.met.clear(); const hold = part === 'head' ? .35 : part === 'blast' ? .5 : part === 'torso' ? .6 : 1, leg = rand(...LEGS) * hold; this.until = [part === 'legL' ? .05 : leg, part === 'legR' ? .05 : leg * rand(.7, 1.05), rand(...ARMS) * hold, rand(...BACK) * hold]; this.gone.fill(0); this.rub.fill(0); this.wd.fill(-99);
     if (lost.head) this.gone[HEAD] = 1; for (const [k, i] of [['armL', HAND], ['armR', HAND + 4], ['legL', FOOT], ['legR', FOOT + 4]]) if (lost[k]) this.gone[i] = this.gone[i + 1] = 1;
     for (let i = 0, j = 0; i < N; i++, j += 3) {
       const b = BONE[i] * 3; turned(w, BONE[i] * 4, m.off[j], m.off[j + 1], m.off[j + 2]); const x = d[j] = at[b] + R[0], y = d[j + 1] = at[b + 1] + R[1], k = d[j + 2] = at[b + 2] + R[2], X = before[b] + R[0], Y = before[b + 1] + R[1], K = before[b + 2] + R[2];
@@ -90,49 +93,54 @@ export class Doll {
   shake(time) { this.shakes = time; this.twitch = 0; this.until[2] += time; this.until[3] += time; }
   // floor: how high the floor it lies on is, in the game's metres
   step(dt, floor) {
-    const U = unit(); if (this.shakes > 0) { this.shakes -= dt; if ((this.twitch -= dt) < 0) { this.twitch = rand(.03, .08); const k = Math.min(1, this.shakes * 2.5) * 1.5; for (const i of [CHEST, HEAD, HAND, HAND + 4, KNEE, KNEE + 4]) for (let j = i * 3; j < i * 3 + 3; j++) this.v[j] += rand(-1, 1) * k * LIGHT[i]; this.wakes(); } } for (const b of this.parts) if (b.v.lengthSq() > 1e-6) { const j = b.i_ * 3, { p } = this, l = b.v.length(); this.push(p[j], p[j + 1], p[j + 2], b.v.x / l, b.v.y / l * .7, b.v.z / l, Math.min(6, l / U * .6)); b.v.set(0, 0, 0); }
+    const U = unit(); this.base = floor / U; if (this.shakes > 0) { this.shakes -= dt; if ((this.twitch -= dt) < 0) { this.twitch = rand(.03, .08); const k = Math.min(1, this.shakes * 2.5) * 1.5; for (const i of [CHEST, HEAD, HAND, HAND + 4, KNEE, KNEE + 4]) for (let j = i * 3; j < i * 3 + 3; j++) this.v[j] += rand(-1, 1) * k * LIGHT[i]; this.wakes(); } } for (const b of this.parts) if (b.v.lengthSq() > 1e-6) { const j = b.i_ * 3, { p } = this, l = b.v.length(); this.push(p[j], p[j + 1], p[j + 2], b.v.x / l, b.v.y / l * .7, b.v.z / l, Math.min(6, l / U * .6)); b.v.set(0, 0, 0); }
     if (!this.asleep) for (let left = Math.min(dt, .1); left > 1e-5; left -= .0171) this.move(Math.min(left, .0171)); for (const b of this.parts) { const j = b.i_ * 3; b.p.set(this.p[j] * U, floor + this.p[j + 1] * U, this.p[j + 2] * U); }
   }
   // What is round it is looked up once, and then it moves in small steps: that keeps the bones together without giving them a push.
   move(dt) {
-    const { p, o, v, nx, nz, rub, scrape } = this, h = dt / STEPS; this.t += dt; this.down = this.landed ? this.down + dt : 0; const air = Math.exp(-h * (AIR + Math.min(7, Math.max(0, this.down - .15) * CALMS))), held = Math.exp(-h * 4); this.feel(dt); this.slump(dt); let most = 0;
+    const { p, o, v, rub, scrape } = this, h = dt / STEPS; this.t += dt; this.down = this.landed ? this.down + dt : 0; const air = Math.exp(-h * (AIR + Math.min(7, Math.max(0, this.down - .15) * CALMS))), held = Math.exp(-h * 4); this.feel(dt); this.slump(dt); let most = 0;
     for (let n = 0; n < STEPS; n++) {
       for (let j = 0; j < N * 3; j += 3) { v[j + 1] -= FALLS * h; for (let k = j; k < j + 3; k++) { o[k] = p[k]; p[k] += (v[k] *= air) * h; } } rub.fill(0); scrape.fill(0); this.holds(h); this.meets(h);
       for (let i = 0, j = 0; i < N; i++, j += 3) {
         let x = p[j] - o[j], y = p[j + 1] - o[j + 1], z = p[j + 2] - o[j + 2];
-        if (rub[i] > 0) { if (i < 4 && -v[j + 1] > .7) this.landed = Math.max(this.landed, -v[j + 1]); const l = Math.hypot(x, z), k = l > 1e-7 ? Math.max(0, 1 - GRIP * rub[i] / l) : 0; x *= k; z *= k; }
+        if (rub[i] > 0) { if (i < 4 && -v[j + 1] > .7) this.landed = Math.max(this.landed, -v[j + 1]); const l = Math.hypot(x, z), k = l > 1e-7 ? Math.max(0, 1 - HOLD[i] * (this.down > .2 ? .7 : 1) * rub[i] / l) : 0; x *= k; z *= k; }
         if (scrape[i] > 0) { const l = Math.hypot(x, y, z), k = l > 1e-7 ? Math.max(0, 1 - SCRAPE * scrape[i] / l) : 0; x *= k; y *= k; z *= k; }
-        p[j] = o[j] + x; p[j + 1] = o[j + 1] + y; p[j + 2] = o[j + 2] + z; v[j] = x / h; v[j + 1] = y / h; v[j + 2] = z / h; if (rub[i] > 0) { if (v[j + 1] > 0) v[j + 1] *= .2; v[j] *= held; v[j + 2] *= held; } if (scrape[i] > 0) { const away = v[j] * nx[i] + v[j + 2] * nz[i]; if (away > 0) { v[j] -= nx[i] * away * .85; v[j + 2] -= nz[i] * away * .85; } }
+        p[j] = o[j] + x; p[j + 1] = o[j + 1] + y; p[j + 2] = o[j + 2] + z; v[j] = x / h; v[j + 1] = y / h; v[j + 2] = z / h; if (v[j + 1] > 0 && this.down > .6) v[j + 1] *= .85; if (rub[i] > 0) { if (v[j + 1] > 0) v[j + 1] *= .2; v[j] *= held; v[j + 2] *= held; }
         const l = Math.hypot(v[j], v[j + 1], v[j + 2]); if (l > TOP) { const k = TOP / l; v[j] *= k; v[j + 1] *= k; v[j + 2] *= k; } if (n === STEPS - 1 && !this.gone[i] && i % 4 !== 3 && l > most) most = l; } }
     this.calm = this.landed > 0 && most < .5; this.still = most < SLOW ? this.still + dt : 0; if (this.still > .2 || this.t > LAST) { this.asleep = true; v.fill(0); }
   }
   // Nobody stays sitting there: a back that is still upright sinks over, away from the player.
   slump(dt) {
-    const { p, v, on, S } = this, C = CHEST * 3, up_ = p[1] - Math.max(0, on[0]); if (this.t < .3) return;
+    const { p, v, S } = this, C = CHEST * 3, up_ = p[1] - this.seat; if (this.t < .3 || this.down > 1.5) return;
     if (this.landed && up_ > .24 * S && up_ < .6 * S && p[C + 1] < p[1] + .1 * S) { const x = p[0] - p[C], z = p[2] - p[C + 2], m = Math.hypot(x, z) || 1, way = (p[HEAD * 3] - p[0]) * z - (p[HEAD * 3 + 2] - p[2]) * x + (this.S > 1 ? .01 : -.01) < 0 ? -1 : 1, k = 5 * dt * way; for (const i of [HIPS, LEG, LEG + 4, KNEE, KNEE + 4]) { v[i * 3] += z / m * k; v[i * 3 + 2] -= x / m * k; } }
-    if (up_ > .42 * S || on[0] > .2) return; const x = p[C] - p[0], y = p[C + 1] - p[1], z = p[C + 2] - p[2], up = y / (Math.hypot(x, y, z) || 1); if (up < .25) return;
-    const l = Math.hypot(p[0], p[2]) || 1, k = 4 * up * dt, at = this.nd[CHEST] > -98 ? CHEST : this.nd[0] > -98 ? 0 : -1; let X = p[0] / l + x * 2, Z = p[2] / l + z * 2; if (at >= 0) { const a = this.nx[at], b = this.nz[at], into = X * a + Z * b; if (into < 0) { X -= a * into; Z -= b * into; if (Math.hypot(X, Z) < .3) { const way = X * b - Z * a < 0 ? -1 : 1; X += b * way; Z -= a * way; } } } const m = Math.hypot(X, Z) || 1; for (const i of [CHEST, NECK, HEAD, ARM, ARM + 4]) { v[i * 3] += X / m * k; v[i * 3 + 2] += Z / m * k; }
+    if (up_ > .42 * S || this.seat > .2) return; const x = p[C] - p[0], y = p[C + 1] - p[1], z = p[C + 2] - p[2], up = y / (Math.hypot(x, y, z) || 1); if (up < .25) return;
+    const l = Math.hypot(p[0], p[2]) || 1, k = 4 * up * dt, at = this.wd[CHEST] > -98 ? CHEST : this.wd[0] > -98 ? 0 : -1; const k0 = Math.max(0, up - .8) * 3; let X = p[0] / l * k0 + x * 4, Z = p[2] / l * k0 + z * 4; if (at >= 0) { const a = this.wx[at], b = this.wz[at], into = X * a + Z * b; if (into < 0) { X -= a * into; Z -= b * into; if (Math.hypot(X, Z) < .3) { const way = X * b - Z * a < 0 ? -1 : 1; X += b * way; Z -= a * way; } } } const m = Math.hypot(X, Z) || 1; for (const i of [CHEST, NECK, HEAD, ARM, ARM + 4]) { v[i * 3] += X / m * k; v[i * 3 + 2] += Z / m * k; }
   }
-  // What is round each point: how high it is held up, and one upright side it can't get past.
+  // What is round each point: the floor, the surface that is seen right behind it, which is what the picture is drawn with, and an upright one:
+  // the wall, the player, or the side of a window. What is well behind a surface is out of sight there and goes on falling.
   feel(dt) {
-    const { p, v, on, nx, nz, nd, fx, fz, side, clear, S } = this; let g = null, near = 2.6; for (const a of gates) { const l = Math.hypot(a.x - p[0], a.z - p[2]); if (l < near) { near = l; g = a; } } this.gate = g;
+    const { p, v, on, nx, ny, nz, nd, wx, wz, wd, side, S, base } = this, U = unit(); let g = null, near = 2.6; for (const a of gates) { const l = Math.hypot(a.x - p[0], a.z - p[2]); if (l < near) { near = l; g = a; } } this.gate = g; this.seat = 0;
     for (let i = 0, j = 0; i < N; i++, j += 3) {
-      on[i] = 0; nd[i] = -99; if (this.gone[i]) { on[i] = -9; continue; } const r = THICK[i] * S, X = p[j], Z = p[j + 2], x = X + v[j] * dt, y = p[j + 1] + v[j + 1] * dt, z = Z + v[j + 2] * dt, l = Math.hypot(x, z) || .01; let through = false;
+      on[i] = 0; nd[i] = wd[i] = -99; if (this.gone[i]) { on[i] = -9; continue; } const r = THICK[i] * S, x = p[j] + v[j] * dt, y = p[j + 1] + v[j + 1] * dt, z = p[j + 2] + v[j + 2] * dt, l = Math.hypot(x, z) || .01; let through = false;
       if (g) {      // a window or a hole: a body can hang over its sill, and fall out through it
         const u = (x - g.x) * g.nx + (z - g.z) * g.nz, s = (x - g.x) * g.sx + (z - g.z) * g.sz; through = g.open && Math.abs(s) < g.wide && y > g.sill - .08 && y < g.sill + g.tall * 2;
-        if (through) { if (Math.abs(u) > .04) side[i] = u > 0 ? 1 : -1; if (Math.abs(u) < .15) on[i] = Math.max(0, g.sill); } else if (u * side[i] < r && Math.abs(s) < g.wide + 1.5) { nx[i] = g.nx * side[i]; nz[i] = g.nz * side[i]; nd[i] = nx[i] * g.x + nz[i] * g.z + r * .7; } } if (side[i] < 0) continue;
-      const h = thing(x, z), h0 = thing(X, Z), a = JOINT[i]; if (a >= 0 && this.far(i, a) > this.look.bones[i] * S * 1.12) clear[i] = 0; if (h0 < .06 || p[j + 1] > h0 - .12) { fx[i] = X; fz[i] = Z; } if (!(h > .06 && y < h - .12)) clear[i] = 1; else if (this.t < .02) clear[i] = 0;      // it began inside of something: let it out
-      if (clear[i] && h > .06 && y < h + r) {      // on top of something, or against its side
-        if (p[j + 1] > h - .1 || y > h - .12) on[i] = Math.max(on[i], this.down > .5 ? Math.min(h, p[j + 1] - r) : h); else { const a = Math.floor((X + HALF) / STEP), b = Math.floor((x + HALF) / STEP), c = Math.floor((Z + HALF) / STEP), e = Math.floor((z + HALF) / STEP), acrossX = a !== b && thing(x, Z) > y, acrossZ = c !== e && (!acrossX || thing(X, z) > y); if (acrossX) { nx[i] = b > a ? -1 : 1; nz[i] = 0; nd[i] = nx[i] * (Math.max(a, b) * STEP - HALF) + .02; } else if (acrossZ) { nx[i] = 0; nz[i] = e > c ? -1 : 1; nd[i] = nz[i] * (Math.max(c, e) * STEP - HALF) + .02; } else { const u = fx[i] - X, w = fz[i] - Z, m = Math.hypot(u, w); if (m > .004) { nx[i] = u / m; nz[i] = w / m; nd[i] = nx[i] * fx[i] + nz[i] * fz[i]; } } } }
-      if (nd[i] < -98 && !through) { const a = Math.atan2(x, -z), D = edge(a); if (D > .5 && l > D - r - .3) { const A = edge(a - .09), B = edge(a + .09), ax = Math.sin(a - .09) * A, az = -Math.cos(a - .09) * A, bx = Math.sin(a + .09) * B, bz = -Math.cos(a + .09) * B, wx = x / l, wz = z / l; let n = -(bz - az), m = bx - ax; const k = Math.hypot(n, m) || 1; n /= k; m /= k; if (n * wx + m * wz > 0) { n = -n; m = -m; } if (n * wx + m * wz > -.5) { n = -wx; m = -wz; } nx[i] = n; nz[i] = m; nd[i] = n * wx * D + m * wz * D + r; } }
-      const close = y > .8 ? FACE : NEAR; if (l < close) { nx[i] = x / l; nz[i] = z / l; nd[i] = close; }
+        if (through) { if (Math.abs(u) > .04) side[i] = u > 0 ? 1 : -1; if (Math.abs(u) < .15) on[i] = Math.max(0, g.sill); } else if (u * side[i] < r && Math.abs(s) < g.wide + 1.5) { wx[i] = g.nx * side[i]; wz[i] = g.nz * side[i]; wd[i] = wx[i] * g.x + wz[i] * g.z + r * .7; } } if (side[i] < 0) continue;
+      // what is pulled hard enough gets over things, or through them
+      const a = JOINT[i], Y = y + base, L = Math.hypot(l, Y), far = surface(way.set(x / L, Y / L, z / L), n) / U, faces = n.dot(way), off = (L - far) * faces, deep = Math.max(.1, r * 1.8) + Math.hypot(v[j], v[j + 1], v[j + 2]) * dt * 1.4;
+      if (!through && off < r * 2 && off > -deep && !(a >= 0 && this.far(i, a) > this.look.bones[i] * S * 1.12)) {
+        nx[i] = n.x; ny[i] = n.y; nz[i] = n.z; nd[i] = far * faces - n.y * base + r * .8; if (n.y > .75 && Math.abs(far * way.y - base) < .25) on[i] = Math.min(on[i], far * way.y - base);
+        else { way.set(x, Y, z).addScaledVector(n, -off); const there = way.length(); if (surface(way.divideScalar(there), n) / U > there * 1.05 + .03) nd[i] = -99; else if (i === 0 && ny[i] > .6) this.seat = Math.max(0, p[1] - off - r); } }      // past the edge of a table there is no table any more
+      if (wd[i] < -98 && !through && !(nd[i] > -98 && Math.abs(ny[i]) < .5)) { const a = Math.atan2(x, -z), D = edge(a); if (D > .5 && l > D - r - .3) { const A = edge(a - .09), B = edge(a + .09), ax = Math.sin(a - .09) * A, az = -Math.cos(a - .09) * A, bx = Math.sin(a + .09) * B, bz = -Math.cos(a + .09) * B, tx = x / l, tz = z / l; let n = -(bz - az), m = bx - ax; const k = Math.hypot(n, m) || 1; n /= k; m /= k; if (n * tx + m * tz > 0) { n = -n; m = -m; } if (n * tx + m * tz > -.5) { n = -tx; m = -tz; } wx[i] = n; wz[i] = m; wd[i] = n * tx * D + m * tz * D + r; } }
+      const close = y > .8 ? FACE : NEAR; if (l < close) { wx[i] = x / l; wz[i] = z / l; wd[i] = close; }
     }
   }
   // Stops what runs into something, and eases out what is already inside of it: that moves it, but never throws it.
   meets(h) {
-    const { p, o, on, nx, nz, nd, rub, scrape, S } = this; for (let i = 0, j = 0; i < N; i++, j += 3) {
-      const up = on[i] + THICK[i] * S - p[j + 1]; if (up > 0) { const into = Math.max(0, o[j + 1] - p[j + 1]), k = Math.min(up, into + OUT * h); p[j + 1] += k; o[j + 1] += Math.max(0, k - into); rub[i] += k; } if (nd[i] < -98) continue;
-      const off = nd[i] - nx[i] * p[j] - nz[i] * p[j + 2]; if (off > 0) { const into = Math.max(0, (o[j] - p[j]) * nx[i] + (o[j + 2] - p[j + 2]) * nz[i]), k = Math.min(off, into + OUT * h), more = Math.max(0, k - into); p[j] += nx[i] * k; p[j + 2] += nz[i] * k; o[j] += nx[i] * more; o[j + 2] += nz[i] * more; scrape[i] += k; } }
+    const { on, nx, ny, nz, nd, wx, wz, wd, S } = this; for (let i = 0; i < N; i++) { const low = on[i] + THICK[i] * S; if (this.p[i * 3 + 1] < low) this.stops(i, 0, 1, 0, low, h); if (nd[i] > -98) this.stops(i, nx[i], ny[i], nz[i], nd[i], h); if (wd[i] > -98) this.stops(i, wx[i], 0, wz[i], wd[i], h); }
+  }
+  stops(i, a, b, c, d, h) {
+    const { p, o } = this, j = i * 3, off = d - a * p[j] - b * p[j + 1] - c * p[j + 2]; if (off <= 0) return; const into = Math.max(0, (o[j] - p[j]) * a + (o[j + 1] - p[j + 1]) * b + (o[j + 2] - p[j + 2]) * c), most = into + (b > .5 && this.down > .5 ? .25 : 1) * OUT * h, k = Math.min(off, most), more = Math.max(0, k - into);
+    p[j] += a * k; p[j + 1] += b * k; p[j + 2] += c * k; o[j] += a * more; o[j + 1] += b * more; o[j + 2] += c * more; (b > .5 ? this.rub : this.scrape)[i] += k;
   }
   holds(h) {
     const { p, low, high, was, until, t, S } = this, left = this.look.left; for (let i = 0; i < LINKS.length; i++) { const { a, b } = LINKS[i], A = a * 3, B = b * 3, x = p[B] - p[A], y = p[B + 1] - p[A + 1], z = p[B + 2] - p[A + 2], l2 = x * x + y * y + z * z, want = l2 < low[i] * low[i] ? low[i] : l2 > high[i] * high[i] ? high[i] : 0; if (want) pull(p, A, B, x, y, z, l2, want, 1, LIGHT[a], LIGHT[b]); }
