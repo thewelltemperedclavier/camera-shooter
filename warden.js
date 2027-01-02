@@ -25,6 +25,7 @@ export const RULES = {
   tears: .38,                  // in the pull of a black hole: seconds from one piece to the next
   quicker: .06,                // how much faster it gets with every piece it loses
   legs: 105,                   // how much a leg takes before it comes off
+  warm: .075,                  // how much less cold gets to it for every piece that is on
   roars: 1.25,                 // without its vest: how long it stands there and roars before it runs
 };
 GAITS.march = { clip: 'shamble', speed: .43, arms: .15, quick: .85 }; GAITS.rage = { clip: 'run', speed: 1.3, arms: .3, quick: 1.5 };
@@ -53,6 +54,7 @@ export class Warden extends Zombie {
     for (const o of this.plates) { const { on, half } = own.pieces[o.n - 23]; o.bone = B[on.replace('.', '')]; o.c.fromArray(own.rest, o.n * 3); o.half.fromArray(half); }
   }
   pick() { return own; }
+  get keepsWarm() { return 1 - RULES.warm * this.plates.reduce((n, o) => n + o.on, 0); }
   start(o) {
     super.start({ gait: 'march', ...o }); this.name = 'Warden'; this.u.uTint.value.setScalar(rand(.95, 1.08)); for (const o of this.plates) { o.on = true; o.loose = o.awake = false; o.hp = this.full * RULES.takes[o.name]; } this.thick = [...THICK]; this.limb.legL = this.limb.legR = RULES.legs;
     return Object.assign(this, { stoop: rand(.04, .1), bend: 0, bendTo: 0, tilt: rand(-.08, .08), lean: .06, off_: 0, pace0: this.pace, tear: 0, angry: false, roared: false });

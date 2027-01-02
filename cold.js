@@ -77,9 +77,9 @@ export function tempo(f, dt) {
 const mist = (f, alpha, wide = .5) => { f.point(a); puff(a, f.size * rand(.6, 1) * wide, { v: V(rand(-.1, .1), -.25, rand(-.1, .1)), lift: -.3, life: rand(.7, 1.3), alpha, tint: frosty(.85), from: .5 }); };
 function crackle(f) { f.point(a); f.point(b); const l = a.distanceTo(b); if (l > f.size * .12) arc(a, b, { life: .11, wide: [l * .35, l * .35], power: .55 }); if (Math.random() < .4) spark({ pos: a, v: V(rand(-1, 1), rand(-.2, 1.4), rand(-1, 1)).multiplyScalar(f.size * 2), life: rand(.15, .4), fall: 5, color: [3.4, 3.6, 8], wide: .007 }); }
 export function shock(f, share = 1) { if (!f.alive || f.iced > 0) return; f.numb = Math.max(f.numb, RULES.jerk * (f.strong ? .4 : 1) * share); f.spit = 0; f.chill.value.y = 1; f.jolt?.(share); }
-// Makes it colder. Something small freezes faster. Returns true when that freezes it solid.
+// Makes it colder. Something small freezes faster, something in armor (keepsWarm, 0 to 1) more slowly. Returns true when that freezes it solid.
 export function chill(f, much) {
-  if (!f.alive || f.doomed || f.iced > 0) return false; f.cold = Math.min(1, f.cold + much * (f.strong ? .4 : clamp(140 / f.full, .6, 2.2))); for (let i = 0; i < 2; i++) mist(f, .4);
+  if (!f.alive || f.doomed || f.iced > 0) return false; f.cold = Math.min(1, f.cold + much * (f.strong ? .4 : clamp(140 / f.full, .6, 2.2)) * (f.keepsWarm ?? 1)); for (let i = 0; i < 2; i++) mist(f, .4);
   if (f.cold < 1 || f.strong) return false; f.iced = RULES.solid * rand(.9, 1.15); f.hang = .22; f.fell = 0; f.hot = false; f.numb = 0; f.chill.value.y = 0; grow(f); for (let i = 0; i < 4; i++) mist(f, .45, .8); flare({ pos: f.pos, size: f.size * .25, grow: 5, kind: 2, life: .3, color: [.5, .95, 1.3] }); tell.froze?.(f.pos); return true;
 }
 function thaw(f) { f.iced = 0; f.cold = .5; letGo(f, .5); tell.thawed?.(f.pos); }
