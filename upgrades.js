@@ -19,7 +19,7 @@ export const LIST = [
   { id: 'suit', for: 'you', name: 'Blast suit', has: [1, .75, .55, .35], says: v => `${pct(1 - v)} less harm from blasts, fire and acid` },
   { id: 'wingman', for: 'gear', name: 'Wingman', has: [0, 1, 2, 3], says: v => ['', 'A small drone fights beside you', 'Your drone shoots faster', 'Your drone hits much harder'][v], prices: [800, 1200, 1600] },      // what each step is worth is in wingman.js
   { id: 'bounty', for: 'gear', name: 'Bounty', has: [1, 1.1, 1.2, 1.35], says: v => `${pct(v - 1)} more coins` },
-  { id: 'scavenge', for: 'gear', name: 'Scavenger', has: [0, 1, 2, 3], says: v => `${v} more zombie gift${v > 1 ? 's' : ''} each round` },
+  { id: 'scavenge', for: 'gear', name: 'Scavenger', has: [0, 1, 2, 3], says: v => `Zombies drop ${v}\u00a0more gift${v > 1 ? 's' : ''} a\u00a0round` },
 ];
 // What can be bought for each gun, once. What it does is in arms.js.
 export const SPECIALS = ARMS.map((a, i) => ({ id: 'gun-' + a.id, for: 'guns', gun: i, name: a.special.name, has: [false, true], prices: [1000], says: () => a.special.says }));

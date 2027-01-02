@@ -1,4 +1,4 @@
-// The nine guns, and what each one does. Easy to change. The player carries six of them (see kit.js). A gun is known by its place in this list, so new
+// The nine guns, and what each one does. Easy to change. The player carries six of them (see rack.js). A gun is known by its place in this list, so new
 // ones go at the end.
 // mag: shots before a reload. low: when the display starts to warn. gap: ms between two shots. reload: ms.
 // body, head: damage of one shot (one pellet of the shotgun). zoom: how much nearer things look while aiming.
