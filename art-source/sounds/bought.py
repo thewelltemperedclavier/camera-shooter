@@ -39,14 +39,17 @@ def charged():      # it is full again: the whine of a flash that fills, and a r
     put(m,norm(rec(ME+'latch-heavy.flac',0,.3,1.05)),.395,0); put(m,crack(g,.004,900),.40,-2); put(m,im('Metal_light',2,0,.12,.8),.40,-6); return ends(tilt(wet(m,small,-13)[:n],[-22,-13,-7,-4.5,-4.5,-8,-14],head=.6,k=.5),.004,.2)
 def hums(sec=2.5):      # goes round: the wingman's four small fans, lighter and smoother than those that come for the player
     return lp(hp(rotors(sec,154,91,spread=.035,wobble=.011,whine=.4,wash=.5,tone=.95),260,2),7500,1)
-def joins():      # it swings in over the player's shoulder, and says hello
-    sec=1.15; n=int(sec*R); t=tm(n); m=np.zeros((n,2)); x=hums(2.5); near=np.exp(-((t-.42)/.26)**2); q=np.cumsum(1.22-.34/(1+np.exp(-(t-.42)/.07))); i=q.astype(int)%len(x); put(m,shape(norm(x[i]),near),0,-2); put(m,shape(norm(bp(noise(n,g_(9990),True),300,3800)),near**2),0,-10)
-    for at,f0,f1,l,v in ((.50,1150,1560,.075,-8),(.60,1560,2080,.11,-7)): k=int(l*R); u=np.linspace(0,1,k); ph=2*np.pi*np.cumsum(f0+(f1-f0)*np.minimum(1,u*2.2))/R; put(m,ends(wide(np.sin(ph+.7*np.sin(ph*2)*np.exp(-u*3))+.16*np.sin(3*ph)),.003,.04),at,v)
-    return ends(wet(m,small,-13)[:n],.01,.3)
+def joins(d=None):      # it swings in past the player's shoulder, and says hello: two short beeps
+    d=PICK['joins'][0] if d is None else d; sec=1.25; n=int(sec*R); t=tm(n); g=g_(9990+d); w=lambda a,b: g.uniform(a,b); m=np.zeros((n,2)); x=hp(hums(2.5),w(260,620),2); mid=w(.36,.46); side=w(.20,.30)
+    near=.22*np.minimum(1,t/.1)+np.exp(-((t-mid)/side)**2); q=np.cumsum(w(1.15,1.35)-w(.14,.3)/(1+np.exp(-(t-mid)/w(.05,.1)))); i=q.astype(int)%len(x); put(m,shape(norm(x[i]),near),0,w(-9,-3)); put(m,shape(norm(bp(noise(n,g,True),w(500,900),w(5000,9000))),np.exp(-((t-mid)/(side*.7))**2)),0,w(-10,-3))
+    a=mid+w(.16,.24); f=w(1250,1750); step=(1.335,1.5,1.26)[d%3]; l=w(.07,.10)
+    for j,(at,high) in enumerate(((a,1.),(a+l+.035,step))+(((a+2*l+.07,step*step),) if d%2 else ())):
+        k=int((l if j<1 else l*1.5)*R); u=np.linspace(0,1,k); ph=2*np.pi*f*high*np.arange(k)/R; put(m,ends(wide(lp(np.sign(np.sin(ph))*.35+np.sin(ph)+.3*np.sin(2*ph),7000)),.002,.03)*(1-.5*u)[:,None],at,w(-7,-2))
+    return ends(wet(m,small,w(-16,-11))[:n],.01,.3)
 def helps(i,d=None):      # one of its shots: light and quick
     d=PICK['helps'][i] if d is None else d; sec=.34; n=int(sec*R); t=tm(n); g=g_(9995+d); w=lambda a,b: g.uniform(a,b); m=np.zeros((n,2)); ph=2*np.pi*np.cumsum(w(300,560)+w(1600,3600)*np.exp(-t/w(.010,.03)))/R; put(m,wide(norm(sat(np.sin(ph+w(.5,2.6)*np.sin(ph*w(.4,.6))*np.exp(-t/.03)),2.2))*np.exp(-t/w(.025,.05))),0,w(-9,-1)); put(m,crack(g,w(.0025,.006),900),0,0); put(m,push(.12,w(190,260),w(70,100),.016,.03),0,w(-5,0)); put(m,shape(norm(bp(noise(n,g,True),700,7500)),np.exp(-t/w(.03,.07))),0,w(-8,-1))
     put(m,im('Plate_light',d,0,.12,w(.9,1.4)),0,w(-12,-5)); return ends(tilt(wet(m,small,-13)[:n],[-22,-10,-6.5,-4.5,-5.5,-9,-16],head=.2,k=.5),.0003,.14)
-PICK=dict(ignites=[31,23,15],cracks=[14,10,38],pings=[15,58,45],helps=[38,5,17],vest=[22])      # which of the many that were tried is used: those a sound recognizer heard best as what they are
+PICK=dict(joins=[8],ignites=[31,23,15],cracks=[14,10,38],pings=[15,58,45],helps=[38,5,17],vest=[22])      # which of the many that were tried is used: those a sound recognizer heard best as what they are
 MONOC=['burns','charged','hums','joins']+[f'{k}{i}' for k in ('ignites','cracks','pings','helps') for i in range(3)]
 def all_bought():
     out('slowin',sinks(),-12); out('slowout',rises(),-14); out('heart',heart(),-15); out('burns',burns(),-15); out('vest0',vest(),-8); out('charged',charged(),-15); out('hums',hums(),-17); out('joins',joins(),-14)
