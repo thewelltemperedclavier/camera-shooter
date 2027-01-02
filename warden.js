@@ -39,7 +39,7 @@ const RIOT = { ...LOOK, id: 9, pars: LOOK.pars + '\nuniform float uShot; float t
   tape_ = smoothstep(.62, .95, diffuseColor.a);
   for (int i = 0; i < 5; i++) { if (i >= uWounds) break; vec4 o = uWound[i]; if (o.w > 0.) continue; float n = zn(vWall * 70.) - .5, d = distance(vWall, o.xyz) / -o.w, pit = smoothstep(.42, .22, d + n * .25), bare = smoothstep(1., .5, d + n * .9) * (1. - pit); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.33, .34, .35), bare * .75) * (1. - .88 * pit); totalEmissiveRadiance += vec3(3.4, .8, .12) * pit * uSore; }` + LOOK.code,
   end: `
-  if (tape_ > 0.) { float m = 1. - (1. + normalize(geometryPosition).z) * uBeam, l = dot(geometryPosition, geometryPosition), on = saturate(dot(geometryNormal, geometryViewDir)); outgoingLight += tape_ * smoothstep(.1, .6, on) * vec3(.92, 1., .94) * (uTorchOn * smoothstep(.90, .985, m) * 1.5 + uShot * vec3(1., .78, .5) * 1.3) / (.6 + l * .012); }` + LOOK.end };
+  if (tape_ > 0.) { float m = 1. - (1. + normalize(geometryPosition).z) * uBeam, l = dot(geometryPosition, geometryPosition), on = saturate(dot(geometryNormal, geometryViewDir)); outgoingLight += tape_ * smoothstep(.1, .6, on) * vec3(.92, 1., .94) * (uTorchOn * smoothstep(.90, .985, m) * .8 + uShot * vec3(1., .78, .5) * 1.3) / (.6 + l * .012); }` + LOOK.end };
 
 let own = null, loading = null, tell = {}; const p = V(), q = V(), a = V(), UP = V(0, 1, 0), turn = new THREE.Quaternion(), pieces = among([]);
 export class Warden extends Zombie {
