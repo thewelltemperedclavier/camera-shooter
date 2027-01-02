@@ -35,9 +35,9 @@
   <button id="kit" hidden><i class="gear"></i><b>Upgrades</b><small><i class="coin"></i><span></span></small></button>
   <button id="mygun" hidden><i class="gunpic"></i><b></b><small></small></button>
   <div id="armory" hidden>
-    <p><b id="gunname"></b><span id="gunnote"></span></p>
+    <p><b id="gunname"></b><em id="gunplus"></em><span id="gunnote"></span></p>
     <div id="carried" class="guns" role="group" aria-label="The six guns you carry. The one you tap is in your hands at the start"></div>
-    <p>In the rack. Tap one to swap it for the gun in hand.</p>
+    <p>In the rack. Tap one to swap it in.</p>
     <div id="rest" class="guns" role="group" aria-label="Guns in the rack"></div>
     <button id="armed" class="big">Done</button>
   </div>
@@ -87,7 +87,8 @@
   </div>
 </section>
 <section id="shop" role="dialog" aria-labelledby="shoptitle" hidden>
-  <header><h2 id="shoptitle"></h2><p id="purse"><i class="coin"></i><span></span></p><button id="leave" class="big"></button></header>
+  <h2 id="shoptitle"></h2>
+  <header><div id="kinds" role="tablist" aria-label="Kinds of upgrades"></div><p id="purse"><i class="coin"></i><span></span></p><button id="leave" class="big"></button></header>
   <div id="cards"></div>
 </section>
 <div id="veil" aria-hidden="true"></div>

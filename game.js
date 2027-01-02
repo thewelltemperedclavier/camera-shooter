@@ -54,7 +54,7 @@ const fresh = (level, has = kit()) => ({ level, ...has, slow: 0, slowIn: 0, vest
 let ready = false, arming = false, loadText = 'Loading people detection';      // arming: the player is picking a gun
 const lit = () => { document.body.classList.toggle('lit', arming || cover.here); }, picture = () => cover.load().then(lit, e => console.warn('the main screen stays still', e)); picture();
 // The pictures on the buttons. Kept here, so the phone has them at hand when the display first shows.
-const faces = ['btn_guns-2', 'btn_rounds-2', 'btn_mags-2', 'btn_missile', 'btn_gifts', 'gear', 'coin', 'shop'].map(n => { const i = new Image(); i.src = `art/${n}.webp`; return i; });
+const faces = ['btn_guns-2', 'btn_rounds-2', 'btn_mags-2', 'btn_missile', 'btn_gifts', 'gear-2', 'coin', 'shop'].map(n => { const i = new Image(); i.src = `art/${n}.webp`; return i; });
 const jobs = [loadRooms(), Promise.all(faces.map(i => i.decode())).catch(e => console.warn('some buttons have no picture', e)), document.fonts.load('700 40px "Barlow Condensed"').catch(() => {}), gun.load(rack.carried), world.load(), loadEffects(), loadMarks(), sfx.load().catch(e => console.warn('the sounds could not load', e)), sfx.loadShop().catch(e => console.warn('coins make no sound', e))]; let done = 0;
 for (const j of jobs) j.then(() => { $('levels').style.setProperty('--v', ++done / jobs.length); }, () => {});
 Promise.all(jobs).then(() => { view.fit(); setRoom('studio'); rehearse(); ready = true; for (const b of plays) b.disabled = false; showCoins(); $('mygun').hidden = $('kit').hidden = false; tellHome(); prepare().then(warm).catch(e => { console.warn('the levels could not load', e); if (!playing) { notice = 'The levels could not load. Check your connection, then tap to try again.'; tellHome(); } }); })
@@ -96,7 +96,7 @@ const put = (box, act) => { const b = document.createElement('button'); b.innerH
 const onRack = ARMS.map((a, i) => put(i < CARRY ? 'carried' : 'rest', b => b.addEventListener('click', () => pick(b)))), onScreen = Array.from({ length: CARRY }, (_, i) => put('guns', b => b.addEventListener('pointerdown', e => { e.preventDefault(); if (playing) change(rack.carried[i]); })));
 function showGuns() {
   const i = rack.hand, all = [...rack.carried, ...rack.rest]; for (const [k, b] of onRack.entries()) { face(b, all[k]); text(b.lastElementChild, ARMS[all[k]].name); b.setAttribute('aria-pressed', all[k] === i); b.classList.toggle('new', isNew(all[k])); } for (const [k, b] of onScreen.entries()) face(b, rack.carried[k]);
-  text($('gunname'), ARMS[i].name); text($('gunnote'), ARMS[i].note); const e = $('mygun'), n = news(); e.firstElementChild.style.setProperty('--g', i); text(e.children[1], ARMS[i].name); text(e.lastElementChild, n ? n > 1 ? `${n} new guns` : 'A new gun' : 'Change guns'); 
+  text($('gunname'), ARMS[i].name); text($('gunplus'), special(i) ? ARMS[i].special.name : ''); text($('gunnote'), special(i) ? ARMS[i].special.says : ARMS[i].note); const e = $('mygun'), n = news(); e.firstElementChild.style.setProperty('--g', i); text(e.children[1], ARMS[i].name); text(e.lastElementChild, n ? n > 1 ? `${n} new guns` : 'A new gun' : 'Change guns'); 
 }
 // A gun from the rack changes places with the one in hand, and both can be seen doing that.
 function pick(b) {

@@ -29,10 +29,10 @@ export const ARMS = [
   // spins: seconds until its barrels are fast enough to fire, and until they stand still again. loose: how far its shots stray (at 1 m), from the hip and
   // while aiming. The gap between two shots is shorter than that between some pictures, so game.js makes up for it.
   { id: 'minigun', name: 'Minigun', ink: '#ff8f7a', note: 'Slow to start, then it doesn’t stop', mag: 120, low: 30, gap: 55, reload: 3100, body: 17, head: 46, zoom: 1.25, open: [1.6, .9], shake: .26, spins: [.45, 1.1], loose: [.022, .012],
-    special: { name: 'Red-hot barrels', says: 'Starts at once, and hits harder as it heats up', with: { spins: [.12, 1.1], heats: [2.2, .9], hotter: .7 } } },
+    special: { name: 'Red-hot barrels', says: 'Fires at once, and hits harder when hot', with: { spins: [.12, 1.1], heats: [2.2, .9], hotter: .7 } } },
   // A black hole. How long it pulls and how far it reaches is in hole.js; `body` is what the end of it does.
   { id: 'gravgun', name: 'Gravity gun', ink: '#ff9be8', note: 'A black hole that pulls them all in', mag: 2, low: 0, gap: 1400, reload: 3600, body: 95, head: 95, zoom: 1.4, open: [9, 5], shake: 1.1, hole: true,
-    special: { name: 'Heavy core', says: 'Pulls from farther away and crushes harder', with: { reach: 3.1, crush: 1.6 } } },
+    special: { name: 'Heavy core', says: 'Pulls farther and crushes harder', with: { reach: 3.1, crush: 1.6 } } },
   // Saw blades. How often they bounce and how they find the next one is in blades.js.
   { id: 'bladegun', name: 'Blade gun', ink: '#c6f27a', note: 'Saw blades that bounce off your walls', mag: 8, low: 2, gap: 480, reload: 2400, body: 48, head: 100, zoom: 1.4, open: [7, 4], shake: .8, blade: true,
     special: { name: 'Twin blades', says: 'Every blade splits in two as it bounces', with: { splits: true } } },
