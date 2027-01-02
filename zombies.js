@@ -112,6 +112,8 @@ export class Zombie extends Foe {
   play(name, { fade = .28, speed = 1, back = false, at = 0 } = {}) { const c = clips[name]; this.layers.push(this.now = { c, t: back ? c.T - at : at, speed, w: this.layers.length && fade ? 0 : 1, in: fade ? 1 / fade : 99, back }); if (this.layers.length > 3) this.layers.shift(); return this.now; }
   get over() { const n = this.now; return !n.c.loop && (n.back ? n.t <= 0 : n.t >= n.c.T); }
   get far() { return Math.hypot(this.x, this.z); }
+  // How much room there is behind it, away from the player, up to `most` metres: as far as the wall, or something that stands there.
+  behind(most) { const l = this.far || .01, x = this.x / l, z = this.z / l, end = wall(Math.atan2(x, -z)) - .12 - l; for (let d = .3; d < most; d += .2) if (d > end || thing(this.x + x * d, this.z + z * d) > .25) return d - .3; return most; }
 
   // ---- the bones
   move(dt) {
@@ -207,9 +209,11 @@ export class Zombie extends Foe {
   die(big = 1) {
     if (this.act === 'dying' || this.act === 'off') return; const was = this.act; this.alive = this.hot = false; this.tip_ = 0; if (was === 'climb') this.vy = .4; this.heed = 0; this.t = 0; this.act = 'dying'; this.wait = rand(.5, .9); if (this.gate) this.gate.left?.(this); tell.dead?.(this.pos, this);
     if (this.fire) { this.act = 'swell'; this.early = was === 'fuse'; this.from = this.swollen; tell.swell?.(this.pos, this); return; }
-    if (big > 1.2) { this.play('back', { fade: .08, speed: 1.25 }); const a = Math.atan2(this.x, this.z); this.vx += Math.sin(a) * 2.2; this.vz += Math.cos(a) * 2.2; this.vy = 2.1; this.limp = 'back'; }
+    const S = this.size_, room = this.outside ? 9 : this.behind(3 * S), free = room > 1.35 * S, blown = big > 1.2;      // free: it can fall on its back without ending up in a wall
+    if (blown) { const a = Math.atan2(this.x, this.z), v = free ? Math.min(2.2, .4 + room - 1.35 * S) : Math.min(1, room); this.vx += Math.sin(a) * v; this.vz += Math.cos(a) * v; this.vy = free ? 2.1 : 1; }
+    if (blown && free) { this.play('back', { fade: .08, speed: 1.25 }); this.limp = 'back'; }
     else if (this.low || was === 'climb' || was === 'up' || was === 'cross') { this.play('rise', { fade: .4, speed: .001, at: .02 }); this.limp = 'flat'; }
-    else if (Math.random() < .62 || this.outside) { this.play('back', { fade: .12, speed: rand(.95, 1.15) }); this.limp = 'back'; } else { this.stride = .7; this.play('rise', { fade: .22, speed: 2.5, back: true, at: .7 }); this.limp = 'front'; }
+    else if (free && Math.random() < .62 || this.outside) { this.play('back', { fade: .12, speed: rand(.95, 1.15) }); this.limp = 'back'; } else { this.stride = .7; this.play('rise', { fade: .22, speed: 2.5, back: true, at: .7 }); this.limp = 'front'; }
   }
 
   // ---- what it does
@@ -221,7 +225,7 @@ export class Zombie extends Foe {
     way(this.x, this.z, toward); return Math.atan2(toward[0], toward[1]); }
   live(dt, t) {
     if (this.act === 'off') return; this.t += dt; const U = ground.unit, far = this.far, k = this.kick, v = this.kickV, damp = Math.exp(-dt * 7); v.addScaledVector(k, -90 * dt).multiplyScalar(damp); k.addScaledVector(v, dt); k.clampScalar(-.8, .8); this.sore = Math.max(0, this.sore - dt * 5); this.u.uSore.value = Math.max(0, this.u.uSore.value - dt * 1.3); this.slow = Math.max(0, this.slow - dt * 1.5);
-    const rub = Math.exp(-dt * (this.y > .02 && this.act === 'dying' ? .6 : 5)); this.x += this.vx * dt; this.z += this.vz * dt; this.vx *= rub; this.vz *= rub; this.jaw += (this.jawTo - this.jaw) * (1 - Math.exp(-dt * 9)); this.moan -= dt; if (this.moan < 0 && this.alive) { this.moan = rand(2.4, 6); this.jawTo = rand(.35, .6); tell.moan?.(this.pos, this); } else if (this.jawTo > .3) this.jawTo -= dt * .3;
+    const rub = Math.exp(-dt * (this.y > .02 && this.act === 'dying' ? .6 : 5)); if (!this.outside && (this.vx || this.vz)) { const l = this.far || .01, v = (this.x * this.vx + this.z * this.vz) / l; if (v > 0 && l > wall(Math.atan2(this.x, -this.z)) - .3) { this.vx -= this.x / l * v; this.vz -= this.z / l * v; } } this.x += this.vx * dt; this.z += this.vz * dt; this.vx *= rub; this.vz *= rub; this.jaw += (this.jawTo - this.jaw) * (1 - Math.exp(-dt * 9)); this.moan -= dt; if (this.moan < 0 && this.alive) { this.moan = rand(2.4, 6); this.jawTo = rand(.35, .6); tell.moan?.(this.pos, this); } else if (this.jawTo > .3) this.jawTo -= dt * .3;
     this[this.act]?.(dt, t, far); if (this.act === 'off') return; this.move(dt); this.bones(dt); this.draw(dt);
   }
   walk(dt, t, far) {
@@ -270,7 +274,7 @@ export class Zombie extends Foe {
   swell() { this.reach = 0; this.jawTo = .9; const k = clamp(this.t / FIRE.swells); this.swollen = this.from + (1 - this.from) * k * k; if (k === 1) this.burst(this.early ? FIRE.stopped : 1); }
   burst(full) {
     const U = ground.unit, { far, gate } = this, at = this.out(this.place(B.spine2, q.set(0, this.u.uBelly.value.x, .05), p)).clone(), low = V(at.x, this.mesh.position.y, at.z); if (this.outside && gate?.nailed) gate.burst(); this.alive = this.hot = false; gate?.left?.(this);
-    explode(at, .66 * U); scorch(at); if (!this.outside) scorch(low); for (let i = 0; i < (calm ? 3 : 7); i++) puff(at, rand(.45, .8) * U, { v: V(rand(-1, 1), rand(-.1, .9), rand(-1, 1)).multiplyScalar(U * .55), life: rand(1.2, 2.2), alpha: .7, ember: i < 3 ? 1.4 : .2, tint: [.055, .048, .044], from: .35 });
+    explode(p.copy(at).multiplyScalar(Math.max(.5, 1 - .45 * U / at.length())), .66 * U); scorch(at); if (!this.outside) scorch(low); for (let i = 0; i < (calm ? 3 : 7); i++) puff(at, rand(.45, .8) * U, { v: V(rand(-1, 1), rand(-.1, .9), rand(-1, 1)).multiplyScalar(U * .55), life: rand(1.2, 2.2), alpha: .7, ember: i < 3 ? 1.4 : .2, tint: [.055, .048, .044], from: .35 });
     for (let i = 0; i < (calm ? 10 : 30); i++) { const hot = i % 3; spark({ pos: at, v: V(rand(-1, 1), rand(-.2, 1.5), rand(-1, 1)).multiplyScalar(U * rand(.6, 1.7)), life: rand(.6, 1.5), fall: 4.2 * U / 2.6, drag: .6, long: hot ? .02 : .012, wide: rand(.006, hot ? .012 : .02) * U, color: hot ? [6, 1.7, .22] : [.05, .035, .028] }); }
     this.gone(); tell.erupt?.(at, far, full, this);
   }
