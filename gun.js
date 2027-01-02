@@ -4,7 +4,7 @@ import { near, gunLens, lens, stage, painted, bendingShadow, picture, loose, mod
 import { stepEffects, frosty, UNIT, gunSmoke, gunFlare, rand } from './effects.js';
 import { lamp, view } from './film.js';
 import { ARMS, RIFLE, SHOTGUN, RAILGUN, LAUNCHER, ARCGUN, FREEZER, MINIGUN, GRAVGUN, BLADEGUN } from './arms.js';
-import { LOOK as HOLE } from './hole.js';
+import { LOOK as HOLE, uRing } from './hole.js';
 import * as blades from './blades.js';
 import * as set from './wall.js';
 
@@ -99,7 +99,7 @@ void main() {
   vec3 c = here * mix(vec3(.42, .66, .82), vec3(.92, .97, 1.), clamp(cloud * .8 + crack * .6, 0., 1.)) + roomShine(v, N, .1) * f * 1.5; c = mix(c, dot(c, vec3(.32, .54, .14)) * vec3(.62, .98, 1.32), .8); float a = clamp(.42 + cloud * .3 + f + crack * .2, 0., 1.); gl_FragColor = vec4(c * a, a); }`, CLEAR);
 
 // The small black hole between the prongs of the gravity gun, the same one that it throws. It always faces the eye, like the real thing would.
-const core = { uTime: clock, uOpen: { value: 1 }, uHot: { value: 1 } }, CORE = .25, hole = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), nearShader(core, `varying vec2 vAt; uniform float uOpen; void main() { vAt = position.xy * 3.; vec4 p = modelViewMatrix * vec4(0., 0., 0., 1.); p.xy += position.xy * ${(CORE * 3).toFixed(3)} * length(modelMatrix[0].xyz) * uOpen; gl_Position = throughGunLens(p); }`, HOLE + 'void main() { float r = length(vAt); vec4 c = hole(vAt); c.rgb *= smoothstep(3., 2.2, r); gl_FragColor = c; }', CLEAR)); hole.frustumCulled = false; hole.renderOrder = 29;
+const core = { uTime: clock, uRing, uOpen: { value: 1 }, uHot: { value: 1 } }, CORE = .25, hole = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), nearShader(core, `varying vec2 vAt; uniform float uOpen; void main() { vAt = position.xy * 3.; vec4 p = modelViewMatrix * vec4(0., 0., 0., 1.); p.xy += position.xy * ${(CORE * 3).toFixed(3)} * length(modelMatrix[0].xyz) * uOpen; gl_Position = throughGunLens(p); }`, HOLE + 'void main() { float r = length(vAt); if (r > 3.) discard; vec4 c = hole(vAt); c.rgb *= smoothstep(3., 2.2, r); gl_FragColor = c; }', CLEAR)); hole.frustumCulled = false; hole.renderOrder = 29;
 
 const muzzle = new THREE.Object3D(); held.add(muzzle); muzzle.add(flashLight); flashLight.position.set(-.5, .9, 1.4);
 export async function load(carried) {

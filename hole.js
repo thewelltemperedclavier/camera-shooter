@@ -23,22 +23,24 @@ const a = V(), b = V(), c = V(), side = V(), up = V();
 
 // ---- how it looks: no light comes out of the middle. Round it goes what it has torn up, white hot inside, and the far side of that ring is seen
 // over the top and under the bottom, because its light is bent round. k: how far it is open, hot: how bright the ring is.
-export const LOOK = `uniform float uTime, uOpen, uHot; varying vec2 vAt;
-float h(vec2 p) { p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
-float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1., 0.)), f.x), mix(h(i + vec2(0., 1.)), h(i + 1.), f.x), f.y); }
+export const LOOK = `uniform float uTime, uOpen, uHot; uniform sampler2D uRing; varying vec2 vAt;
 // the ring at a distance e from the middle, turned by angle t: streaks that run faster further in
-float streaks(float e, float t) { float w = t * .9549 + uTime * 2.6 / sqrt(e); return .35 + 1.1 * n2(vec2(e * 7., w * 3.)) * n2(vec2(e * 17. + 9., w * 2.)) + .5 * n2(vec2(e * 31., w * 5.)); }
+float streaks(float e, float t) { return texture2D(uRing, vec2(e * .5 - .5, t * .159155 + uTime * .43333 / sqrt(e))).r * 2.; }
 vec3 heat(float e) { float x = clamp((e - 1.15) / 1.6, 0., 1.); return mix(mix(vec3(3.4, 2.7, 3.3), vec3(2.7, .62, 1.75), smoothstep(0., .28, x)), vec3(.62, .07, .78), smoothstep(.22, 1., x)); }
 vec4 hole(vec2 p) {
-  float r = length(p), black = 1. - smoothstep(.94, 1.02, r); vec3 light = vec3(0.);
-  float tilt = .36; vec2 q = mat2(cos(tilt), -sin(tilt), sin(tilt), cos(tilt)) * p;
-  float rim = exp(-pow((r - 1.07) / .055, 2.)); light += vec3(3.1, 2.1, 2.9) * rim * (.7 + .3 * q.x / max(r, .01));
-  float over = smoothstep(1.02, 1.14, r) * (1. - smoothstep(1.2, 1.95, r)), t = atan(q.y, q.x); light += heat(r * .92 + .15) * over * streaks(r, t) * .62;
-  vec2 d = vec2(q.x, q.y / .2); float e = length(d), band = smoothstep(1.12, 1.3, e) * (1. - smoothstep(1.9, 2.95, e)), front = q.y < 0. ? 1. : smoothstep(.98, 1.1, r); float s = band * streaks(e, atan(d.y, d.x)) * front * (1. + .55 * q.x / max(e, .01));
-  light += heat(e) * s * 1.15; black = max(black * (1. - .85 * step(q.y, 0.) * clamp(s, 0., 1.)), 0.);
+  float r = length(p), black = 1. - smoothstep(.94, 1.02, r); vec3 light = vec3(0.); vec2 q = mat2(.9359, -.3523, .3523, .9359) * p;
+  if (abs(r - 1.07) < .16) { float k = (r - 1.07) / .055; light += vec3(3.1, 2.1, 2.9) * exp(-k * k) * (.7 + .3 * q.x / max(r, .01)); }
+  if (r > 1.02 && r < 1.95) light += heat(r * .92 + .15) * smoothstep(1.02, 1.14, r) * (1. - smoothstep(1.2, 1.95, r)) * streaks(r, atan(q.y, q.x)) * .62;
+  vec2 d = vec2(q.x, q.y / .2); float e = length(d);
+  if (e > 1.12 && e < 2.95) { float s = smoothstep(1.12, 1.3, e) * (1. - smoothstep(1.9, 2.95, e)) * streaks(e, atan(d.y, d.x)) * (q.y < 0. ? 1. : smoothstep(.98, 1.1, r)) * (1. + .55 * q.x / e); light += heat(e) * s * 1.15; black = max(black * (1. - .85 * step(q.y, 0.) * clamp(s, 0., 1.)), 0.); }
   light += vec3(.5, .09, .42) * exp(-r * 1.15) * (1. - black) * .55; return vec4(light * uHot, black); }\n`;
+// What the streaks are read from: outwards from 1 to 3 times the black part, and once round. Worked out here once, not for each point of each picture.
+export const uRing = { value: (() => {
+  const W = 192, H = 256, d = new Uint8Array(W * H), h = (x, y) => { let n = Math.imul(x, 374761393) + Math.imul(y, 668265263); n = Math.imul(n ^ n >>> 13, 1274126177); return ((n ^ n >>> 16) >>> 0) / 4294967296; }, n2 = (x, y, round) => { const i = Math.floor(x), j = Math.floor(y), f = smooth(x - i), g = smooth(y - j), m = (j + 1) % round; return (h(i, j) * (1 - f) + h(i + 1, j) * f) * (1 - g) + (h(i, m) * (1 - f) + h(i + 1, m) * f) * g; };
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const e = 1 + 2 * (x + .5) / W, w = 6 * (y + .5) / H; d[y * W + x] = 127.5 * (.35 + 1.1 * n2(e * 7, w * 3, 18) * n2(e * 17 + 9, w * 2, 12) + .5 * n2(e * 31, w * 5, 30)); }
+  const t = new THREE.DataTexture(d, W, H, THREE.RedFormat); t.minFilter = t.magFilter = THREE.LinearFilter; t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true; return t; })() };
 const uTime = { value: 0 }, uNear = { value: 1 }, quad = new THREE.PlaneGeometry(2, 2), SPAN = 3.1;      // SPAN: how far the picture of it reaches, in times the black part. uNear: what is in front of it by less than this doesn't hide it, so it can be seen among those it holds
-const make = () => { const u = { uTime, uNear, uOpen: { value: 0 }, uHot: { value: 1 } }, m = new THREE.Mesh(quad, new THREE.ShaderMaterial({ uniforms: u, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, vertexShader: `varying vec2 vAt; uniform float uNear; void main() { vAt = position.xy * ${SPAN.toFixed(1)}; vec4 p = modelViewMatrix * vec4(0., 0., 0., 1.); float s = length(modelMatrix[0].xyz); p.xy += position.xy * s; gl_Position = projectionMatrix * p; vec4 n = projectionMatrix * vec4(p.xy, min(p.z + uNear, -.3), 1.); gl_Position.z = n.z / n.w * gl_Position.w; }`, fragmentShader: LOOK + 'void main() { float r = length(vAt); vec4 c = hole(vAt); c.rgb *= smoothstep(3.1, 2.4, r); gl_FragColor = c; }' })); m.renderOrder = 19; m.frustumCulled = false; m.visible = false; stage.add(m); return { mesh: m, u, on: '', p: V(), v: V(), t: 0, tick: 0, arm: null, stopAt: 0, far: 0, hit: false, sucks: 0 }; };
+const make = () => { const u = { uTime, uNear, uRing, uOpen: { value: 0 }, uHot: { value: 1 } }, m = new THREE.Mesh(quad, new THREE.ShaderMaterial({ uniforms: u, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, vertexShader: `varying vec2 vAt; uniform float uNear; void main() { vAt = position.xy * ${SPAN.toFixed(1)}; vec4 p = modelViewMatrix * vec4(0., 0., 0., 1.); float s = length(modelMatrix[0].xyz); p.xy += position.xy * s; gl_Position = projectionMatrix * p; vec4 n = projectionMatrix * vec4(p.xy, min(p.z + uNear, -.3), 1.); gl_Position.z = n.z / n.w * gl_Position.w; }`, fragmentShader: LOOK + 'void main() { float r = length(vAt); if (r > 3.1) discard; vec4 c = hole(vAt); c.rgb *= smoothstep(3.1, 2.4, r); gl_FragColor = c; }' })); m.renderOrder = 19; m.frustumCulled = false; m.visible = false; stage.add(m); return { mesh: m, u, on: '', p: V(), v: V(), t: 0, tick: 0, arm: null, stopAt: 0, far: 0, hit: false, sucks: 0 }; };
 const holes = Array.from({ length: 2 }, make);
 
 const clear = () => { for (const o of holes) { o.on = ''; o.mesh.visible = false; } for (const u of bends) u.w = 0; };
@@ -67,7 +69,7 @@ function pull(o, dt, events) {
   }
   // dust and light run in from all round
   const n = (calm ? 24 : 62) * dt * rise; for (let i = n + Math.random() | 0; i--;) { side.set(-axis.z, 0, axis.x).normalize(); up.crossVectors(side, axis); const w = rand(0, 6.283), r = rand(.5, 1.25) * U; a.copy(o.p).addScaledVector(side, Math.cos(w) * r).addScaledVector(up, Math.sin(w) * r).addScaledVector(axis, rand(-.3, .2) * U); b.copy(o.p).sub(a); const l = b.length(), life = rand(.22, .42); b.multiplyScalar(.95 / life); b.addScaledVector(side, -Math.sin(w) * l * 1.6).addScaledVector(up, Math.cos(w) * l * 1.6); spark({ pos: a, v: b, life, fall: 0, drag: .1, long: .045, wide: rand(.0025, .005) * U, color: i % 3 ? [2.3, .5, 1.8] : [1.2, .9, 2.4] }); }
-  if (!calm && Math.random() < dt * 9) { side.set(-axis.z, 0, axis.x).normalize(); const w = rand(0, 6.283); up.crossVectors(side, axis); a.copy(o.p).addScaledVector(side, Math.cos(w) * .9 * U).addScaledVector(up, Math.sin(w) * .7 * U); puff(a, rand(.16, .26) * U, { v: b.copy(o.p).sub(a).multiplyScalar(2.1), drag: .2, life: .46, alpha: .3, tint: [.3, .22, .3], from: 1 }); }
+  if (!calm && Math.random() < dt * 6) { side.set(-axis.z, 0, axis.x).normalize(); const w = rand(0, 6.283); up.crossVectors(side, axis); a.copy(o.p).addScaledVector(side, Math.cos(w) * .9 * U).addScaledVector(up, Math.sin(w) * .7 * U); puff(a, rand(.13, .22) * U, { v: b.copy(o.p).sub(a).multiplyScalar(2.1), drag: .2, life: .46, alpha: .36, tint: [.3, .22, .3], from: 1 }); }
 }
 function burst(o, events) {
   const U = unit(), at = o.p.clone(), wide = RULES.bursts * U; o.on = 'fades'; o.t = 0; o.mesh.visible = false; if (at.length() < 1.8) at.setLength(1.8); flare({ pos: at, size: 1.5 * U, life: .14, color: [3.4, 1.6, 2.9] }); flare({ pos: at, size: 2.2 * U, kind: 1, life: .22, turn: rand(-.2, .2), color: [2.4, .6, 1.9] }); flare({ pos: at, size: .3 * U, grow: 9, kind: 2, life: .42, ease: 1.6, color: [1.6, .5, 1.3] }); flare({ pos: at, size: .2 * U, grow: 7, kind: 2, life: .3, ease: 2, color: [.7, .5, 1.5] });

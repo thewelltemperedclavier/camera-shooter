@@ -1,6 +1,10 @@
 // The gravity gun's round: the small black hole itself, drawn with the game's own shader, see-through outside.  node hole.mjs <repo> <out.png> [size]
 import fs from 'fs'; import { createRequire } from 'module'; const require = createRequire('/home/user/work/harness/'); let pw; try { pw = require('playwright'); } catch { pw = createRequire(import.meta.url)('playwright'); }
-const [repo, out, W = 448] = process.argv.slice(2), src = fs.readFileSync(repo + '/hole.js', 'utf8'), a = src.indexOf('export const LOOK = `') + 21, LOOK = src.slice(a, src.indexOf('`;', a)).replace(/\\n/g, '\n');
+const [repo, out, W = 448] = process.argv.slice(2), src = fs.readFileSync(repo + '/hole.js', 'utf8'), a = src.indexOf('export const LOOK = `') + 21, LOOK = src.slice(a, src.indexOf('`;', a)).replace(/\\n/g, '\n').replace('uniform sampler2D uRing; ', '')
+  // the game reads the streaks from a small picture made by hole.js; here they are worked out, as they were at first
+  .replace(/float streaks\(.*\n/, `float h(vec2 p) { p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }
+float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1., 0.)), f.x), mix(h(i + vec2(0., 1.)), h(i + 1.), f.x), f.y); }
+float streaks(float e, float t) { float w = t * .9549 + uTime * 2.6 / sqrt(e); return .35 + 1.1 * n2(vec2(e * 7., w * 3.)) * n2(vec2(e * 17. + 9., w * 2.)) + .5 * n2(vec2(e * 31., w * 5.)); }\n`);
 const b = await pw.chromium.launch(), p = await b.newPage(); p.on('console', m => console.log(m.text())); p.on('pageerror', e => console.log(String(e)));
 await p.setContent(`<canvas id=c width=${W} height=${W}></canvas>`); const url = await p.evaluate(([LOOK, W]) => {
   const c = document.getElementById('c'), g = c.getContext('webgl', { alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: true }), sh = (t, s) => { const o = g.createShader(t); g.shaderSource(o, s); g.compileShader(o); if (!g.getShaderParameter(o, g.COMPILE_STATUS)) console.log(g.getShaderInfoLog(o)); return o; }, P = g.createProgram();

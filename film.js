@@ -149,8 +149,8 @@ float rnd(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.
 void main() {
   vec2 uv = vUv, a = vec2(uAspect, 1.); float bend = 0.;
   for (int i = 0; i < 3; i++) { vec4 w = uWave[i]; if (w.w <= 0.) continue; vec2 d = (uv - w.xy) * a; float r = length(d), k = (r - w.z) / (.03 + w.z * .16); float s = w.w * exp(-k * k) * sign(k + .001) * min(1., abs(k) * 1.6); uv -= d / max(r, .001) / a * s; bend += abs(s); }
-  vec2 was = uv; for (int i = 0; i < 2; i++) { vec4 w = uHole[i]; if (w.z <= 0.) continue; vec2 d = (uv - w.xy) * a; float r = length(d) / w.z; if (r > 7. || r < .5) continue; float m = smoothstep(1.5, 2.3, r) * (1. - smoothstep(3.2, 7., r)), t = m * 1.15 / r; uv = w.xy + mat2(cos(t), sin(t), -sin(t), cos(t)) * d * (1. - m * 1.6 / (r * r)) / a; bend += m * .007; }
-  if (uHole[0].z + uHole[1].z > 0.) { float k = texture2D(t, was).a * step(.5, texture2D(t, uv).a); uv = mix(was, uv, k); bend *= k; }
+  vec2 was = uv; float bent = 0.; for (int i = 0; i < 2; i++) { vec4 w = uHole[i]; if (w.z <= 0.) continue; vec2 d = (uv - w.xy) * a; float r = length(d) / w.z; if (r > 7. || r < .5) continue; float m = smoothstep(1.5, 2.3, r) * (1. - smoothstep(3.2, 7., r)), t = m * 1.15 / r; uv = w.xy + mat2(cos(t), sin(t), -sin(t), cos(t)) * d * (1. - m * 1.6 / (r * r)) / a; bent += m * .007; }
+  if (bent > 0.) { float k = texture2D(t, was).a * step(.5, texture2D(t, uv).a); uv = mix(was, uv, k); bend += bent * k; }
   vec2 e = uv - .5; float edge = outward(uv), split = (.0011 + uHurt * .012) * edge * 2. + bend * .35;
   vec3 c = split > .0006 ? vec3(texture2D(t, uv + e * split).r, texture2D(t, uv).g, texture2D(t, uv - e * split).b) : texture2D(t, uv).rgb;
   c = graded(c + texture2D(b, uv).rgb * uBloom, edge); float l = dot(c, vec3(.299, .587, .114));
