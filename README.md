@@ -37,7 +37,7 @@ Plain JavaScript with no build step: open `index.html` from any web server. The 
 - `shape.js`, `surveyor.js`: the shape of the room, and what everything in it is made of. `surveyor.js` works both out in the background, `shape.js` keeps the shape for the drawing and answers the rules' questions about it.
 - `matter.js`: what a shot in any direction would hit: a wall, a couch, a curtain, wood, glass, a TV, metal, tiles or a plant
 - `floor.js`: a map of the real floor, what stands on it, and the way round that to the player. `zombies.js`: the zombies that walk on it. `gates.js`: finds the real windows, boards them up, and digs holes where there are none. `drops.js`: what the zombies leave behind, which one comes when, and where it hangs
-- `cloaker.js`: the hunter that can't be seen until it attacks, and its leader. `splitter.js`: the armored ball that becomes three
+- `cloaker.js`: the hunter that can't be seen until it attacks, and its leader. `splitter.js`: the armored ball that becomes three. `spitter.js`: the zombie that stops some way off and spits
 - `marks.js`: what that leaves: the marks, the chips, splinters and stuffing that fly off, and soot from grenades
 - `effects.js`: fire, smoke, sparks, tracers and lightning
 - `cold.js`: what cold and lightning do to an enemy: frost that grows over it, freezing solid, twitching, and breaking into lumps of ice

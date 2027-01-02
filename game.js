@@ -133,7 +133,7 @@ let awake = null; async function stayAwake() { try { awake ??= await navigator.w
 document.addEventListener('visibilitychange', () => { if (!playing) return; if (document.hidden) pause(true); else stayAwake(); });
 // again: another round in the same room
 function begin(level = 1, again = false) {
-  battle.end(); g = fresh(level); eyes.clear(); world.reset(); film.forgetVideo(); hud.clear(); view.restart(); room.known = false; firing = false; aim(false); hurt = revived = 0; playing = true; pause(false); notice = ''; gun.use(g.arm); gun.setPlaying(true); show('play'); cover.leave(); drawn = null; $('goal').className = ''; text($('goal'), g.old ? 'High score ' + num(g.old) : ''); view.fit(); resize(); equip(); score(); strikeGauge(); ran.time = ran.count = 0; sfx.begin();
+  battle.end(); g = fresh(level); eyes.clear(); world.reset(); film.forgetVideo(); film.goo(0); hud.clear(); view.restart(); room.known = false; firing = false; aim(false); hurt = revived = 0; playing = true; pause(false); notice = ''; gun.use(g.arm); gun.setPlaying(true); show('play'); cover.leave(); drawn = null; $('goal').className = ''; text($('goal'), g.old ? 'High score ' + num(g.old) : ''); view.fit(); resize(); equip(); score(); strikeGauge(); ran.time = ran.count = 0; sfx.begin();
   const mine = g, go = () => { if (g !== mine || !playing) return; warm(); g.going = true; battle.begin(LEVELS[level - 1], events, say, again); };
   if (battle.state.loaded) go(); else prepare().then(go).catch(e => { console.error('the level could not load', e); if (g === mine && playing) stop('The level could not load. Check your connection, then try again.'); });
 }
