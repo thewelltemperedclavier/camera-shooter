@@ -41,7 +41,7 @@ let stream = null, playing = false, last = 0, g = null;      // g: the round bei
 let firing = false, aiming = false, zoom = 1, shake = 0, hurt = 0, revived = 0, shakeX = 0, shakeY = 0, low = false;      // low: the phone holds the game to 30 pictures a second
 // The guns as the player's upgrades have made them.
 const fit = () => { const more = value('mags'), quick = value('hands'), hit = value('rounds'); return ARMS.map(a => ({ ...a, mag: Math.round(a.mag * more), low: Math.round(a.low * more), reload: a.reload * quick, body: a.body * hit, head: a.head * hit, ...a.cold && { cold: a.cold * hit } })); };
-const fresh = (level, arms = fit(), full = value('armor'), strikeOf = value('strike')) => ({ level, arms, full, strikeOf, heal: value('stim'), spare: value('chance'), safe: -1, going: false, t: 0, score: 0, health: full, hurtAt: -99, arm: rack.hand, next: rack.hand, stow: 1, spin: 0, ammo: arms.map(a => a.mag), nextShot: 0, shotAt: 0, reloadAt: 0, want: false, spread: 0, shots: 0, hits: 0, kills: 0, heads: 0, drones: 0, chain: 0, chainAt: -99, bestChain: 1, needs: strikeOf, toStrike: strikeOf, strike: false, beep: 5, flips: view.flips.count, old: best.get(level), top: false, paid: 0, coins: 0, found: 0, extra: [], calling: 0 });      // level: which one, from 1. going: everything it needs is here. full: all of their health. strikeOf: kills that earn an airstrike, needs: and that earn the next one. spare: the health they get up with once, safe: until when nothing hurts them after that. old: the high score so far, top: it has been passed. paid: points that coins were paid for already, coins: how many, found: how many of them were lying about, extra: what else they were for. spin: how fast the barrels of the minigun turn, from 0 to 1. calling: until when large words are on their way
+const fresh = (level, arms = fit(), full = value('armor'), strikeOf = value('strike')) => ({ level, arms, full, strikeOf, heal: value('stim'), spare: value('chance'), safe: -1, going: false, t: 0, score: 0, health: full, hurtAt: -99, arm: rack.hand, next: rack.hand, stow: 1, spin: 0, ammo: arms.map(a => a.mag), nextShot: 0, shotAt: 0, reloadAt: 0, want: false, spread: 0, shots: 0, hits: 0, kills: 0, heads: 0, drones: 0, chain: 0, chainAt: -99, bestChain: 1, needs: strikeOf, toStrike: strikeOf, strike: false, beep: 5, flips: view.flips.count, old: best.get(level), top: false, paid: 0, coins: 0, found: 0, extra: [], calling: 0, taught: {} });      // level: which one, from 1. going: everything it needs is here. full: all of their health. strikeOf: kills that earn an airstrike, needs: and that earn the next one. spare: the health they get up with once, safe: until when nothing hurts them after that. old: the high score so far, top: it has been passed. paid: points that coins were paid for already, coins: how many, found: how many of them were lying about, extra: what else they were for. spin: how fast the barrels of the minigun turn, from 0 to 1. calling: until when large words are on their way
 
 // ---- pictures and models load first, people detection while the start screen is up
 let ready = false, arming = false, loadText = 'Loading people detection';      // arming: the player is picking a gun
@@ -359,12 +359,21 @@ const events = {
   },
 };
 
+// How to beat a machine that can't simply be shot down, in a few words when it first comes into view. Twice at most, and never twice in a round.
+const LESSONS = { bulwark: 'Shoot when its shield opens', bomber: 'Shoot the bomb it carries' }, learnt = {}; try { Object.assign(learnt, JSON.parse(localStorage.getItem('breach-lessons') || '{}')); } catch { /* private mode */ }
+function teach() {
+  for (const f of world.foes) {
+    const words = LESSONS[f.kind]; if (!words || !f.alive || f.act === 'enter' || (learnt[f.kind] ?? 0) > 1 || g.taught[f.kind] || g.t < g.calling || Math.abs(world.bearing(world.yawTo(f.pos))) > .4) continue;
+    g.taught[f.kind] = true; learnt[f.kind] = (learnt[f.kind] ?? 0) + 1; try { localStorage.setItem('breach-lessons', JSON.stringify(learnt)); } catch { /* private mode */ } say(words, 3200, f.name); return;
+  }
+}
 // ---- the round. Who comes, and when, is up to battle.js
 function run(dt) {
   if (!g.going) { text($('time'), ''); return; } const scanning = battle.state.phase === 'scan'; if (battle.step(dt) === 'won') { finish(true); return; }
   if (scanning) { text($('time'), Math.round(battle.state.part * 100) + '%'); return; } g.t += dt; const { wave, level: { plan }, over, rest, hard } = battle.state, left = plan ? battle.left() : 1e9; if (over) { if (!plan) text($('time'), ''); return; }
   text($('time'), plan ? clock(Math.ceil(left)) : !wave || rest || g.t < g.calling ? '' : (battle.state.level.rounds ? 'Round ' : 'Wave ') + wave); $('time').classList.toggle('low', plan ? left < 10 : hard);
   if (!told && !g.hinted && g.t > 9.5 && !g.reloadAt) { g.hinted = true; say('Change guns on the left', 2800); display.hint = true; setTimeout(() => { display.hint = false; }, 2800); }
+  teach();
   if (left < g.beep) { g.beep--; sfx.beep(); }
   if (left <= 0) { finish(true); return; }
   if ((rest || g.t - g.hurtAt > g.heal.after) && g.health < g.full) { g.health = Math.min(g.full, g.health + Math.max(rest ? 40 : 0, g.heal.rate) * dt); health(); }
