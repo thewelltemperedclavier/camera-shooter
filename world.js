@@ -191,11 +191,11 @@ function fly(n, dt, events) {
 }
 // A drone that is done for. Mostly it loses an arm and falls, and goes off where it crashes; after a blast, or much more than it can take, it
 // goes off at once. Once in a while that happens anyway.
-const SUDDEN = .25, MUCH = 45; let say_ = {};
+const SUDDEN = .3, MUCH = 45; let say_ = {};
 function kill(d, big = 1) {
   const b = d.blow, at = d.mesh.matrixWorld; d.mesh.updateMatrixWorld(); d.falls = !!b && b.part !== 'blast' && big <= 1 && d.hp > -MUCH && !force.kills && (big < 1 || Math.random() > SUDDEN); d.alive = d.mesh.visible = false;
   if (!d.falls) { explode(d.pos, big); wrecks.apart(at, wrecks.WHOLE, b?.dir, d.mind?.v, big); jolt(d.pos, 1.1 * unit(), 2.5 * big); return; }
-  const o = wrecks.shotDown(at, b, d.mind?.v ?? V()); fireball(b.at, .62, { v: V(0, .2, 0) }); flare({ pos: b.at, size: 1.5, life: .11, color: [5, 2.6, .9] }); flare({ pos: b.at, size: 2.4, kind: 1, life: .14, color: [3, 1.3, .4] }); sparks(b.at, calm ? 10 : 26, 6.5, { fall: 7, drag: 1.4, life: rand(.4, .7), color: [9, 4.2, 1.1], push: b.dir.clone().multiplyScalar(1.5) }); say_.falling?.(o.p);
+  const o = wrecks.shotDown(at, b, d.mind?.v ?? V()); fireball(b.at, .95, { v: V(0, .2, 0) }); flare({ pos: b.at, size: 1.9, life: .12, color: [5, 2.6, .9] }); flare({ pos: b.at, size: 3.2, kind: 1, life: .16, color: [3, 1.3, .4] }); sparks(b.at, calm ? 10 : 26, 6.5, { fall: 7, drag: 1.4, life: rand(.4, .7), color: [9, 4.2, 1.1], push: b.dir.clone().multiplyScalar(1.5) }); say_.falling?.(o.p);
 }
 // Where one comes down: it goes off there, blackens what it hits, and throws about what is near.
 const crashed = { clank: (at, hard) => say_.clank?.(at, hard), crash(at, hard) { const l = at.length(); if (l < 1.8) at.setLength(1.8); explode(at, .8); if (hard > 0) scorch(at); jolt(at, 1.1 * unit(), 2.5); say_.crash?.(at, hard); } };
