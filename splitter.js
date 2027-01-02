@@ -2,7 +2,7 @@
 // ones that do the same; frozen and shattered, it doesn't. Its model comes from art-source/splitter. Places on the floor are in real metres,
 // see floor.js.
 import * as THREE from './vendor/three.module.js';
-import { stage, painted, picture, model, calm, HOT } from './scene.js';
+import { stage, painted, pictureOf, model, calm, HOT } from './scene.js';
 import { Foe, others, yawTo, explode, smack } from './world.js';
 import * as cold from './cold.js';
 import { ground, way, thing, wall, floorAt } from './floor.js';
@@ -34,7 +34,7 @@ const MOST = 12, BITS = 9; let mesh = null, geo = null, tell = {}, bitAt = 0;
 const SHELL = V(0, 0, .1745), SMALL = { small: true };      // the middle of a shell, next to what it turns on
 const bits = among(Array.from({ length: BITS }, () => body({ left: 0, size: 1 })));      // shells of small ones that broke
 export async function load() {
-  const [g, base, orm, normal] = await Promise.all([model('splitter.bin'), picture('splitter_base', { color: true }), picture('splitter_orm'), picture('splitter_normal')]); geo = g.parts; const maps = { base, orm, normal };
+  const [g, base, orm, normal] = await Promise.all([model('splitter.bin'), pictureOf('splitter', 'splitter_base', { color: true }), pictureOf('splitter', 'splitter_orm'), pictureOf('splitter', 'splitter_normal')]); geo = g.parts; const maps = { base, orm, normal };
   const many = (geometry, material, n) => { const i = new THREE.InstancedMesh(geometry, material, n); i.instanceMatrix.setUsage(THREE.DynamicDrawUsage); i.frustumCulled = false; i.count = 0; i.visible = false; stage.add(i); return i; }, frost = (i, n) => { i.geometry.setAttribute('cold', i.cold = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4)); i.cold.setUsage(THREE.DynamicDrawUsage); return i; };
   const look = painted(maps, cold.frostedMany), n = MOST * 3 + BITS; mesh = { shells: frost(many(geo.lobe, look, n), n), cores: frost(many(geo.core, look, MOST), MOST), hot: many(geo.coreglow, new THREE.ShaderMaterial(HOT), MOST) }; mesh.hot.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 3), 3); mesh.hot.instanceColor.setUsage(THREE.DynamicDrawUsage);
 }

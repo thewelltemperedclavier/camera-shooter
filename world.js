@@ -1,7 +1,7 @@
 // Everything that lives in the room around the player: drones, their shots, explosions.
 // Positions are in metres round the phone. Turning the phone turns the view.
 import * as THREE from './vendor/three.module.js';
-import { stage, lens, painted, picture, model, light, calm } from './scene.js';
+import { stage, lens, painted, pictureOf, model, light, calm } from './scene.js';
 import { frosty, fireball, puff, flare, spark, sparks, tracer, beam, arc, clearEffects, stepEffects, rand } from './effects.js';
 import * as cold from './cold.js';
 import { lamp, glow, shade, wave, onScreen, view, spot as wallColor } from './film.js';
@@ -69,7 +69,7 @@ export const drones = Array.from({ length: MAX }, () => new Scout());
 const discMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { uTime: { value: 0 } }, vertexShader: 'varying vec2 v; void main() { v = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.); }',
   fragmentShader: 'varying vec2 v; uniform float uTime; void main() { float r = length(v), a = atan(v.y, v.x); if (r > 1.) discard; float b = pow(.5 + .5 * cos(a * 5. + uTime * 47. + r * 1.3), 5.) * .5 + .32; gl_FragColor = vec4(vec3(.02, .022, .025) + .05 * smoothstep(.8, 1., r), b * smoothstep(.12, .3, r) * .62); }' });
 export async function load() {
-  const [m, base, orm, normal] = await Promise.all([model('drone-2.bin'), picture('drone_base', { color: true }), picture('drone_orm'), picture('drone_normal')]), g = m.parts; wrecks.load(g, { base, orm, normal }, m.info.ducts, new THREE.CircleGeometry(.245, 40).rotateX(-Math.PI / 2), discMat, SIZE);
+  const [m, base, orm, normal] = await Promise.all([model('drone-2.bin'), pictureOf('drone', 'drone_base', { color: true }), pictureOf('drone', 'drone_orm'), pictureOf('drone', 'drone_normal')]), g = m.parts; wrecks.load(g, { base, orm, normal }, m.info.ducts, new THREE.CircleGeometry(.245, 40).rotateX(-Math.PI / 2), discMat, SIZE);
   // Each has a place and a turn of its own to be drawn with, and the colours of its eye and its lights.
   for (const d of drones) { const q = d.mesh = new THREE.Object3D(), lit = (...c) => ({ c: { value: new THREE.Color(...c) } }); q.scale.setScalar(SIZE); q.visible = false; q.turn = 0; q.eye = lit(1, .1, .02); q.glow = lit(1, .2, .03); d.body = wrecks.PARTS.map(n => ({ geometry: g[n], matrixWorld: q.matrixWorld })); }
 }

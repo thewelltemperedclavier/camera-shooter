@@ -4,7 +4,7 @@
 // armor, and a black hole tears it off. All the rest it does like the others (zombies.js). When it comes, and how many, is up to battle.js.
 // Its model comes from art-source/zombies/riot.py.
 import * as THREE from './vendor/three.module.js';
-import { stage, painted, picture, model, calm } from './scene.js';
+import { stage, painted, pictureOf, model, calm } from './scene.js';
 import { Zombie, LOOK, GAITS, STANDS, all, clips, B, load as loadDead } from './zombies.js';
 import { others, force } from './world.js';
 import { body, sized, free, roll, among, touched } from './bodies.js';
@@ -113,7 +113,7 @@ export class Warden extends Zombie {
 const crew = Array.from({ length: SLOTS }, (_, i) => new Warden(i)); all.push(...crew); others.push(dt => { for (const z of crew) if (z.act !== 'off') z.strewn(dt); });
 
 export const load = () => loading ??= (async () => {
-  const [m, color, bumps] = await Promise.all([model('warden.bin'), picture('warden_c', { color: true }), picture('warden_n'), loadDead()]), o = m.info.meshes[0];
+  const [m, color, bumps] = await Promise.all([model('warden.bin'), pictureOf('warden', 'warden_c', { color: true }), pictureOf('warden', 'warden_n'), loadDead()]), o = m.info.meshes[0];
   own = { name: 'warden', geometry: m.parts.warden, color, bumps, rest: Float32Array.from(o.joints.flat()), mark: Object.fromEntries(Object.entries(o.mark).map(([k, v]) => [k, V(...v)])), ratio: o.joints[0][1] / clips.shamble.hip, pieces: m.info.pieces }; for (const z of crew) z.make();
 })().catch(e => { loading = null; throw e; });
 export const listen = events => { tell = events; };         // see `events` in game.js

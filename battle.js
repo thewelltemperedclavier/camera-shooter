@@ -18,7 +18,7 @@ import { setOpenings } from './crawl.js';
 import * as world from './world.js';
 import { mood, haze } from './film.js';
 import { hasMotion, field, face, fold, WIDE } from './view.js';
-import { light, room, calm } from './scene.js';
+import { light, room, calm, need } from './scene.js';
 import { rand } from './effects.js';
 
 // ---- Rules for every level, easy to change
@@ -38,6 +38,9 @@ export function load(extra, onProgress) {
   let p = 0; const say = v => { p = Math.max(p, v); onProgress(p); };
   return loading ??= Promise.all([walls.load(say), foes.load(), breach.load(), dead.load(), cloaker.load(), splitter.load(), spitter.load(), warden.load(), gates.load(), drops.load(), ...extra]).then(() => { state.loaded = true; }).catch(e => { loading = null; throw e; });
 }
+// Brings the pictures of a level's enemies to the graphics chip, and takes those of the others off it. To be waited for before begin().
+const SETS = { scout: 'drone', dart: 'foes', crawler: 'foes', splitter: 'splitter', cloaker: 'cloaker', alpha: 'cloaker', spitter: 'spitter', warden: 'warden' };      // all others: 'dead'
+export const fetch = L => need(L.plan ? ['drone', 'foes'] : L.rounds ? ['dead', 'spitter', 'warden', 'drops'] : [...new Set(L.waves.flatMap(w => [w.come, ...(w.calls ?? [])]).flatMap(Object.keys).map(k => SETS[k] ?? 'dead'))]);
 // level: from levels.js. keep: the same room as the last round, so its measurements still hold
 export function begin(level, e, say, keep) {
   clear(); state.level = level; plan = level.plan?.(can) ?? []; events = e; tell = say; cloaker.listen({ ...e, call: called }); spitter.listen(e); warden.listen(e); walls.shape.on = true; keep = keep && walls.shape.looks > 2; if (!keep) { walls.forget(); face(); start = field.front; } next = 0; Object.assign(state, { phase: 'scan', time: 0, part: 0, boss: null, bossDown: false, hard: false, force: 1, rest: false, over: false, wave: 0, size: 0, left: 0 }); scanFor = enoughFor = 0; looks = walls.shape.looks; pulse = -1; quiet = 0; overIn = 0;

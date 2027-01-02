@@ -2,7 +2,7 @@
 // still, its visor lights up, and it comes at the player with its blade, leaps back and is gone again. It gets in, stands on the real
 // floor, freezes and burns away the way the dead do (zombies.js). When it comes, and how many, is up to battle.js.
 import * as THREE from './vendor/three.module.js';
-import { stage, painted, picture, model, light, calm, ROOM_GLSL } from './scene.js';
+import { stage, painted, pictureOf, model, light, calm, ROOM_GLSL } from './scene.js';
 import { Zombie, LOOK, GAITS, UPRIGHT, all, clips, B, load as loadDead } from './zombies.js';
 import { ground, height, thing, wall } from './floor.js';
 import { shown, solid, PICTURE, SOLID, glow } from './film.js';
@@ -145,7 +145,7 @@ export class Cloaker extends Zombie {
 const mine = Array.from({ length: SLOTS }, (_, i) => new Cloaker(i)); all.push(...mine);
 
 export const load = () => loading ??= (async () => {
-  const [m, color, bumps] = await Promise.all([model('cloaker.bin'), picture('cloaker_c', { color: true }), picture('cloaker_n'), loadDead()]), { info } = m, o = info.meshes[0], ratio = o.joints[0][1] / clips.shamble.hip;
+  const [m, color, bumps] = await Promise.all([model('cloaker.bin'), pictureOf('cloaker', 'cloaker_c', { color: true }), pictureOf('cloaker', 'cloaker_n'), loadDead()]), { info } = m, o = info.meshes[0], ratio = o.joints[0][1] / clips.shamble.hip;
   // its movements, measured in its own size: made the size of the others, since `ratio` makes them larger again
   const turns = Float32Array.from(m.list(Int16Array, info.turns), v => v / 32767), hips = Float32Array.from(m.list(Int16Array, info.hips), v => v / 4000 / ratio); for (const [k, c] of Object.entries(info.clips)) { const total = c.total.map(v => v / ratio); clips[k] = { ...c, total, name: k, q: turns.subarray(c.at * 80, (c.at + c.n) * 80), h: hips.subarray(c.at * 3, (c.at + c.n) * 3), pace: Math.hypot(...total) / c.T }; }
   own = { name: 'cloaker', geometry: m.parts.cloaker, color, bumps, rest: Float32Array.from(o.joints.flat()), mark: Object.fromEntries(Object.entries(o.mark).map(([k, v]) => [k, V(...v)])), ratio }; for (const z of mine) z.make();

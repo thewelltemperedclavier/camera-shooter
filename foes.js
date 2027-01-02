@@ -1,7 +1,7 @@
 // The machines. They live in the real room: scouts hide behind its furniture and lean out to shoot, darts swarm and dive,
 // crawlers run over its walls and jump, and a gunship breaks in at the end. Distances are in stretched metres, see shape.js.
 import * as THREE from './vendor/three.module.js';
-import { stage, painted, picture, model, light, calm } from './scene.js';
+import { stage, painted, pictureOf, model, light, calm } from './scene.js';
 import { Foe, foes, others, explode, scorch, jolt, smack, bolt, spawn, yaw, yawTo, r3, shineAt, swirl } from './world.js';
 import { addSpares, fling } from './wrecks.js';
 import { FALLS, unit, body, sized, free, roll, touched } from './bodies.js';
@@ -19,7 +19,7 @@ export let ready = false; let G = null, maps = null;
 
 const lit = u => new THREE.ShaderMaterial({ uniforms: { c: u }, vertexShader: 'varying vec3 vN, vP; void main() { vec4 p = modelViewMatrix * vec4(position, 1.); vP = p.xyz; vN = normalMatrix * normal; gl_Position = projectionMatrix * p; }', fragmentShader: 'varying vec3 vN, vP; uniform vec3 c; void main() { float f = max(0., dot(normalize(vN), normalize(-vP))); gl_FragColor = vec4(c * (.35 + .9 * f * f), 1.); }' });
 export async function load() {
-  const [g, base, orm, normal] = await Promise.all([model('foes-2.bin'), picture('foes_base', { color: true }), picture('foes_orm'), picture('foes_normal')]); G = g.parts; maps = { base, orm, normal };
+  const [g, base, orm, normal] = await Promise.all([model('foes-2.bin'), pictureOf('foes', 'foes_base', { color: true }), pictureOf('foes', 'foes_orm'), pictureOf('foes', 'foes_normal')]); G = g.parts; maps = { base, orm, normal };
   for (const x of darts) x.build(); for (const x of crawlers) x.build(); for (const x of rockets) x.build(); heavy.build();
   for (const [name, geo] of [['femurs', G.femur], ['tibias', G.tibia]]) { const n = crawlers.length * 6, i = legs[name] = new THREE.InstancedMesh(geo, painted(maps, cold.frostedMany), n); geo.setAttribute('cold', i.cold = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4)); i.cold.setUsage(THREE.DynamicDrawUsage); i.frustumCulled = false; i.count = 0; i.instanceMatrix.setUsage(THREE.DynamicDrawUsage); stage.add(i); }
   addSpares(10, o => painted(maps, o), G.crawler); ready = true;

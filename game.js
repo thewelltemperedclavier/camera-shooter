@@ -134,8 +134,8 @@ document.addEventListener('visibilitychange', () => { if (!playing) return; if (
 // again: another round in the same room
 function begin(level = 1, again = false) {
   battle.end(); g = fresh(level); eyes.clear(); world.reset(); film.forgetVideo(); film.goo(0); hud.clear(); view.restart(); room.known = false; firing = false; aim(false); hurt = revived = 0; playing = true; pause(false); notice = ''; gun.use(g.arm); gun.setPlaying(true); show('play'); cover.leave(); drawn = null; $('goal').className = ''; text($('goal'), g.old ? 'High score ' + num(g.old) : ''); view.fit(); resize(); equip(); score(); strikeGauge(); ran.time = ran.count = 0; sfx.begin();
-  const mine = g, go = () => { if (g !== mine || !playing) return; warm(); g.going = true; battle.begin(LEVELS[level - 1], events, say, again); };
-  if (battle.state.loaded) go(); else prepare().then(go).catch(e => { console.error('the level could not load', e); if (g === mine && playing) stop('The level could not load. Check your connection, then try again.'); });
+  const mine = g, L = LEVELS[level - 1], go = () => { if (g !== mine || !playing) return; warm(); g.going = true; battle.begin(L, events, say, again); };
+  (battle.state.loaded ? Promise.resolve() : prepare()).then(() => battle.fetch(L)).then(go).catch(e => { console.error('the level could not load', e); if (g === mine && playing) stop('The level could not load. Check your connection, then try again.'); });
 }
 // What the display needs to know about the upgrades.
 function equip() { $('hp').style.width = g.full * .9 - 3 + 'px'; battle.state.lamp = value('light'); display.full = g.full; display.mags = g.arms.map(a => a.mag); $('spare').hidden = !g.spare; hud.layout(); ammo(); guns(); health(); }
@@ -405,7 +405,7 @@ function rehearse() {
 const still = () => { lens.quaternion.identity(); lens.updateMatrixWorld(); };
 
 // ---- main loop
-const status = () => !g.going ? `Loading ${LEVELS[g.level - 1].name}, ${got}%` : battle.state.phase === 'scan' ? !view.hasMotion ? 'Motion access is off, so they only come from in front' : view.field.half ? 'Turn slowly left and right to scan the room' : 'Turn around slowly to scan your room' : battle.state.boss?.alive ? battle.state.boss.name : loadText;
+const status = () => !g.going ? battle.state.loaded ? '' : `Loading ${LEVELS[g.level - 1].name}, ${got}%` : battle.state.phase === 'scan' ? !view.hasMotion ? 'Motion access is off, so they only come from in front' : view.field.half ? 'Turn slowly left and right to scan the room' : 'Turn around slowly to scan your room' : battle.state.boss?.alive ? battle.state.boss.name : loadText;
 const MARGIN = 1.08, AHEAD = .05;      // the view is a little narrower than the camera's, and may run this far (radians) ahead of its last picture
 function frame(now) {
   requestAnimationFrame(frame); if (half && playing && (odd = !odd)) return; const real = now - last, dt = Math.min(.05, real / 1000), t = now / 1000; last = now;

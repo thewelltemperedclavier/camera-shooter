@@ -2,7 +2,7 @@
 // throat swells, and it spits. What it spits can be shot out of the air, and hurt enough while it gets ready, it chokes on it. All the rest
 // it does like the others (zombies.js). When it comes, and how many, is up to battle.js. Its model comes from art-source/zombies/sick.py.
 import * as THREE from './vendor/three.module.js';
-import { stage, painted, picture, model, light, calm, ROOM_GLSL } from './scene.js';
+import { stage, painted, pictureOf, model, light, calm, ROOM_GLSL } from './scene.js';
 import { Zombie, LOOK, GAITS, all, clips, B, rules, load as loadDead } from './zombies.js';
 import { bolts, shineAt, yawTo } from './world.js';
 import { ground, wall } from './floor.js';
@@ -125,7 +125,7 @@ export class Spitter extends Zombie {
 const crew = Array.from({ length: SLOTS }, (_, i) => new Spitter(i)); all.push(...crew);
 
 export const load = () => loading ??= (async () => {
-  const [m, color, bumps] = await Promise.all([model('spitter.bin'), picture('spitter_c', { color: true }), picture('spitter_n'), loadDead()]), o = m.info.meshes[0];
+  const [m, color, bumps] = await Promise.all([model('spitter.bin'), pictureOf('spitter', 'spitter_c', { color: true }), pictureOf('spitter', 'spitter_n'), loadDead()]), o = m.info.meshes[0];
   own = { name: 'spitter', geometry: m.parts.spitter, color, bumps, rest: Float32Array.from(o.joints.flat()), mark: Object.fromEntries(Object.entries(o.mark).map(([k, v]) => [k, V(...v)])), ratio: o.joints[0][1] / clips.shamble.hip }; for (const z of crew) z.make();
 })().catch(e => { loading = null; throw e; });
 export const listen = events => { tell = events; };         // see `events` in game.js

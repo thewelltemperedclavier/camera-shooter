@@ -79,8 +79,13 @@ export const picture = (name, how) => upload(blank(how), file(name + '.webp'));
 // One that isn't always needed: put() brings it to the graphics chip and away() takes it off again. Only its file stays in memory, which is small.
 export async function loose(name, how) {
   const t = blank(how), r = await fetch(file(name + '.webp')); if (!r.ok) throw new Error(name + ' ' + r.status); const src = URL.createObjectURL(await r.blob()); let here = null;
-  t.put = () => here ??= upload(t, src).then(() => { if (!here) t.dispose(); }, e => { here = null; throw e; }); t.away = () => { if (here) { here = null; t.dispose(); } }; return t;
+  const off = () => { t.dispose(); t.version = 0; };      // at version 0 nobody tries to bring a picture over that isn't here
+  t.put = () => here ??= upload(t, src).then(() => { if (!here) off(); }, e => { here = null; throw e; }); t.away = () => { if (here) { here = null; off(); } }; return t;
 }
+// Pictures only some levels need, a set for each kind of enemy. need() brings the sets of a level over, and the others make room for them.
+const sets = {};
+export const pictureOf = (set, name, how) => loose(name, how).then(t => { (sets[set] ??= []).push(t); return t; });
+export function need(names) { for (const [k, l] of Object.entries(sets)) if (!names.includes(k)) for (const t of l) t.away(); return Promise.all(names.flatMap(k => sets[k] ?? []).map(t => t.put())); }
 export async function loadRooms() {
   const b = await unzip('rooms.bin'), n = 256 * 128 * 4; ['studio', 'plain'].forEach((k, i) => { const t = new THREE.DataTexture(new Uint16Array(b, i * n * 2, n), 256, 128, THREE.RGBAFormat, THREE.HalfFloatType); t.wrapS = THREE.RepeatWrapping; t.minFilter = t.magFilter = THREE.LinearFilter; t.needsUpdate = true; rooms[k] = t; });
 }

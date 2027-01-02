@@ -2,7 +2,7 @@
 // places are in real metres here, x to the right and z behind the player, until they are drawn. Where they come in is made by gates.js,
 // and when and how many come is up to battle.js.
 import * as THREE from './vendor/three.module.js';
-import { stage, painted, picture, model, light, calm } from './scene.js';
+import { stage, painted, pictureOf, model, light, calm } from './scene.js';
 import { Foe, others, force, explode, scorch } from './world.js';
 import { ground, way, height, thing, wall, floorAt } from './floor.js';
 import { shove } from './bodies.js';
@@ -33,7 +33,7 @@ export const GAITS = { shamble: { clip: 'shamble', speed: .56, arms: .55 }, reac
 // ---- bodies, bones and movements
 const LOOKS = ['suit', 'worker', 'drifter', 'gown'], looks = []; let clips = {}, UP = [], MOVED = [], LEGS = [], B = {}, loading = null;
 export const load = () => loading ??= (async () => {
-  const [m, ...pics] = await Promise.all([model('zombies.bin'), ...LOOKS.flatMap(n => [picture(`zom_${n}_c`, { color: true }), picture(`zom_${n}_n`)])]), { info } = m;
+  const [m, ...pics] = await Promise.all([model('zombies.bin'), ...LOOKS.flatMap(n => [pictureOf('dead', `zom_${n}_c`, { color: true }), pictureOf('dead', `zom_${n}_n`)])]), { info } = m;
   UP = info.up; info.bones.forEach((n, i) => { B[n.replace('.', '')] = i; }); MOVED = info.moved.map(n => info.bones.indexOf(n)); LEGS = ['thigh.L', 'shin.L', 'thigh.R', 'shin.R'].map(n => info.bones.indexOf(n));
   const turns = Float32Array.from(m.list(Int16Array, info.turns), v => v / 32767), hips = Float32Array.from(m.list(Int16Array, info.hips), v => v / 4000);
   for (const [k, c] of Object.entries(info.clips)) clips[k] = { ...c, name: k, q: turns.subarray(c.at * 80, (c.at + c.n) * 80), h: hips.subarray(c.at * 3, (c.at + c.n) * 3), pace: Math.hypot(...c.total) / c.T, hip: info.meshes[2].joints[0][1] };

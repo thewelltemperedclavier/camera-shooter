@@ -2,7 +2,7 @@
 // which one comes when, where it hangs and how it looks; what it does for the player is in game.js (`take`). The models come from
 // art-source/drops/.
 import * as THREE from './vendor/three.module.js';
-import { stage, lens, painted, picture, model, calm } from './scene.js';
+import { stage, lens, painted, pictureOf, model, calm } from './scene.js';
 import { others, foes, force, yaw, yawTo } from './world.js';
 import { ground, wall } from './floor.js';
 import { space, clear as open, toward, reach, facing } from './shape.js';
@@ -137,7 +137,7 @@ export function step(dt, t, events) {
 }
 export function clear() { for (const d of slots) d.off(); due = []; flashes.length = marks.length = cold_.walls.length = 0; still = force.kills = false; for (const k in on) on[k] = 0; }
 export const load = () => loading ??= (async () => {
-  const [m, base, orm, normal] = await Promise.all([model('drops.bin'), picture('drops_base', { color: true }), picture('drops_orm'), picture('drops_normal'), document.fonts.load('700 50px "Barlow Condensed"').catch(() => {})]), tags = names(); parts = m.parts; for (let i = 0; i < 3; i++) slots.push(new Drop({ base, orm, normal }, tags)); others.push(step);
+  const [m, base, orm, normal] = await Promise.all([model('drops.bin'), pictureOf('drops', 'drops_base', { color: true }), pictureOf('drops', 'drops_orm'), pictureOf('drops', 'drops_normal'), document.fonts.load('700 50px "Barlow Condensed"').catch(() => {})]), tags = names(); parts = m.parts; for (let i = 0; i < 3; i++) slots.push(new Drop({ base, orm, normal }, tags)); others.push(step);
 })().catch(e => { loading = null; throw e; });
 export function rehearse(yes) { if (!parts) return; if (!yes) { clear(); return; } const d = slots[0]; d.start('hot', V(0, 0, -4), false); d.pos.set(0, 0, -4); d.act = 'here'; d.t = 2; d.u.uGone.value = .2; d.draw(0); }
 export { slots };                                            // for tests
