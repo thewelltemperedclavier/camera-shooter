@@ -17,7 +17,7 @@ import { flare, puff, spark, sparks, rand } from './effects.js';
 // ---- Rules, easy to change. Real metres, seconds, and radians for angles
 const SLOTS = 2;                                  // how many there can be at once
 export const RULES = {
-  away: [3.1, 4.1], rise: [.13, .22], sweeps: [.3, .62],      // how far off it flies, how high the player sees it, and how far it goes to each side
+  away: [3.1, 4.1], rise: [.05, .14], sweeps: [.3, .62],      // how far off it flies, how high the player sees it, and how far it goes to each side
   rests: [3.2, 4.4], runs: 1.35, near: 2.5,       // from one bomb to the next, how long it comes closer before it throws one, and how close that is
   loads: 2.1, most: 3,                            // how long until there is a new bomb in its claws, and how many can be out at once
   ball: 1.3, lands: [1.9, 2.7],                   // a bomb: how large next to the model, and how far from the player it comes down first
