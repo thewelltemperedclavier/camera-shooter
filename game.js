@@ -61,7 +61,7 @@ let noPeople = false; eyes.load(p => { if (!noPeople) loadText = `Loading people
 // is up. Whoever taps before it is there waits for the rest with the camera on.
 let got = 0, notice = '';      // got: how much of it is here, in percent. notice: something the player has to know
 const tellHome = () => { $('msg').textContent = notice || (battle.state.loaded ? '' : ready ? `Loading, ${got}%. The first time it downloads 58 MB.` : 'Loading. The first time it downloads 58 MB.'); };
-const prepare = () => battle.load([Promise.all([sfx.loadMore(), sfx.loadDead(), sfx.loadCold(), sfx.loadDark(), sfx.loadRounds(), sfx.loadGifts(), sfx.loadGuns(), sfx.loadSick()]).catch(e => console.warn('some sounds could not load', e))], v => { got = v; tellHome(); }).then(tellHome);
+const prepare = () => battle.load([Promise.all([sfx.loadMore(), sfx.loadDead(), sfx.loadCold(), sfx.loadDark(), sfx.loadRounds(), sfx.loadGifts(), sfx.loadGuns(), sfx.loadSick(), sfx.loadGuards()]).catch(e => console.warn('some sounds could not load', e))], v => { got = v; tellHome(); }).then(tellHome);
 // All of it drawn once out of sight, so that nothing stutters when it first comes.
 let warmed = false; function warm() { if (warmed) return; warmed = true; const on = walls.shape.on; still(); walls.shape.on = true; battle.rehearse(true); film.present(true, performance.now(), .016, { rehearse: true, quiet: true }); battle.rehearse(false); walls.shape.on = on; }
 
@@ -295,7 +295,7 @@ function down(f, skull = false) {
   if (f.kind === 'zombie') { g.drones++; if (skull) g.heads++; sfx.gone(f.pos); if (f.strong) { killed('brute', 'Brute down'); shake = Math.min(3, shake + 2); } else if (f.fire) killed('furnace', 'Furnace'); else if (f.sort !== 'zombie') killed(f.sort, skull ? 'Headshot' : f.name, skull ? 50 : 0); else killed(skull ? 'skull' : 'zombie', skull ? 'Headshot' : 'Zombie'); return; }
   if (f.kind === 'cloaker') { g.drones++; if (skull) g.heads++; sfx.gone(f.pos); if (f.strong) { killed('alpha', 'Alpha down'); shake = 4; } else killed('cloaker', skull ? 'Headshot' : 'Cloaker', skull ? 50 : 0); return; }
   if (f.kind === 'splitter') { g.drones++; sfx.gone(f.pos); sfx.boom(f.pos); shake = Math.min(3, shake + (f.small ? .8 : 1.8)); killed(f.small ? 'piece' : 'splitter', f.name); return; }
-  if (f.kind === 'bulwark' || f.kind === 'bomber') { g.drones++; sfx.gone(f.pos); if (f.falls) sfx.more.struck(f.pos); else sfx.boom(f.pos); shake = Math.min(3, shake + (f.falls ? .8 : 1.8)); killed(f.kind, f.own ? 'Hit its bomb' : f.name, f.own ? 50 : 0); return; }
+  if (f.kind === 'bulwark' || f.kind === 'bomber') { g.drones++; sfx.gone(f.pos); if (f.falls) sfx.more.struck(f.pos, false, f.kind); else sfx.boom(f.pos); shake = Math.min(3, shake + (f.falls ? .8 : 1.8)); killed(f.kind, f.own ? 'Hit its bomb' : f.name, f.own ? 50 : 0); return; }
   if (f.kind === 'heavy') return; if (f.kind === 'rocket') { g.score += PTS.rocket; score(); sfx.boom(f.pos); return; } g.drones++; killed(f.kind, f.name); sfx.gone(f.pos); if (f.falls) { sfx.more.struck(f.pos, f.kind === 'dart'); shake = Math.min(3, shake + .7); return; } sfx.boom(f.pos); shake = Math.min(3, shake + (f.kind === 'dart' ? .9 : 1.6));
 }
 // Down, but not out: once a round, with the upgrade. The jolt that brings them back throws off whoever is near.

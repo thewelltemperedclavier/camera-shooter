@@ -52,6 +52,7 @@ export class Bulwark extends Machine {
     super.build(); this.uState = { value: new THREE.Vector4() }; this.sail = new THREE.Mesh(sail, new THREE.ShaderMaterial({ ...LIGHT, uniforms: { uState: this.uState, uHits: { value: this.hits }, uTime, uSeed: { value: rand(0, 50) } } })); this.sail.visible = false; this.sail.renderOrder = 7; this.mesh.add(this.sail); this.tips = kit.mark.tips.map(p => V(...p)); this.eye = V(...kit.mark.eye);
   }
   // Is the shield there, and whole?
+  get worth() { return this.power / RULES.shield; }
   get covers() { return this.up > .6 && this.lost < 0 && !(this.iced > 0); }
   get main() { return this.covers ? 'field' : 'body'; } set main(v) {}
   get keepsWarm() { return this.covers ? .4 : 1; }
@@ -106,8 +107,8 @@ export class Bulwark extends Machine {
       if (this.act === 'stunned') this.goal.copy(this.pos); else if (w) { const l = w.pos.length(); this.goal.copy(w.pos).setLength(this.power > 0 ? clamp(l - R.before * U, R.near * U, R.far * U) : l + .5 * U); this.goal.y += (this.power > 0 ? .05 : .35) * U; }      // without its shield it hides behind them instead
       else if ((this.left -= dt) < 0) { this.left = rand(1.8, 3.2); freeSpot(view(), .55, (this.power > 0 ? R.near + .2 : 2.7) * U, R.far * U, this.goal, [-.1, .12], this.r, .8); }
       // It opens the shield, takes aim and shoots.
-      if (this.aim < 0) { if (this.covers && this.up > .97 && (this.nextIn -= dt) <= 0) { const l = this.pos.length(); if (angle(-yawTo(this.pos), view()) < 1.1 && open(a.copy(this.pos).divideScalar(l), l - .2)) { this.aim = 0; this.shot = false; this.hot = true; this.gapTo = 1; tell.charge(this.pos); } else this.nextIn = .4; } }
-      else { this.aim += dt; if (!this.shot && this.aim > R.winds) { this.shot = true; this.hot = false; a.copy(this.eye).applyMatrix4(this.mesh.matrixWorld); if (bolt(a, a, 7.5, 'slug')) tell.fire(this.pos); this.tipV.x -= 4; this.v.addScaledVector(b.copy(this.pos).normalize(), .5 * U); } if (this.aim > R.open) { this.aim = -1; this.gapTo = 0; this.nextIn = between(R.opens); } }
+      if (this.aim < 0) { if (this.covers && this.up > .97 && (this.nextIn -= dt) <= 0) { const l = this.pos.length(); if (angle(-yawTo(this.pos), view()) < 1.1 && open(a.copy(this.pos).divideScalar(l), l - .2)) { this.aim = 0; this.shot = false; this.hot = true; this.gapTo = 1; tell.draws?.(this.pos); } else this.nextIn = .4; } }
+      else { this.aim += dt; if (!this.shot && this.aim > R.winds) { this.shot = true; this.hot = false; a.copy(this.eye).applyMatrix4(this.mesh.matrixWorld); if (bolt(a, a, 7.5, 'slug')) tell.slugs?.(this.pos); this.tipV.x -= 4; this.v.addScaledVector(b.copy(this.pos).normalize(), .5 * U); } if (this.aim > R.open) { this.aim = -1; this.gapTo = 0; this.nextIn = between(R.opens); } }
     }
     this.flies(dt, out ? this.act === 'stunned' ? 0 : 5 : 6, this.act === 'stunned' ? 1.4 : 3.6, 1.9, this.r, .85, R.near - .3, out); this.stands(dt, t); this.pose(dt); this.shines(dt, t); this.leaks(dt);
   }
